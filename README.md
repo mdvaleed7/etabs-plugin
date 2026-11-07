@@ -1,4 +1,4 @@
-# Advatech ETABS Automation Plugin
+# Optistruct ETABS Automation Plugin
 
 This folder now builds one ETABS plugin assembly:
 
