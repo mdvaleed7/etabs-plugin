@@ -28,7 +28,6 @@ namespace CSiNET8PluginExample1
         private NumericUpDown _numSlabCover;
         private ComboBox _cmbSlabBarMain;
         private ComboBox _cmbSlabBarDist;
-        private NumericUpDown _numSlabFckOverride;
         private Button _btnPushSelectedSlab;
         private Button _btnPushAllSlabs;
         private Label _lblSlabName;
@@ -97,22 +96,33 @@ namespace CSiNET8PluginExample1
         private void OnOccChanged()
         {
             double[] llLookup = { 2.0, 4.0, 4.0, 4.0, 5.0, 7.5, 12.0, 4.0, 4.0 };
-            if (cbOcc.SelectedIndex < llLookup.Length)
+            if (cbOcc.SelectedIndex >= 0 && cbOcc.SelectedIndex < llLookup.Length)
                 txtLL.Text = llLookup[cbOcc.SelectedIndex].ToString("F1");
         }
 
         // ── Build BuildingConfig from form values ─────────────────────────────
         private BuildingConfig BuildConfig()
         {
-            // Parse R factor
-            if (!double.TryParse(txtR.Text, out double rVal)) rVal = 5.0;
-            if (!double.TryParse(txtDamp.Text, out double dampPct)) dampPct = 5.0;
-            if (!int.TryParse(txtModes.Text, out int nModes)) nModes = 12;
-            if (!double.TryParse(txtLL.Text, out double ll)) ll = 4.0;
-            if (!double.TryParse(txtSDL.Text, out double sdl)) sdl = 1.5;
-            if (!double.TryParse(txtRoofLL.Text, out double roofLL)) roofLL = 1.5;
-            if (!double.TryParse(txtCladding.Text, out double clad)) clad = 8.0;
-            if (!double.TryParse(txtParapet.Text, out double par)) par = 2.0;
+            if (_sapModel.GetModelIsLocked())
+                throw new InvalidOperationException("Review results and unlock the model manually.");
+            static double Read(TextBox field, string label)
+            {
+                if (!double.TryParse(field.Text, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.CurrentCulture, out double value) ||
+                    !double.IsFinite(value) || value < 0)
+                    throw new ArgumentException($"Invalid {label}. Enter a finite nonnegative number.");
+                return value;
+            }
+            double rVal = Read(txtR, "R");
+            double dampPct = Read(txtDamp, "damping");
+            if (rVal <= 0 || dampPct <= 0 || dampPct > 30 ||
+                !int.TryParse(txtModes.Text, out int nModes) || nModes < 1)
+                throw new ArgumentException("Check R, damping and mode count.");
+            double ll = Read(txtLL, "floor live load");
+            double sdl = Read(txtSDL, "SDL");
+            double roofLL = Read(txtRoofLL, "roof live load");
+            double clad = Read(txtCladding, "cladding load");
+            double par = Read(txtParapet, "parapet load");
 
             SeismicZone zone = cbZone.SelectedIndex switch
             {
@@ -192,6 +202,7 @@ namespace CSiNET8PluginExample1
         private void RunStep3()
         {
             if (_sapModel == null) { LogError("Not connected to ETABS"); return; }
+            if (!ConfirmGravity()) return;
             mainTabs.SelectedTab = tabLoads;
             try
             {
@@ -216,6 +227,7 @@ namespace CSiNET8PluginExample1
         private void RunAllSteps()
         {
             if (_sapModel == null) { LogError("Not connected to ETABS"); return; }
+            if (!ConfirmGravity()) return;
             mainTabs.SelectedTab = tabLoads;
             Log("\n══════════════════════════════════════════");
             Log($"  IS 875 + IS 1893:2016 Load Automation");
@@ -224,6 +236,7 @@ namespace CSiNET8PluginExample1
             try
             {
                 var cfg = BuildConfig();
+                _caseCreator.VerifySpectrum(cfg);
                 Log("\n" + _patCreator.CreateAllPatterns(cfg));
                 Log("\n" + _caseCreator.CreateAllCases(cfg));
                 Log("\n" + _assigner.AssignAllLoads(cfg));
@@ -334,7 +347,7 @@ namespace CSiNET8PluginExample1
 
         private void SetupSlabTab()
         {
-            _tabSlabs = new TabPage("Slab Designer");
+            _tabSlabs = new TabPage("Slab Screening");
             _tabSlabs.Padding = new Padding(10);
 
             var rightPanel = new Panel
@@ -364,8 +377,8 @@ namespace CSiNET8PluginExample1
             _dgvSlabs.Columns.Add("Type", "Type");
             _dgvSlabs.Columns.Add("Dim", "Lx x Ly (mm)");
             _dgvSlabs.Columns.Add("Thickness", "D (mm)");
-            _dgvSlabs.Columns.Add("Ast", "Ast (mm2/m)");
-            _dgvSlabs.Columns.Add("Bars", "Bars");
+            _dgvSlabs.Columns.Add("Ast", "X Ast (mm2/m)");
+            _dgvSlabs.Columns.Add("Bars", "X bars");
             _dgvSlabs.Columns.Add("Status", "Status");
             _dgvSlabs.SelectionChanged += (s, e) => SlabSelectionChanged();
 
@@ -373,7 +386,7 @@ namespace CSiNET8PluginExample1
             {
                 Dock = DockStyle.Bottom,
                 Height = 42,
-                Text = "Extract and Design Slabs"
+                Text = "Extract and Screen Slabs"
             };
             btnExtractSlabs.Click += (s, e) => ExtractAndDesignSlabs();
 
@@ -392,17 +405,28 @@ namespace CSiNET8PluginExample1
             {
                 Text = "Design Inputs",
                 Dock = DockStyle.Top,
-                Height = 190
+                Height = 155
             };
 
             _cmbSlabFy = MakeSideCombo(inputGroup, "Steel grade fy:", 24,
                 new[] { "Fe250 (250)", "Fe415 (415)", "Fe500 (500)", "Fe550 (550)" }, 2);
-            _numSlabCover = MakeSideNumber(inputGroup, "Clear cover (mm):", 54, 15, 75, 20);
+            _numSlabCover = MakeSideNumber(inputGroup, "Clear cover (mm):", 54, 20, 75, 20);
             _cmbSlabBarMain = MakeSideCombo(inputGroup, "Main bar dia:", 84,
                 new[] { "8", "10", "12", "16", "20", "25" }, 1);
             _cmbSlabBarDist = MakeSideCombo(inputGroup, "Dist. bar dia:", 114,
                 new[] { "8", "10", "12", "16", "20", "25" }, 0);
-            _numSlabFckOverride = MakeSideNumber(inputGroup, "fck fallback:", 144, 15, 60, 25);
+
+            void InvalidateScreening(object? sender, EventArgs args)
+            {
+                _currentSlabs.Clear();
+                _dgvSlabs.Rows.Clear();
+                ClearSlabDetails();
+                _btnPushAllSlabs.Enabled = false;
+            }
+            _cmbSlabFy.SelectedIndexChanged += InvalidateScreening;
+            _numSlabCover.ValueChanged += InvalidateScreening;
+            _cmbSlabBarMain.SelectedIndexChanged += InvalidateScreening;
+            _cmbSlabBarDist.SelectedIndexChanged += InvalidateScreening;
 
             var detailGroup = new GroupBox
             {
@@ -431,7 +455,7 @@ namespace CSiNET8PluginExample1
 
             _btnPushAllSlabs = new Button
             {
-                Text = "Push All Optimized Thicknesses",
+                Text = "Apply Eligible Increases",
                 Location = new Point(14, 406),
                 Size = new Size(330, 34),
                 Enabled = false
@@ -505,6 +529,10 @@ namespace CSiNET8PluginExample1
             mainTabs.SelectedTab = _tabWind;
             try
             {
+                if (MessageBox.Show("Apply configured wind forces, patterns, loads, modifiers and combinations? " +
+                    "Verify settings and backup first. Reanalyse after changes.", "Wind automation",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                    != DialogResult.Yes) return;
                 AppendWindLog($"Running wind automation at {DateTime.Now:yyyy-MM-dd HH:mm:ss}...");
                 WindPluginRunner.Run(_sapModel);
 
@@ -531,6 +559,18 @@ namespace CSiNET8PluginExample1
             _rtbWindLog.ScrollToCaret();
         }
 
+        private bool ConfirmGravity() => MessageBox.Show(
+            "Replace SDL and live uniform loads on eligible floor slabs and SDL distributed loads on perimeter beams? " +
+            "Confirm story levels, perimeter, patterns and backup first. Reanalyse after changes.",
+            "Apply gravity loads", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+        private bool ConfirmSlabs(int count) => MessageBox.Show(
+            $"Apply {count} preliminary thickness increase(s)? Confirm independent engineering checks " +
+            "and a backup. New thin-shell sections do not copy modifiers. Recheck properties and reanalyse.",
+            "Apply slab sections", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
         private void ExtractAndDesignSlabs()
         {
             if (_sapModel == null)
@@ -542,6 +582,7 @@ namespace CSiNET8PluginExample1
             mainTabs.SelectedTab = _tabSlabs;
             try
             {
+                _btnPushAllSlabs.Enabled = false;
                 _dgvSlabs.Rows.Clear();
                 _currentSlabs.Clear();
                 ClearSlabDetails();
@@ -552,7 +593,6 @@ namespace CSiNET8PluginExample1
                     UserCover = (double)_numSlabCover.Value,
                     UserBarDiaMain = ParseSelectedInt(_cmbSlabBarMain, 10),
                     UserBarDiaDist = ParseSelectedInt(_cmbSlabBarDist, 8),
-                    DefaultFck = (double)_numSlabFckOverride.Value
                 };
 
                 _currentSlabs.AddRange(extractor.ExtractSlabs());
@@ -569,14 +609,15 @@ namespace CSiNET8PluginExample1
                         slab.Name,
                         slab.Type.ToString(),
                         $"{slab.Lx:F0} x {slab.Ly:F0}",
-                        slab.Thickness.ToString("F0"),
-                        astDisplay.ToString("F0"),
+                        slab.Thickness > 0 ? slab.Thickness.ToString("F1") : "-",
+                        slab.DesignStatus == "CANDIDATE" ? astDisplay.ToString("F0") : "-",
                         barsDisplay,
                         slab.DesignStatus);
                     _dgvSlabs.Rows[rowIndex].Tag = slab;
                 }
 
-                _btnPushAllSlabs.Enabled = _currentSlabs.Count > 0;
+                SlabSelectionChanged();
+                _btnPushAllSlabs.Enabled = _currentSlabs.Exists(s => s.CanPush);
 
                 if (_currentSlabs.Count == 0)
                 {
@@ -584,7 +625,7 @@ namespace CSiNET8PluginExample1
                 }
                 else
                 {
-                    Log($"Slab designer completed: {_currentSlabs.Count} slab(s) extracted and designed.");
+                    Log($"Preliminary slab screening: {_currentSlabs.Count} panel(s); review results before use.");
                 }
             }
             catch (Exception ex)
@@ -622,14 +663,14 @@ namespace CSiNET8PluginExample1
             }
 
             _lblSlabName.Text = "Slab: " + slab.Name;
-            _lblSlabThickness.Text = $"Thickness: {slab.Thickness:F0} mm";
+            _lblSlabThickness.Text = $"Model: {slab.ModelThickness:F1} mm; trial: {slab.Thickness:F1} mm";
             _lblSlabStatus.Text = "Status: " + slab.DesignStatus;
             _lblSlabMaterials.Text =
                 $"fck={slab.Fck:F0} MPa, fy={slab.Fy:F0} MPa, cover={slab.Cover:F0} mm";
             _lblSlabTopSteel.Text = $"Top steel: X {slab.Bars_x_top}; Y {slab.Bars_y_top}";
             _lblSlabBottomSteel.Text = $"Bottom steel: X {slab.Bars_x_bot}; Y {slab.Bars_y_bot}";
             _lblSlabNotes.Text = "Notes: " + slab.Notes;
-            _btnPushSelectedSlab.Enabled = true;
+            _btnPushSelectedSlab.Enabled = slab.CanPush;
         }
 
         private void ClearSlabDetails()
@@ -659,8 +700,8 @@ namespace CSiNET8PluginExample1
                 return;
             }
 
-            var updater = new EtabsModelUpdater(_sapModel);
-            updater.PushOptimizedThickness(slab);
+            if (!slab.CanPush || !ConfirmSlabs(1)) return;
+            new EtabsModelUpdater(_sapModel).PushOptimizedThickness(slab);
         }
 
         private void PushAllSlabs()
@@ -671,12 +712,14 @@ namespace CSiNET8PluginExample1
                 return;
             }
 
+            var eligible = _currentSlabs.FindAll(s => s.CanPush);
+            if (eligible.Count == 0 || !ConfirmSlabs(eligible.Count)) return;
             var updater = new EtabsModelUpdater(_sapModel);
             int ok = 0;
             int fail = 0;
             var failures = new System.Text.StringBuilder();
 
-            foreach (var slab in _currentSlabs)
+            foreach (var slab in eligible)
             {
                 var (success, message) = updater.PushOptimizedThicknessSilent(slab);
                 if (success)
@@ -692,7 +735,7 @@ namespace CSiNET8PluginExample1
 
             updater.TryRefreshView();
 
-            string summary = $"Pushed {ok} slab(s) successfully.";
+            string summary = $"Applied {ok} increase(s); {_currentSlabs.Count - eligible.Count} ineligible panel(s) skipped.";
             if (fail > 0)
             {
                 summary += Environment.NewLine + $"{fail} slab(s) failed:" +

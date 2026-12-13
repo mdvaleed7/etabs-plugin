@@ -7,27 +7,38 @@ public static class WindPluginRunner
 {
     public static void Run(cSapModel sapModel)
     {
+        if (sapModel.GetModelIsLocked())
+            throw new InvalidOperationException("Model locked. Review analysis results and unlock manually.");
         var log = new StringBuilder();
-        log.AppendLine($"ETABS wind automation started: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        var original = sapModel.GetPresentUnits();
+        try
+        {
+            if ((original != eUnits.kN_m_C && sapModel.SetPresentUnits(eUnits.kN_m_C) != 0) ||
+                sapModel.GetPresentUnits() != eUnits.kN_m_C)
+                throw new InvalidOperationException("Cannot confirm kN_m_C. No wind loads applied.");
 
-        sapModel.SetPresentUnits(eUnits.kN_m_C);
+            var settings = SettingsLoader.LoadFromPluginFolder();
+            var stories = EtabsModelExtractor.ReadStories(sapModel, settings, log);
+            var wind = Is875WindCalculator.Calculate(settings, stories);
 
-        var settings = SettingsLoader.LoadFromPluginFolder();
-        var stories = EtabsModelExtractor.ReadStories(sapModel, settings, log);
-        var wind = Is875WindCalculator.Calculate(settings, stories);
+            var applier = new EtabsLoadApplier(sapModel, log);
+            applier.EnsureWindPatternsAndCases(settings);
+            applier.ApplyWindStoryForces(settings, wind);
+            applier.ApplyConfiguredBeamAndSlabLoads(settings);
+            applier.ApplyConfiguredModifiers(settings);
+            applier.CreateConfiguredCombinations(settings);
 
-        var applier = new EtabsLoadApplier(sapModel, log);
-        applier.EnsureWindPatternsAndCases(settings);
-        applier.ApplyWindStoryForces(settings, wind);
-        applier.ApplyConfiguredBeamAndSlabLoads(settings);
-        applier.ApplyConfiguredModifiers(settings);
-        applier.CreateConfiguredCombinations(settings);
-
-        log.AppendLine("Wind calculation summary:");
-        LogSummary(log, wind.X);
-        LogSummary(log, wind.Y);
-        log.AppendLine("ETABS wind automation completed.");
-
+            log.AppendLine("Wind calculation summary:");
+            LogSummary(log, wind.X);
+            LogSummary(log, wind.Y);
+            log.AppendLine("ETABS wind automation completed.");
+        }
+        finally
+        {
+            if (original != eUnits.kN_m_C && (sapModel.SetPresentUnits(original) != 0 ||
+                sapModel.GetPresentUnits() != original))
+                throw new InvalidOperationException($"Check model changes and restore {original} manually.");
+        }
         File.WriteAllText(GetLogPath(), log.ToString());
     }
 
