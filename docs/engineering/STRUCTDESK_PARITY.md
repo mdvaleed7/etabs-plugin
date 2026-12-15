@@ -20,7 +20,7 @@ This map records documented behavior only. It draws from the installed StructDes
 | Column shortening and construction sequence | Not implemented; the installed README marks this as a preview. |
 | Equivalent storey loads and thickness | Not implemented. |
 | Member selection and beam end releases | Added on this branch: filter frame objects by story/design orientation, explicitly check rows, add/replace/clear releases, and preset R2/M2 + R3/M3 at both ends for braces. The form verifies assignments by readback and does not unlock, save, or analyze. |
-| Reports (Word/PDF/HTML) | Not implemented. |
+| Reports (Word/PDF/HTML) | Partial: exports current load/seismic logs, wind log and slab-screening rows as HTML with print styling. No native Word/PDF file writer and no report sections yet for future modules. |
 
 The installed README lists ETABS 22, 23, and 24 support for v2.0.0. The user-supplied Connect screen shows the same version range, selects among running ETABS instances, and states that toolkit edits write directly to the connected live model. The public product page advertises the toolkit for ETABS 23+ and describes seismic checks, RC detailing, wind, and floor/wall diagrams. [Product page](https://ilustraca.in/structdesk/) · [cracked-section modifier demo](https://www.youtube.com/watch?v=vEDaKnshWmA)
 

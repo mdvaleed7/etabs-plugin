@@ -32,7 +32,9 @@ namespace CSiNET8PluginExample1
             Text += Environment.NewLine + Environment.NewLine +
                 "Member Selection & Releases" + Environment.NewLine +
                 "  - Filter frame members by story and design type" + Environment.NewLine +
-                "  - Assign, replace, and clear local-axis end releases with readback verification.";
+                "  - Assign, replace, and clear local-axis end releases with readback verification." + Environment.NewLine + Environment.NewLine +
+                "Reports" + Environment.NewLine +
+                "  - Export current load, wind and slab-screening session data as HTML.";
             return 0;
         }
 

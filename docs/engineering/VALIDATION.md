@@ -29,6 +29,10 @@ Build check: `dotnet build csietabsplugin.csproj -p:EtabsApiPath='C:/Program Fil
 
 Not verified: live ETABS selection, release assignments, solver stability, or behavior on other ETABS versions. The tool checks the model lock state, does not unlock/save/analyze, requires user confirmation before edits, and reads back each assignment. Qualified review and a disposable-model analysis are still required before use.
 
+## HTML session report
+
+The Reports tab exports the current load/seismic log, wind log, and slab-screening rows. User/model text is HTML-encoded; numeric slab values use invariant formatting. The report explicitly says it adds no checks. HTML saving is implemented; native DOCX/PDF generation and report coverage for future modules remain open. Build-checked with the ETABS 24 API reference; no engineering result is recomputed by the exporter.
+
 ## Limits
 
 **Slab identity.** Both plugins failed the same overwrite fixture before the change. Both now pass SlabChecks.cs and all five existing wind comparisons; both root builds passed against ETABS 24. The smoke project links the production updater to a simulated case-insensitive CSI property table, not a live model. Seed two existing M40 sections at 180 and 190 mm. Four panels (200/M25, 200/M30, 200.4/M25, 200/M25) must create exactly three new definitions, preserve both originals and reuse the first assignment. Check changed cached definitions, list/write failures, retry, absent material, invalid thickness and unknown units. Independently, 304.8 mm = 30.48 cm = 0.3048 m = 12 in = 1 ft (absolute tolerance 1e-10 in display units).

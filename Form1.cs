@@ -23,6 +23,7 @@ namespace CSiNET8PluginExample1
         private RichTextBox _rtbWindLog;
 
         private TabPage _tabMemberReleases;
+        private TabPage _tabReports;
 
         private TabPage _tabSlabs;
         private DataGridView _dgvSlabs;
@@ -301,9 +302,58 @@ namespace CSiNET8PluginExample1
             SetupWindTab();
             SetupSlabTab();
             SetupMemberReleasesTab();
+            SetupReportsTab();
             mainTabs.TabPages.Add(_tabWind);
             mainTabs.TabPages.Add(_tabSlabs);
             mainTabs.TabPages.Add(_tabMemberReleases);
+            mainTabs.TabPages.Add(_tabReports);
+        }
+
+        private void SetupReportsTab()
+        {
+            _tabReports = new TabPage("Reports");
+            _tabReports.Padding = new Padding(16);
+            _tabReports.Controls.Add(new Label
+            {
+                Text = "Export the current load/seismic log, wind log and slab screening rows as HTML. Open the file in Word or print it to PDF.",
+                Dock = DockStyle.Top,
+                Height = 48,
+                TextAlign = ContentAlignment.MiddleLeft
+            });
+            var export = new Button
+            {
+                Text = "Export HTML report",
+                Size = new Size(220, 44),
+                Location = new Point(16, 64)
+            };
+            export.Click += (s, e) => ExportHtmlReport();
+            _tabReports.Controls.Add(export);
+        }
+
+        private void ExportHtmlReport()
+        {
+            using var dialog = new SaveFileDialog
+            {
+                Title = "Export ETABS session report",
+                Filter = "HTML report (*.html)|*.html",
+                DefaultExt = "html",
+                AddExtension = true,
+                FileName = $"ETABS-Report-{DateTime.Now:yyyyMMdd-HHmm}.html"
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            try
+            {
+                var html = HtmlReportGenerator.Build(DateTimeOffset.Now, rtbLog.Text,
+                    _rtbWindLog.Text, _currentSlabs);
+                File.WriteAllText(dialog.FileName, html, new System.Text.UTF8Encoding(false));
+                MessageBox.Show(this, "HTML report saved.", "Reports", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not save the HTML report.\r\n{ex.Message}",
+                    "Reports", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private void SetupMemberReleasesTab()
