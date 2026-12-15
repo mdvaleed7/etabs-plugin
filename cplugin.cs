@@ -29,6 +29,10 @@ namespace CSiNET8PluginExample1
                 Environment.NewLine +
                 "Slab Designer" + Environment.NewLine +
                 "  - Extracts ETABS slab panels, designs per IS 456:2000, and can push optimized thicknesses.";
+            Text += Environment.NewLine + Environment.NewLine +
+                "Member Selection & Releases" + Environment.NewLine +
+                "  - Filter frame members by story and design type" + Environment.NewLine +
+                "  - Assign, replace, and clear local-axis end releases with readback verification.";
             return 0;
         }
 

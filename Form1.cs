@@ -22,6 +22,8 @@ namespace CSiNET8PluginExample1
         private TabPage _tabWind;
         private RichTextBox _rtbWindLog;
 
+        private TabPage _tabMemberReleases;
+
         private TabPage _tabSlabs;
         private DataGridView _dgvSlabs;
         private ComboBox _cmbSlabFy;
@@ -298,8 +300,42 @@ namespace CSiNET8PluginExample1
         {
             SetupWindTab();
             SetupSlabTab();
+            SetupMemberReleasesTab();
             mainTabs.TabPages.Add(_tabWind);
             mainTabs.TabPages.Add(_tabSlabs);
+            mainTabs.TabPages.Add(_tabMemberReleases);
+        }
+
+        private void SetupMemberReleasesTab()
+        {
+            _tabMemberReleases = new TabPage("Member Selection & Releases");
+            _tabMemberReleases.Padding = new Padding(16);
+            var description = new Label
+            {
+                Text = "Filter frame objects by story and design type, select exact members, then preview and edit local-axis end releases.",
+                Dock = DockStyle.Top,
+                Height = 48,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            var open = new Button
+            {
+                Text = "Open Member Selection & Releases",
+                Size = new Size(280, 44),
+                Location = new Point(16, 64)
+            };
+            open.Click += (s, e) =>
+            {
+                if (_sapModel is null)
+                {
+                    MessageBox.Show(this, "Connect the plugin to an ETABS model first.",
+                        "Member Selection & Releases", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                using var tool = new MemberSelectionReleasesForm(_sapModel);
+                tool.ShowDialog(this);
+            };
+            _tabMemberReleases.Controls.Add(open);
+            _tabMemberReleases.Controls.Add(description);
         }
 
         private void SetupWindTab()
