@@ -20,6 +20,7 @@ namespace CSiNET8PluginExample1
         private static readonly Dictionary<string, string[]> Topics = new()
         {
             ["All available tables"] = [],
+            ["Review summaries"] = ["Review •"],
             ["Mass and seismic loads"] = ["mass", "seismic", "quake"],
             ["Stiffness modifiers"] = ["modifier", "property factor"],
             ["Modes and periods"] = ["modal", "period", "participating"],
@@ -39,8 +40,14 @@ namespace CSiNET8PluginExample1
             var refresh = new Button { Text = "Refresh list", AutoSize = true };
             var preview = new Button { Text = "Preview selected", AutoSize = true };
             var clear = new Button { Text = "Clear checks", AutoSize = true };
+            var export = new Button { Text = "Export preview…", AutoSize = true };
+            export.Click += (_, _) => Run(() =>
+            {
+                if (_preview.DataSource is not DataTable table) throw new InvalidOperationException("Preview a table first.");
+                ScheduleExport.Save(this, table);
+            });
             var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
-            bar.Controls.AddRange([refresh, _topic, _search, preview, clear]);
+            bar.Controls.AddRange([refresh, _topic, _search, preview, clear, export]);
             var split = new SplitContainer { Dock = DockStyle.Fill, Width = 900, SplitterDistance = 320 };
             split.Panel1.Controls.Add(_tables);
             split.Panel2.Controls.Add(_preview);
@@ -64,7 +71,7 @@ namespace CSiNET8PluginExample1
             {
                 if (_tables.SelectedItem is not string key) throw new InvalidOperationException("Select a table first.");
                 _preview.DataSource = null;
-                var data = Read(_getModel(), key);
+                var data = ReadSelection(key);
                 _preview.DataSource = data;
                 _status.Text = $"{key} • {data.Rows.Count} rows • {data.ExtendedProperties["units"]} • {_included.Count} checked for Reports. ETABS display filters apply.";
             });
@@ -75,6 +82,19 @@ namespace CSiNET8PluginExample1
             try { UseWaitCursor = true; action(); }
             catch (Exception ex) { _status.Text = ex.Message; }
             finally { UseWaitCursor = false; }
+        }
+
+        internal void FindTable(string filter)
+        {
+            Run(() =>
+            {
+                if (_available.Count == 0) RefreshTables();
+                _topic.SelectedIndex = 0;
+                _search.Text = filter;
+                if (_tables.Items.Count == 0)
+                    _status.Text = "No matching table is available. Check analysis results, display filters and the current model.";
+                else _tables.SelectedIndex = 0;
+            });
         }
 
         private void RefreshTables()
@@ -89,6 +109,10 @@ namespace CSiNET8PluginExample1
                 || count < 0 || (count > 0 && (keys is null || keys.Length < count || names is null || names.Length < count)))
                 throw new InvalidOperationException("ETABS could not list the available tables.");
             for (int i = 0; i < count; i++) _available[keys[i]] = names[i];
+            _available["Review • Mass sources"] = "Mass source definition";
+            _available["Review • Stiffness modifiers"] = "Frame and shell modifiers";
+            foreach (var (title, source) in ResultReview.Sources)
+                if (_available.ContainsKey(source)) _available[title] = source;
             Filter();
         }
 
@@ -118,10 +142,20 @@ namespace CSiNET8PluginExample1
         internal IEnumerable<DataTable> ReadChecked()
         {
             foreach (var key in _included.OrderBy(k => k))
-                yield return Read(_getModel(), key);
+                yield return ReadSelection(key);
         }
 
-        private static DataTable Read(cSapModel model, string key)
+        private DataTable ReadSelection(string key)
+        {
+            var model = _getModel();
+            if (key == "Review • Mass sources") return ModelAssignmentReview.Mass(model);
+            if (key == "Review • Stiffness modifiers") return ModelAssignmentReview.Modifiers(model);
+            if (ResultReview.Sources.TryGetValue(key, out string source))
+                return ResultReview.Build(key, Read(model, source));
+            return Read(model, key);
+        }
+
+        internal static DataTable Read(cSapModel model, string key)
         {
             var tables = model.DatabaseTables;
             int version = 0, rows = 0;
@@ -148,7 +182,9 @@ namespace CSiNET8PluginExample1
                 int i = Array.IndexOf(keys, field);
                 if (i < 0 || string.IsNullOrWhiteSpace(field))
                     throw new InvalidOperationException($"Unknown field '{field}' in {key}.");
-                data.Columns.Add(string.IsNullOrWhiteSpace(units[i]) ? field : $"{field} ({units[i]})");
+                var column = data.Columns.Add(string.IsNullOrWhiteSpace(units[i]) ? field : $"{field} ({units[i]})");
+                column.ExtendedProperties["key"] = field;
+                column.ExtendedProperties["unit"] = units[i];
             }
             for (int r = 0; r < rows; r++)
             {

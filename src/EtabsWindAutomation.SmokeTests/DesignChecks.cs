@@ -56,6 +56,30 @@ internal static class DesignChecks
             drawing.Contains("90\n4\n70\n1\n10\n0\n20\n3000\n10\n3000\n20\n3000\n10\n3000\n20\n0\n10\n0\n20\n0\n") &&
             drawing.EndsWith("0\nEOF\n"), "Floor or wall DXF content incorrect");
         var table = new System.Data.DataTable("Modes & periods");
+        var plans = FloorLoadDiagramExporter.BuildPrintSheets(fixture, out int skipped);
+        Check(skipped == 1 && plans.Contains("<polygon") && plans.Contains("Office: 3 kPa") &&
+            plans.Contains("Wall"), "Printable drawing lost area or load");
+        var equivalent = ReviewSheets.Calculate(0, [["L1", "100", "500", "200", "25"],
+            ["L2", "300", "900", "300", "25"]]);
+        Check((string)equivalent.Rows[0][7] == "200" && (string)equivalent.Rows[2][7] == "140" &&
+            (string)equivalent.Rows[2][6] == "1.25", "Equivalent floor loads or weighted thickness");
+        Check((string)ReviewSheets.Calculate(1, [["X", "-80", "-20", "-50"]]).Rows[0][6] == "-10" &&
+            (string)ReviewSheets.Calculate(2, [["L1", "100", "1", "3"]]).Rows[0][5] == "3" &&
+            (string)ReviewSheets.Calculate(3, [["X", "-100", "80"]]).Rows[0][3] == "1.25" &&
+            (string)ReviewSheets.Calculate(4, [["X", "0", "8"]]).Rows[0][3] == "Undefined" &&
+            (string)ReviewSheets.Calculate(5, [["Y", "4", "7", "3000"]]).Rows[0][5] == "-0.001" &&
+            (string)ReviewSheets.Calculate(6, [["X", "0", "1"], ["Y", "90", "-2"]]).Rows[1][4] == "Peak" &&
+            (string)ReviewSheets.Calculate(7, [["S", "-9", "-1", "-5", "0"]]).Rows[0][7] == "3",
+            "Review sheet units or signs");
+        var drifts = new System.Data.DataTable("Story Drifts");
+        foreach (string field in new[] { "Story", "OutputCase", "StepNumber", "Direction", "Drift" }) drifts.Columns.Add(field);
+        drifts.Rows.Add("Roof", "EQ", "1", "X", "0.001");
+        drifts.Rows.Add("L1", "EQ", "2", "X", "-0.002");
+        drifts.Rows.Add("Roof", "EQ", "2", "Y", "0.0007");
+        var peaks = ResultReview.Build("Review • Peak storey drift", drifts);
+        Check(peaks.Rows.Count == 2 && (string)peaks.Rows[0]["Story"] == "L1" &&
+            (string)peaks.Rows[0]["Step"] == "2" && (string)peaks.Rows[0]["Signed peak"] == "-0.002",
+            "Drift peak lost its sign, direction or step");
         table.Columns.Add("Case");
         table.Rows.Add("<unsafe>");
         string html = HtmlReportGenerator.Build(DateTimeOffset.UnixEpoch, "", "", [], [table], "A & B");

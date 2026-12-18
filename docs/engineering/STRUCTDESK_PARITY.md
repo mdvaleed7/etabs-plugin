@@ -1,29 +1,30 @@
-# StructDesk ETABS Toolkit — clean-room feature map
+# StructDesk 2.0.0 feature coverage
 
-The [20-module evidence ledger](STRUCTDESK_WORKFLOWS.md) separates the installed v2.0.0 guide, supplied screenshot, public material and REA findings from the independent code below. The plugin runs inside the current ETABS host. It has no standalone instance picker.
+These are independent functions in the ETABS 24 plugin. This table follows the supplied Seismic analysis and Loads screens. The [source ledger](STRUCTDESK_WORKFLOWS.md) follows the older **Connect** checklist, whose numbering differs. A workflow is partial whenever its calculations, inputs, writes or outputs differ or have not been compared. No row has verified end-to-end parity.
 
-Model Tables previews available ETABS data, with topic filters for mass, stiffness, modal response, drift, torsion, forces, wind, loads, stages and releases. Raw table access does not implement the corresponding design checks.
+| Step | Tool | Available now | Still missing or unverified |
+|---|---|---|---|
+| 1 | Mass Source & Loads | Read named source definitions where available, inspect pattern factors and configure load patterns. The fallback exposes one unnamed source only. | Source editor, vertical earthquake and full static seismic and eccentricity workflow. |
+| 2 | Stiffness Modifiers | Inspect separate object and property values on frames and shells. | Apply, reset and save ULS/SLS sets, including code-dependent choices. |
+| 3 | Modal Case | Configure eigen mode count during existing spectrum setup. | Standalone Eigen/Ritz editing, running analysis and checking it. |
+| 4 | Modal Check | Mass fractions, peak mode and period per UX, UY and RZ and last displayed cumulative fraction. | Mode shapes and IS 1893 / IS 16700 verdicts. |
+| 5 | Time Period | Analytical periods from available modal results. | Approximate code periods and structural-system choices. |
+| 6 | Principal Axes | Manual comparison of sampled direction demands, preserving ties. | Generate directional responses and find critical incidence beyond supplied samples. |
+| 7 | Response Spectrum | Existing spectrum validation and X/Y cases. Compare entered shear magnitudes. | Function authoring, pairing and automatic scaling or reanalysis. |
+| 8 | Torsional Irregularity | Max/mean and max/min from entered edge displacements. Separate peak summaries of ETABS max/average tables. | Edge identification, mode comparison and Amendment 2 classification. |
+| 9 | Drift & Displacement | Signed peak storey drift and diaphragm translations with case and step. Manual relative movement and drift ratio. | Limit checks and complete displacement envelopes. |
+| 10 | Base Shear Share | Signed wall and column shares and residual from simultaneous inputs. | Force extraction, grouping and independent 25% frame capacity check. |
+| 11 | Wall Density | Directional percentages from supplied net wall areas and plan area. | Plinth geometry, intersections, openings and code checks. |
+| 12 | Wind Loads | Existing gust factor and wind assignment workflow with settings file. | Separate static method and complete direction, terrain, standards and combination coverage unverified. |
+| 13 | Load Combinations | Existing ULS/SLS definitions and envelopes. | Service-only selection, replace by number and full case matrix. |
+| 14 | Loading Diagram | DXF and printable HTML/SVG with browser Save as PDF, direct uniform shell loads, identical plan grouping in print. | Underlay, line and other load sources, collision handling, CAD and pagination review. |
+| New | Equivalent Loads & Thickness | Manual incremental dead/live kN per floor, area and concrete unit weight. Outputs kPa, dead-equivalent mm and area-weighted totals. | Automatic extraction from selected ETABS gravity cases and confirmation of area and averaging rules. |
+| 15 | RC Beam Detailing | Storey scan, X then Y then angled numbering, interactive plan, PNG and DXF. Selected existing concrete design result by station, including errors and warnings, with table export. | Bar selection, required/provided checks, stirrup design, longitudinal sections, curtailment, schedules of provided steel and 3D. |
+| 16 | Ductile column shear and boundary elements | Manual rectangular column schedule, optional ETABS rectangular concrete dimensions, schematic section and end zones, JSON, Excel, HTML and DXF table. | Hoop design, ties and hooks, member forces, capacity shear, wall and boundary element design. No design verdict. |
+| Other | CM and CR | Signed static offsets and magnitude by diaphragm with available rigidity coordinates. | Accidental and design eccentricities. |
+| Other | Construction sequence | Manual signed shortening difference between two vertical lines. | Time-dependent model, staging, compensation and diagrams. |
+| Other | Selection and releases | Filter and select exact frames. Add, replace or clear local releases. Brace preset and readback. | Automatic secondary classification and live solver validation. |
+| Other | Reports | Custom title, logs, slab rows and checked model/review tables. HTML, Word and PDF via desktop Word for conversion. | Complete per-module drawings, charts, pagination and title blocks. |
+| Session | Connect and search | Standalone ETABS 24 picker by process and model, search across tools and offline column schedule. | ETABS 22/23, library browser and independent windows for every module. |
 
-| Screenshot checklist | Current repository coverage |
-|---|---|
-| Mass source and seismic loads | Seismic inputs exist; no complete mass-source review/write workflow. |
-| Stiffness modifiers (IS 1893 / IS 16700) | Not implemented. |
-| Modal case and modal analysis checks | Some modal/RSA case setup exists; mass-participation and clause checks are not a complete workflow. |
-| Fundamental period, principal axes | Not implemented as checks/reports. |
-| Response spectrum and base-shear scaling | Response-spectrum setup exists; automated dynamic base-shear scaling is not implemented. |
-| Torsional irregularity; CM, CR, design eccentricity | Not implemented. |
-| Storey drift and displacement | Not implemented as model-driven checks/reports. |
-| Base shear for walls and columns; wall plan density | Not implemented. |
-| Wind loads (IS 875 Part 3, IS 16700) | IS 875 Part 3 wind automation exists; IS 16700 coverage is not established. |
-| Load combination generator | Existing configuration/load workflow creates ULS/SLS combinations. |
-| Floor/wall loading diagrams (PDF/DXF) | Partial. DXF plans by elevation and individual wall elevations with uniform area loads. No diagram PDF, typical-floor merging, frame loads or underlay. |
-| RC beam detailing, long sections, DXF, 3D | Not implemented. Existing reinforcement engines are slab focused. |
-| Ductile column shear and boundary-element confinement | Not implemented. |
-| Column shortening and construction sequence | Not implemented; the installed README marks this as a preview. |
-| Equivalent storey loads and thickness | Not implemented. |
-| Member selection and beam end releases | Added on this branch: filter frame objects by story/design orientation, explicitly check rows, add/replace/clear releases, and preset R2/M2 + R3/M3 at both ends for braces. The form verifies assignments by readback and does not unlock, save, or analyze. |
-| Reports (Word/PDF/HTML) | Partial. Custom title, logs, cached slab screening and chosen ETABS tables in HTML, DOCX or PDF. DOCX/PDF conversion requires desktop Word. Module-specific charts, drawings and calculations remain open. |
-
-The installed README lists ETABS 22, 23, and 24 support for v2.0.0. The user-supplied Connect screen shows the same version range, selects among running ETABS instances, and states that toolkit edits write directly to the connected live model. The public product page advertises the toolkit for ETABS 23+ and describes seismic checks, RC detailing, wind, and floor/wall diagrams. [Product page](https://ilustraca.in/structdesk/) · [cracked-section modifier demo](https://www.youtube.com/watch?v=vEDaKnshWmA)
-
-No full parity claim. Unresolved items need independent requirements, representative input and output pairs, and engineering review for design changes.
+See [validation](VALIDATION.md) for sampled checks. Unresolved design decisions require reviewed project inputs, governing editions and amendments, qualified review and representative expected outputs before a compliance claim.

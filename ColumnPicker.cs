@@ -1,0 +1,101 @@
+using ETABSv1;
+
+namespace CSiNET8PluginExample1;
+
+internal static class ColumnPicker
+{
+    internal static (string Mark, double WidthMm, double DepthMm)? Select(IWin32Window owner, cSapModel model)
+    {
+        using var dialog = new Form
+        {
+            Text = "Choose an ETABS concrete column", StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(960, 510), MinimumSize = new Size(690, 330), ShowInTaskbar = false
+        };
+        var grid = new DataGridView
+        {
+            Dock = DockStyle.Fill, ReadOnly = true, MultiSelect = false, RowHeadersVisible = false,
+            AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells
+        };
+        foreach (string title in new[] { "Storey", "Label", "ID", "Section", "Material", "Width (mm)", "Depth (mm)", "Availability" })
+            grid.Columns.Add(title, title);
+        var use = new Button { Text = "Use dimensions", AutoSize = true, Enabled = false, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+        bar.Controls.AddRange([cancel, use]);
+        var note = new Label { Dock = DockStyle.Top, Height = 48, Padding = new Padding(6) };
+        dialog.Controls.AddRange([grid, bar, note]);
+        dialog.CancelButton = cancel;
+        dialog.AcceptButton = use;
+        grid.SelectionChanged += (_, _) => use.Enabled = grid.SelectedRows.Count == 1 && grid.SelectedRows[0].Tag != null;
+        dialog.Shown += (_, _) => grid.ClearSelection();
+        try
+        {
+            var units = model.GetPresentUnits();
+            double mm = GravityUnits.From(units).Metres * 1000;
+            var frames = model.FrameObj;
+            string[] ids = [], labels = [], stories = [];
+            int count = 0, eligible = 0, unknown = 0;
+            if (frames.GetLabelNameList(ref count, ref ids, ref labels, ref stories) != 0 || count < 0 ||
+                (ids?.Length ?? 0) != count || (labels?.Length ?? 0) != count || (stories?.Length ?? 0) != count)
+                throw new InvalidOperationException("Could not read the frame list from ETABS.");
+
+            for (int i = 0; i < count; i++)
+            {
+                string id = ids[i];
+                var orientation = eFrameDesignOrientation.Null;
+                if (string.IsNullOrWhiteSpace(id) || frames.GetDesignOrientation(id, ref orientation) != 0)
+                {
+                    unknown++;
+                    continue;
+                }
+                if (orientation != eFrameDesignOrientation.Column) continue;
+                string section = "", material = "";
+                double width = 0, depth = 0;
+                string reason = ReadSection(model, id, mm, ref section, ref material, ref width, ref depth);
+                int index = grid.Rows.Add(stories[i], labels[i], id, section, material,
+                    reason == "" ? width : null, reason == "" ? depth : null, reason == "" ? "Available" : reason);
+                if (reason != "") continue;
+                grid.Rows[index].Tag = ($"{labels[i]} - {stories[i]} (ID {id})", width, depth);
+                eligible++;
+            }
+            if (model.GetPresentUnits() != units)
+                throw new InvalidOperationException("ETABS units changed during the read. Reopen the picker.");
+            note.Text = $"Width = T2 along local 3. Depth = T3 along local 2. Only fixed rectangular concrete sections are available.\n" +
+                        $"{eligible} of {grid.Rows.Count} columns available. Frames with unreadable orientation: {unknown}.";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(owner, ex.Message, dialog.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return null;
+        }
+        if (dialog.ShowDialog(owner) != DialogResult.OK || grid.SelectedRows.Count != 1) return null;
+        return ((string, double, double)?)grid.SelectedRows[0].Tag;
+    }
+
+    private static string ReadSection(cSapModel model, string id, double mm, ref string section,
+        ref string material, ref double width, ref double depth)
+    {
+        string auto = "", file = "", notes = "", guid = "", overwrite = "";
+        int colour = 0, symmetry = 0;
+        eFramePropType shape = default;
+        eMatType type = default;
+        if (model.FrameObj.GetSection(id, ref section, ref auto) != 0 || string.IsNullOrWhiteSpace(section))
+            return "Section unavailable";
+        if (!string.IsNullOrWhiteSpace(auto)) return $"Auto select ({auto})";
+        if (model.PropFrame.GetTypeOAPI(section, ref shape) != 0) return "Unknown shape";
+        if (shape != eFramePropType.Rectangular) return shape.ToString();
+        if (model.PropFrame.GetRectangle(section, ref file, ref material, ref depth, ref width,
+            ref colour, ref notes, ref guid) != 0) return "Rectangle unavailable";
+        if (model.FrameObj.GetMaterialOverwrite(id, ref overwrite) != 0) return "Cannot verify overwrite";
+        if (!string.IsNullOrWhiteSpace(overwrite) && !string.Equals(overwrite, "None", StringComparison.OrdinalIgnoreCase))
+            material = overwrite;
+        if (string.IsNullOrWhiteSpace(material) || model.PropMaterial.GetTypeOAPI(material, ref type, ref symmetry) != 0)
+            return "Unknown material";
+        if (type != eMatType.Concrete) return "Non-concrete";
+        width *= mm;
+        depth *= mm;
+        return double.IsFinite(width) && double.IsFinite(depth) && width > 0 && depth > 0 ? "" : "Invalid dimensions";
+    }
+}

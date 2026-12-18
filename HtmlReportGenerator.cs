@@ -36,7 +36,7 @@ namespace CSiNET8PluginExample1
                 foreach (DataRow row in table.Rows)
                 {
                     html.Append("<tr>");
-                    foreach (var cell in row.ItemArray) html.Append($"<td>{E(cell as string)}</td>");
+                    foreach (var cell in row.ItemArray) html.Append($"<td>{E(Convert.ToString(cell, CultureInfo.InvariantCulture))}</td>");
                     html.AppendLine("</tr>");
                 }
                 html.AppendLine("</tbody></table></section>");

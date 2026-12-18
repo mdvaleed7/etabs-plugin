@@ -44,6 +44,12 @@ The page's catalogue links to the [introduction](https://www.youtube.com/watch?v
 and [modal analysis demonstration](https://www.youtube.com/watch?v=NeUdi1dCJcw).
 Catalogue entries identify topics only.
 
+## Additional user screenshots
+
+The later home screens separate Modal Case and Modal Check and show 11 seismic steps, three numbered load steps and Equivalent Loads & Thickness. The [current coverage table](STRUCTDESK_PARITY.md) follows that numbering. The earlier Connect list combines the modal tools and lists diaphragm eccentricity separately.
+
+The beam screen shows storey scanning, X then Y numbering, ETABS design retrieval, cover and spacing inputs, through and extra bar ranges, end and middle stirrups, side reinforcement options and drawing exports. Its empty result area supplies no expected bar-selection outputs. The confinement screen shows a rectangular 400 × 500 mm example, ten 20 mm bars, 8 mm hoop, three ties and end lengths of 500 mm. One example does not establish the decision rules for other sections or verify its capacity. No settings or sample results are adopted as design recommendations.
+
 ## Connection and session
 
 The operator chooses a running model. The screen lists the model, ETABS version

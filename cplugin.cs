@@ -35,7 +35,8 @@ namespace CSiNET8PluginExample1
                 "  - Assign, replace, and clear local-axis end releases with readback verification." + Environment.NewLine + Environment.NewLine +
                 "Model Tables and Reports" + Environment.NewLine +
                 "  - Preview ETABS tables and include selected tables in HTML, DOCX or PDF reports." + Environment.NewLine +
-                "  - Export direct uniform area loads as floor plans and wall elevations in DXF.";
+                "  - Export direct uniform loads in DXF or printable sheets." + Environment.NewLine +
+                "  - Review worksheets, beam plans, design summaries and rectangular column schedules.";
             return 0;
         }
 

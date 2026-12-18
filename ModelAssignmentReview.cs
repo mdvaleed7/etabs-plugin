@@ -1,0 +1,129 @@
+using ETABSv1;
+using System.Data;
+
+namespace CSiNET8PluginExample1;
+
+internal static class ModelAssignmentReview
+{
+    private static DataTable Review(cSapModel model, string title)
+    {
+        var table = new DataTable(title);
+        table.ExtendedProperties["model"] = Path.GetFileName(model.GetModelFilename());
+        table.ExtendedProperties["units"] = model.GetPresentUnits().ToString();
+        return table;
+    }
+
+    internal static DataTable Mass(cSapModel model)
+    {
+        // GetMassSource_1 has no source name. Prefer the named source tables when available.
+        int count = 0;
+        string[] keys = [], names = [];
+        int[] types = [];
+        int code = model.DatabaseTables.GetAvailableTables(ref count, ref keys, ref names, ref types);
+        if (code != 0 || count < 0 || (keys?.Length ?? 0) < count || (names?.Length ?? 0) < count)
+            throw new InvalidOperationException($"Cannot list mass source tables (ETABS code {code}).");
+
+        var data = Review(model, "Mass sources");
+        data.Columns.Add("ETABS table");
+        for (int i = 0; i < count; i++)
+        {
+            string title = $"{keys[i]} {names[i]}".Replace(" ", "");
+            if (!title.Contains("MassSource", StringComparison.OrdinalIgnoreCase)) continue;
+            var source = ModelTablesTab.Read(model, keys[i]);
+            foreach (DataColumn field in source.Columns)
+                if (!data.Columns.Contains(field.ColumnName)) data.Columns.Add(field.ColumnName);
+            foreach (DataRow item in source.Rows)
+            {
+                var row = data.NewRow();
+                row["ETABS table"] = keys[i];
+                foreach (DataColumn field in source.Columns) row[field.ColumnName] = item[field];
+                data.Rows.Add(row);
+            }
+        }
+        if (data.Rows.Count > 0) return data;
+
+        bool elements = false, added = false, loads = false;
+        string[] patterns = [];
+        double[] factors = [];
+        count = 0;
+        code = model.PropMaterial.GetMassSource_1(ref elements, ref added, ref loads, ref count,
+            ref patterns, ref factors);
+        if (code != 0 || count < 0 || (count > 0 && (patterns?.Length != count || factors?.Length != count)))
+            throw new InvalidOperationException($"Cannot read mass source terms (ETABS code {code}).");
+        data = Review(model, "Mass source (single API result, name unavailable)");
+        foreach (string column in new[] { "Scope", "Elements", "Added mass", "Include loads", "Pattern" })
+            data.Columns.Add(column);
+        data.Columns.Add("Factor", typeof(double));
+        const string scope = "Single unnamed API result";
+        if (count == 0) data.Rows.Add(scope, elements, added, loads, "");
+        for (int i = 0; i < count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(patterns[i]) || !double.IsFinite(factors[i]))
+                throw new InvalidOperationException($"Invalid mass source term {i + 1}.");
+            data.Rows.Add(scope, elements, added, loads, patterns[i], factors[i]);
+        }
+        return data;
+    }
+
+    private delegate int ReadModifiers(string name, ref double[] values);
+
+    internal static DataTable Modifiers(cSapModel model)
+    {
+        var data = Review(model, "Object and section modifiers (unitless, shown separately)");
+        string[] frame = ["A", "As2", "As3", "J", "I22", "I33", "Mass", "Weight"];
+        string[] shell = ["F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23", "Mass", "Weight"];
+        foreach (string column in new[] { "Scope", "Name", "Story", "Label", "Section", "Auto select", "Read notes" })
+            data.Columns.Add(column);
+        foreach (string field in frame.Union(shell)) data.Columns.Add(field, typeof(double));
+
+        var frames = model.FrameObj;
+        var areas = model.AreaObj;
+        var frameSections = model.PropFrame;
+        var areaSections = model.PropArea;
+        AddGroup(true, false, frames.GetModifiers);
+        AddGroup(false, false, areas.GetModifiers);
+        AddGroup(true, true, frameSections.GetModifiers);
+        AddGroup(false, true, areaSections.GetModifiers);
+        return data;
+
+        void AddGroup(bool isFrame, bool isSection, ReadModifiers read)
+        {
+            string scope = (isFrame ? "Frame" : "Shell") + (isSection ? " section" : " object");
+            string[] fields = isFrame ? frame : shell;
+            int count = 0;
+            string[] names = [];
+            int code = (isFrame, isSection) switch
+            {
+                (true, false) => frames.GetNameList(ref count, ref names),
+                (false, false) => areas.GetNameList(ref count, ref names),
+                (true, true) => frameSections.GetNameList(ref count, ref names),
+                (false, true) => areaSections.GetNameList(ref count, ref names)
+            };
+            if (code != 0 || count < 0 || (count > 0 && names?.Length != count))
+                throw new InvalidOperationException($"Cannot list {scope} names (ETABS code {code}).");
+            for (int i = 0; i < count; i++)
+            {
+                string name = names[i], label = "", story = "", section = "", auto = "", notes = "";
+                if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException($"Missing {scope} name.");
+                if (!isSection)
+                {
+                    code = isFrame ? frames.GetLabelFromName(name, ref label, ref story)
+                                   : areas.GetLabelFromName(name, ref label, ref story);
+                    if (code != 0) { label = story = ""; notes += $"Label/story unavailable ({code}). "; }
+                    code = isFrame ? frames.GetSection(name, ref section, ref auto)
+                                   : areas.GetProperty(name, ref section);
+                    if (code != 0) { section = auto = ""; notes += $"Section unavailable ({code}). "; }
+                }
+                var row = data.Rows.Add(scope, name, story, label, section, auto, notes);
+                double[] values = [];
+                code = read(name, ref values);
+                if (code != 0 || values?.Length != fields.Length || !values.All(double.IsFinite))
+                {
+                    row["Read notes"] = notes + $"Modifiers unavailable (ETABS code {code}, expected {fields.Length} finite values).";
+                    continue;
+                }
+                for (int j = 0; j < fields.Length; j++) row[fields[j]] = values[j];
+            }
+        }
+    }
+}

@@ -311,7 +311,70 @@ namespace CSiNET8PluginExample1
             _modelTables = new ModelTablesTab(() => _sapModel ??
                 throw new InvalidOperationException("Connect to ETABS first."));
             mainTabs.TabPages.Add(_modelTables);
+            var reviews = new ReviewTab(() => _sapModel);
+            mainTabs.TabPages.Add(reviews);
             mainTabs.TabPages.Add(_tabReports);
+            var directory = new TabPage("Tools");
+            mainTabs.TabPages.Insert(0, directory);
+            var search = new TextBox { PlaceholderText = "Search tools by name or function", Dock = DockStyle.Top };
+            var cards = new FlowLayoutPanel { AutoScroll = true, Dock = DockStyle.Fill, Padding = new Padding(8) };
+            directory.Controls.AddRange([cards, search]);
+            void Go(TabPage tab) => mainTabs.SelectedTab = tab;
+            void Review(int index) { Go(reviews); reviews.SelectSheet(index); }
+            void Tables(string filter) { Go(_modelTables); _modelTables.FindTable(filter); }
+            void Tool(string name, string scope, Action open)
+            {
+                var button = new Button
+                {
+                    Text = name + Environment.NewLine + scope, UseMnemonic = false, Size = new Size(248, 102),
+                    Padding = new Padding(8), TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.White,
+                    FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(24, 58, 93), Margin = new Padding(6)
+                };
+                button.FlatAppearance.BorderColor = Color.LightSteelBlue;
+                button.Click += (_, _) =>
+                {
+                    try { open(); }
+                    catch (Exception ex) { MessageBox.Show(this, ex.Message, name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                };
+                cards.Controls.Add(button);
+            }
+            Tool("01   Mass source and loads", "Inspect mass sources and pattern factors. Use Load Definition for setup.", () => Tables("Review • Mass sources"));
+            Tool("02   Stiffness modifiers", "Review existing frame and shell modifiers by object and section.", () => Tables("Review • Stiffness"));
+            Tool("03   Modal case", "Configure eigen modes and spectrum inputs. Apply from Load Definition.", () => Go(tabConfig));
+            Tool("04   Modal participation", "Review dominant modes and cumulative mass fractions by case.", () => Tables("Review • Modal"));
+            Tool("05   Periods", "View analytical modal periods and frequencies. No empirical check.", () => Tables("Modal Periods"));
+            Tool("06   Directional demand", "Compare a manually entered angle sweep to find the peak sample.", () => Review(6));
+            Tool("07   Response spectrum", "Compare entered static and spectrum shear. No automatic scaling.", () => Review(3));
+            Tool("08   Torsional response", "Calculate edge displacement ratios from paired inputs.", () => Review(4));
+            Tool("09   Drift and displacement", "Review ETABS peak drift and displacement rows.", () => Tables("Review • Peak"));
+            Tool("10   Base shear share", "Compare entered wall and column forces. No frame capacity check.", () => Review(1));
+            Tool("11   Wall plan density", "Compute directional ratios from net wall areas you enter.", () => Review(2));
+            Tool("12   Wind loads", "Open the wind automation settings and execution log.", () => Go(_tabWind));
+            Tool("13   Load combinations", "Open the load definition and combination workflow.", () => Go(tabLoads));
+            Tool("14   Loading diagrams", "Export direct uniform loads to DXF or printable sheets.", ExportAreaLoadDiagrams);
+            Tool("Equivalent loads and thickness", "Review incremental gravity loads and area-weighted averages.", () => Review(0));
+            Tool("15   Beam plans", "Scan, number and export beams. Read existing concrete design results.", () =>
+            {
+                using var form = new BeamPlanForm(_sapModel);
+                form.ShowDialog(this);
+            });
+            Tool("16   Column schedule", "Draft rectangular sections and hoop zones with manual spacings.", () =>
+            {
+                using var form = new ColumnScheduleForm(_sapModel);
+                form.ShowDialog(this);
+            });
+            Tool("Differential shortening", "Compare entered displacements for two vertical lines at one stage.", () => Review(7));
+            Tool("Diaphragm eccentricity", "Review static CM minus CR offsets. No accidental eccentricity added.", () => Tables("Review • Static"));
+            Tool("Member selection and releases", "Filter frames and review local end releases.", () => Go(_tabMemberReleases));
+            Tool("Reports", "Export session logs and checked tables to HTML, Word or PDF.", () => Go(_tabReports));
+            search.TextChanged += (_, _) =>
+            {
+                cards.SuspendLayout();
+                foreach (Control card in cards.Controls)
+                    card.Visible = card.Text.Contains(search.Text.Trim(), StringComparison.OrdinalIgnoreCase);
+                cards.ResumeLayout();
+            };
+            Go(directory);
         }
 
         private void SetupReportsTab()
@@ -339,11 +402,12 @@ namespace CSiNET8PluginExample1
 
             var exportFloorLoads = new Button
             {
-                Text = "Export floor and wall loads (DXF)",
+                Text = "Floor & wall loads (DXF / Print PDF)…",
+                UseMnemonic = false,
                 Size = new Size(300, 44),
                 Location = new Point(248, 112)
             };
-            exportFloorLoads.Click += (s, e) => ExportFloorLoadDxf();
+            exportFloorLoads.Click += (s, e) => ExportAreaLoadDiagrams();
             _tabReports.Controls.Add(exportFloorLoads);
         }
 
@@ -379,7 +443,7 @@ namespace CSiNET8PluginExample1
             }
         }
 
-        private void ExportFloorLoadDxf()
+        private void ExportAreaLoadDiagrams()
         {
             if (_sapModel is null)
             {
@@ -391,24 +455,29 @@ namespace CSiNET8PluginExample1
             using var dialog = new SaveFileDialog
             {
                 Title = "Export floor plans and wall elevations",
-                Filter = "DXF drawing (*.dxf)|*.dxf",
-                DefaultExt = "dxf",
+                Filter = "DXF drawing (*.dxf)|*.dxf|Printable sheets for Save as PDF (*.html)|*.html",
                 AddExtension = true,
-                FileName = "ETABS-Floor-Wall-Loads.dxf"
+                FileName = "ETABS-Floor-Wall-Loads"
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             try
             {
-                string dxf = FloorLoadDiagramExporter.BuildDxf(_sapModel, out int omitted);
-                File.WriteAllText(dialog.FileName, dxf, new System.Text.UTF8Encoding(false));
+                bool print = Path.GetExtension(dialog.FileName).Equals(".html", StringComparison.OrdinalIgnoreCase);
+                if (!print && !Path.GetExtension(dialog.FileName).Equals(".dxf", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Select a .dxf drawing or .html print sheets.");
+                int omitted;
+                string drawing = print ? FloorLoadDiagramExporter.BuildPrintSheets(_sapModel, out omitted)
+                    : FloorLoadDiagramExporter.BuildDxf(_sapModel, out omitted);
+                File.WriteAllText(dialog.FileName, drawing, new System.Text.UTF8Encoding(false));
+                string saved = print ? "Open the saved HTML in a browser and choose Print / Save as PDF." : "DXF saved.";
                 MessageBox.Show(this,
-                    $"DXF saved. Only direct uniform area assignments are shown. Omitted {omitted} openings or unsupported areas. Review other loads in ETABS.",
+                    $"{saved}\r\nOnly direct uniform area assignments are shown. Omitted {omitted} openings or unsupported areas. Review other loads in ETABS.",
                     "Area Load Diagrams", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Could not export the DXF.\r\n{ex.Message}",
+                MessageBox.Show(this, $"Could not export the diagrams.\r\n{ex.Message}",
                     "Area Load Diagrams", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
