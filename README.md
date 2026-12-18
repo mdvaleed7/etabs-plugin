@@ -6,14 +6,19 @@ This folder now builds one ETABS plugin assembly:
 bin/Release/net8.0-windows/AdvatechEtabsPlugin.dll
 ```
 
-The single plugin host exposes six tabs:
+The single plugin host exposes seven tabs:
 
 - Building Configuration: IS 1893 seismic inputs and IS 875 gravity-load inputs.
 - Load Definition: creates load patterns, load cases, gravity assignments, and IS 456 / IS 875 combinations.
 - Wind Automation: applies IS 875 Part 3 wind story forces using `wind-settings.json`.
 - Slab Designer: extracts slab panels from ETABS, designs/optimizes them per IS 456:2000, and can push optimized thicknesses back into ETABS.
 - Member Selection & Releases: filters frame members by story/type, selects exact rows, and adds, replaces, or clears end releases. The brace preset releases R2/M2 and R3/M3 at both ends; assignments are read back from ETABS.
-- Reports: exports the current load/seismic log, wind log and slab-screening results to escaped, print-styled HTML that can be opened in Word or printed to PDF. It reports existing outputs and performs no new checks.
+- Model Tables: refresh the available ETABS tables, filter by topic or name and preview a selected table. Check tables to include in the report. Checks persist across filters until you refresh the list or clear the checks.
+- Reports: choose a title and export logs, cached slab results and checked tables to HTML, DOCX or PDF. DOCX and PDF require desktop Microsoft Word. Tables are read again at export using current ETABS display filters. No analysis runs. Review wide tables in HTML.
+
+**Floor and wall DXF** is a separate action under Reports. It draws horizontal plans by elevation and individual vertical panel elevations in mm. The schedules show only direct uniform area assignments in kPa. Openings and unsupported geometry are counted and omitted. Frame, point and nonuniform loads are outside this drawing.
+
+See the [20 documented workflows](docs/engineering/STRUCTDESK_WORKFLOWS.md) and the [implementation map](docs/engineering/STRUCTDESK_PARITY.md).
 
 ## Build
 

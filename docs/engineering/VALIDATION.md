@@ -29,9 +29,15 @@ Build check: `dotnet build csietabsplugin.csproj -p:EtabsApiPath='C:/Program Fil
 
 Not verified: live ETABS selection, release assignments, solver stability, or behavior on other ETABS versions. The tool checks the model lock state, does not unlock/save/analyze, requires user confirmation before edits, and reads back each assignment. Qualified review and a disposable-model analysis are still required before use.
 
-## HTML session report
+## Model Tables, session reports and DXF
 
-The Reports tab exports the current load/seismic log, wind log, and slab-screening rows. User/model text is HTML-encoded; numeric slab values use invariant formatting. The report explicitly says it adds no checks. HTML saving is implemented; native DOCX/PDF generation and report coverage for future modules remain open. Build-checked with the ETABS 24 API reference; no engineering result is recomputed by the exporter.
+Release build against the ETABS 24 API succeeded with zero warnings and errors. The COM-independent smoke program passed, including HTML escaping and a 3 × 7 m roof at 6 m with an opening and a vertical 3 × 3 m wall. The Office pattern's −0.003 N/mm² in global Z must display as +3 kPa down. The wall starts at the upper left in the elevation and has no uniform assignment. The opening is omitted.
+
+On one running ETABS 24.0.0 model in kip-in, a local harness invoked the built assembly's read methods. The API offered 101 tables. The five sampled reads returned 15 story rows, 19 load pattern rows, 1 mass source row, 514 uniform area assignment rows and 36 frame release rows. A checked story table survived hiding and restoring it through search. The in-memory DXF contained 588 horizontal outlines, 199 vertical outlines, zero omissions and 514 load labels. Counts agree on this model. Individual coordinates and values were not independently verified. No model changes or analysis were performed.
+
+The drawing uses [closed polylines](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-748FC305-F3F2-4F74-825A-61F04D757A50.htm) and [text](https://help.autodesk.com/cloudhelp/2023/ENU/AutoCAD-DXF/files/GUID-62E5383D-8A14-47B4-BFC4-35824CAE8363.htm). Elevations are grouped to the nearest mm. A corner average can put labels outside a concave floor. CAD import, overlaps and full submission drawings remain unverified.
+
+Desktop Word converted a synthetic HTML sample using [Word format IDs](https://learn.microsoft.com/en-us/office/vba/api/word.wdsaveformat). The DOCX contained the sample heading and the PDF had a valid signature and end marker. Printing, page layout, wide tables, ETABS plugin registration and the complete interactive export workflow remain unverified. Model Tables reads the current ETABS display selection while logs and slab results come from session state. The export performs no new design checks.
 
 ## Limits
 

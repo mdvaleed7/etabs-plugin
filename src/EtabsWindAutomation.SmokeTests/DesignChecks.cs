@@ -49,6 +49,19 @@ internal static class DesignChecks
         Check(fixture.FrameObj.Lines.Count == 4 && fixture.FrameObj.Lines.Values.All(q => Math.Abs(q - 8) < 1e-10),
             "Expected 8 N/mm on four perimeter beams only");
 
+        string drawing = FloorLoadDiagramExporter.BuildDxf(fixture, out int omitted);
+        Check(omitted == 1 && drawing.Contains("PLAN | LEVEL 6 m") &&
+            drawing.Contains("WALL Wall") && drawing.Contains("No uniform area loads") &&
+            drawing.Contains("Roof | Office: 3 kPa (down +) | dir 6 Global") &&
+            drawing.Contains("90\n4\n70\n1\n10\n0\n20\n3000\n10\n3000\n20\n3000\n10\n3000\n20\n0\n10\n0\n20\n0\n") &&
+            drawing.EndsWith("0\nEOF\n"), "Floor or wall DXF content incorrect");
+        var table = new System.Data.DataTable("Modes & periods");
+        table.Columns.Add("Case");
+        table.Rows.Add("<unsafe>");
+        string html = HtmlReportGenerator.Build(DateTimeOffset.UnixEpoch, "", "", [], [table], "A & B");
+        Check(html.Contains("<h1>A &amp; B</h1>") && html.Contains("Modes &amp; periods") &&
+            html.Contains("<td>&lt;unsafe&gt;</td>"), "Report dropped or failed to escape table data");
+
         var reader = new EtabsDataExtractor(fixture);
         var roof = reader.ExtractSlabs().Single();
         Check(roof.Type == SlabType.OneWay && roof.BoundaryCase == 9 && roof.Lx == 3000 &&

@@ -24,6 +24,8 @@ namespace CSiNET8PluginExample1
 
         private TabPage _tabMemberReleases;
         private TabPage _tabReports;
+        private ModelTablesTab _modelTables;
+        private readonly TextBox _reportTitle = new() { Text = "ETABS Session Report", MaxLength = 150, Width = 380 };
 
         private TabPage _tabSlabs;
         private DataGridView _dgvSlabs;
@@ -306,6 +308,9 @@ namespace CSiNET8PluginExample1
             mainTabs.TabPages.Add(_tabWind);
             mainTabs.TabPages.Add(_tabSlabs);
             mainTabs.TabPages.Add(_tabMemberReleases);
+            _modelTables = new ModelTablesTab(() => _sapModel ??
+                throw new InvalidOperationException("Connect to ETABS first."));
+            mainTabs.TabPages.Add(_modelTables);
             mainTabs.TabPages.Add(_tabReports);
         }
 
@@ -315,44 +320,96 @@ namespace CSiNET8PluginExample1
             _tabReports.Padding = new Padding(16);
             _tabReports.Controls.Add(new Label
             {
-                Text = "Export the current load/seismic log, wind log and slab screening rows as HTML. Open the file in Word or print it to PDF.",
+                Text = "Export session logs, slab screening and checked Model Tables. Word and PDF require desktop Microsoft Word. The DXF shows direct uniform area loads only.",
                 Dock = DockStyle.Top,
                 Height = 48,
                 TextAlign = ContentAlignment.MiddleLeft
             });
+            _tabReports.Controls.Add(new Label { Text = "Report title", AutoSize = true, Location = new Point(16, 74) });
+            _reportTitle.Location = new Point(148, 70);
+            _tabReports.Controls.Add(_reportTitle);
             var export = new Button
             {
-                Text = "Export HTML report",
+                Text = "Export session report…",
                 Size = new Size(220, 44),
-                Location = new Point(16, 64)
+                Location = new Point(16, 112)
             };
-            export.Click += (s, e) => ExportHtmlReport();
+            export.Click += (s, e) => ExportSessionReport();
             _tabReports.Controls.Add(export);
+
+            var exportFloorLoads = new Button
+            {
+                Text = "Export floor and wall loads (DXF)",
+                Size = new Size(300, 44),
+                Location = new Point(248, 112)
+            };
+            exportFloorLoads.Click += (s, e) => ExportFloorLoadDxf();
+            _tabReports.Controls.Add(exportFloorLoads);
         }
 
-        private void ExportHtmlReport()
+        private void ExportSessionReport()
         {
             using var dialog = new SaveFileDialog
             {
                 Title = "Export ETABS session report",
-                Filter = "HTML report (*.html)|*.html",
-                DefaultExt = "html",
+                Filter = "HTML report (*.html)|*.html|Word document (*.docx)|*.docx|PDF report (*.pdf)|*.pdf",
                 AddExtension = true,
-                FileName = $"ETABS-Report-{DateTime.Now:yyyyMMdd-HHmm}.html"
+                FileName = $"ETABS-Report-{DateTime.Now:yyyyMMdd-HHmm}"
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
             try
             {
+                string extension = dialog.FilterIndex switch { 2 => ".docx", 3 => ".pdf", _ => ".html" };
+                if (!Path.GetExtension(dialog.FileName).Equals(extension, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Use the {extension} extension for the selected file type.");
+
                 var html = HtmlReportGenerator.Build(DateTimeOffset.Now, rtbLog.Text,
-                    _rtbWindLog.Text, _currentSlabs);
-                File.WriteAllText(dialog.FileName, html, new System.Text.UTF8Encoding(false));
-                MessageBox.Show(this, "HTML report saved.", "Reports", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    _rtbWindLog.Text, _currentSlabs, _modelTables.ReadChecked(), _reportTitle.Text);
+                if (extension == ".html")
+                    File.WriteAllText(dialog.FileName, html);
+                else
+                    WordReportExporter.Save(dialog.FileName, html);
+                MessageBox.Show(this, "Report saved.", "Reports", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Could not save the HTML report.\r\n{ex.Message}",
+                MessageBox.Show(this, $"Could not save the report.\r\n{ex.Message}",
                     "Reports", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ExportFloorLoadDxf()
+        {
+            if (_sapModel is null)
+            {
+                MessageBox.Show(this, "Connect the plugin to an ETABS model first.",
+                    "Area Load Diagrams", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using var dialog = new SaveFileDialog
+            {
+                Title = "Export floor plans and wall elevations",
+                Filter = "DXF drawing (*.dxf)|*.dxf",
+                DefaultExt = "dxf",
+                AddExtension = true,
+                FileName = "ETABS-Floor-Wall-Loads.dxf"
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            try
+            {
+                string dxf = FloorLoadDiagramExporter.BuildDxf(_sapModel, out int omitted);
+                File.WriteAllText(dialog.FileName, dxf, new System.Text.UTF8Encoding(false));
+                MessageBox.Show(this,
+                    $"DXF saved. Only direct uniform area assignments are shown. Omitted {omitted} openings or unsupported areas. Review other loads in ETABS.",
+                    "Area Load Diagrams", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Could not export the DXF.\r\n{ex.Message}",
+                    "Area Load Diagrams", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 

@@ -34,16 +34,16 @@ public partial class cSapModel
     }
     public int GetCoordCartesian(string id, ref double x, ref double y, ref double z, string system = "Global")
     {
-        x = id is "B" or "C" ? 3000 : 0;
+        x = id is "B" or "C" or "F" ? 3000 : 0;
         y = id is "C" or "D" ? 7000 : 0;
-        z = id == "E" ? 3000 : 6000;
+        z = id is "E" or "F" ? 3000 : 6000;
         if (Units == eUnits.kN_m_C) { x /= 1000; y /= 1000; z /= 1000; }
         return 0;
     }
     public int GetPoints(string area, ref int n, ref string[] ids)
     {
         n = 4;
-        ids = ["A","B","C",area == "Wall" ? "E" : "D"];
+        ids = area == "Wall" ? ["A","B","F","E"] : ["A","B","C","D"];
         return 0;
     }
     public int GetOpening(string name, ref bool opening) { opening = name == "Void"; return 0; }
@@ -63,6 +63,7 @@ public partial class cSapModel
         ref string[] systems, ref int[] dirs, ref double[] values)
     {
         if (MissingLive) return 1;
+        if (name == "Wall") { n = 0; return 0; }
         n = 2;
         areas = [name, name];
         patterns = ["SELF_FINISH", "Office"];

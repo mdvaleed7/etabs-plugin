@@ -12,7 +12,7 @@ internal sealed class GeometricTopologyAnalyzer(cSapModel model, GravityUnits un
 
     private readonly Dictionary<string, Point> points = new();
 
-    private Point ReadPoint(string id)
+    internal Point ReadPoint(string id)
     {
         if (points.TryGetValue(id, out var p)) return p;
         double x = 0, y = 0, z = 0;

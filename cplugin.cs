@@ -33,8 +33,9 @@ namespace CSiNET8PluginExample1
                 "Member Selection & Releases" + Environment.NewLine +
                 "  - Filter frame members by story and design type" + Environment.NewLine +
                 "  - Assign, replace, and clear local-axis end releases with readback verification." + Environment.NewLine + Environment.NewLine +
-                "Reports" + Environment.NewLine +
-                "  - Export current load, wind and slab-screening session data as HTML.";
+                "Model Tables and Reports" + Environment.NewLine +
+                "  - Preview ETABS tables and include selected tables in HTML, DOCX or PDF reports." + Environment.NewLine +
+                "  - Export direct uniform area loads as floor plans and wall elevations in DXF.";
             return 0;
         }
 
