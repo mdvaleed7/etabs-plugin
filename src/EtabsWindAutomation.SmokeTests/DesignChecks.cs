@@ -10,6 +10,57 @@ internal static class DesignChecks
             if (!ok) errors.Add(message);
         }
 
+        var diagonal = new DirectionSweep.Mode(1, 1, 1, -1, 1);
+        var demand = DirectionSweep.Calculate([diagonal], 1, false, .05, 2, 3);
+        Check(Math.Abs(demand.Peak.Angle - 135) < .001 && Math.Abs(demand.Peak.Reaction - 2) < 1e-10 &&
+            demand.Perpendicular.Reaction < 1e-7 && demand.Samples[^1].Angle == 180 &&
+            diagonal.Angle == 135 && Math.Abs(diagonal.Reaction(135, 3) - 2) < 1e-10,
+            "Signed participation must refine a 135 degree peak between coarse samples.");
+        DirectionSweep.Mode[] parallel = [new(1, 1, 1, 0, 1), new(2, 1, 1, 0, 1)];
+        Check(Math.Abs(DirectionSweep.Calculate(parallel, 2, false, .05, 1, 3).Peak.Reaction - Math.Sqrt(2)) < 1e-10 &&
+            Math.Abs(DirectionSweep.Calculate(parallel, 2, true, .05, 1, 3).Peak.Reaction - 2) < 1e-10,
+            "SRSS and CQC for coincident periods.");
+        Check(DirectionSweep.Calculate([parallel[0], new(2, 1, 0, 1, 1)], 2, true, .05, 1, 3).Spread < .005 &&
+            (diagonal with { Period = .55 }).Ordinate(0) == 1.36 / .55 &&
+            (diagonal with { Period = 4 }).Ordinate(2) == .4175,
+            "Ambiguous direction and comparison spectrum breakpoints.");
+
+        var material = new System.Data.DataTable();
+        material.Columns.Add("Story");
+        material.Columns.Add("ObjectType");
+        material.Columns.Add("FloorArea").ExtendedProperties["unit"] = "mm²";
+        material.Rows.Add("L1", "Floor", "100000000");
+        material.Rows.Add("L1", "Floor", "80000000");
+        material.Rows.Add("L1", "Wall", "400000000");
+        Check(GravityInventory.ReadAreas(material)["L1"] == 100, "Use maximum reported floor area per storey in m².");
+        GravityInventory.Floor[] levels = [new("L1", 3, 100, ""), new("Roof", 6, 300, "")];
+        GravityInventory.Case[] gravityCases = [new("D", "Dead", "", "D"), new("DL", "Mixed", "", "D", "L")];
+        Check(GravityInventory.DefaultCases([gravityCases[1], gravityCases[0], new("L", "Live", "", "L")])
+            .SetEquals(["D", "L"]), "Default gravity selection must avoid overlapping patterns.");
+        Check(!GravityInventory.CompareBase(995, 1000).StartsWith("Review") &&
+            GravityInventory.CompareBase(994, 1000).StartsWith("Review") &&
+            !GravityInventory.CompareBase(9, 10).StartsWith("Review"), "Base discrepancy tolerance.");
+        var cuts = new Dictionary<(string, string), double>
+        {
+            [("D", "L1")] = -1400, [("D", "Roof")] = -900, [("DL", "L1")] = 150, [("DL", "Roof")] = 50
+        };
+        var gravityRows = GravityInventory.Calculate(levels, gravityCases, cuts, 25, false).Rows;
+        Check((double)gravityRows[1]["Dead (mm)"] == 200 && (double)gravityRows[1]["Total (mm)"] == 240 &&
+            (double)gravityRows[2]["Dead (mm)"] == 140 && gravityRows[2].IsNull("Live (mm)"),
+            "Cumulative bottom forces, mixed-case totals and area-weighted averages.");
+        levels[0] = levels[0] with { AreaM2 = 0 };
+        gravityRows = GravityInventory.Calculate(levels, gravityCases, cuts, 25, false).Rows;
+        Check(gravityRows.Count == 3 && (double)gravityRows[1]["Dead (mm)"] == 120 &&
+            (double)gravityRows[2]["Dead (kN)"] == 1400 && gravityRows[2].IsNull("Dead (mm)"),
+            "Zero-area storeys contribute force but no average.");
+        cuts.Remove(("D", "Roof"));
+        try
+        {
+            GravityInventory.Calculate(levels, gravityCases, cuts, 25, true);
+            Check(false, "Missing roof cut silently treated as zero.");
+        }
+        catch (InvalidDataException ex) when (ex.Message.Contains("Roof")) { }
+
         var invalid = new SlabData { Type = SlabType.TwoWay, Lx = 3000, Ly = 4000, Thickness = 150,
             BoundaryCase = 0, LiveLoad = 3 };
         SlabDesignEngine.DesignSlab(invalid);

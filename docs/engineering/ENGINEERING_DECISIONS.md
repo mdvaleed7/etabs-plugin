@@ -1,5 +1,15 @@
 # Decisions | 2026-12-13
 
+## Direction and gravity review
+
+The read-only tools compare the user-supplied workflow with analysed outputs. They leave model locks, output selection and case definitions unchanged. For the directional comparison only, use the inverse-period branch at the medium and soft knees and at 4 s on soft soil. The existing design spectrum is unchanged. Refine the coarse maximum in 0.01° increments across the periodic boundary. Flag spread below 0.5% as indistinct. This is a display convention, not a design threshold.
+
+Calculate storey increments per case from the magnitude of the current bottom P less the magnitude of the next higher bottom P. Retain negative increments. Use the maximum reported floor area from Material List by Story or a manual override. Exclude zero-area storeys from both sums in the weighted pressure, but retain all forces in the total. Mixed cases affect combined quantities only. Reconcile the total with the sum of absolute base FZ values if each selected case has one static row. A difference exceeding the larger of 1 kN and 0.5% of that reaction sum prompts review. A match does not prove the selected cases are independent.
+
+India, IS 1893 Part 1:2016, existing clause 6.4.2(b) 5% response ordinates only. No additional amendment, scale factor, importance or reduction factor is assumed. This is a relative modal comparison, with no design load or compliance conclusion. The flat-spectrum benchmark has unit modal mass and signed participation (1, −1), so the projected square is 2 at 135° and zero at 45°. Two identical unit X modes give √2 by SRSS and 2 by equal-damping CQC. See [CSI participation factors](https://docs.csiamerica.com/manuals/etabs/Analysis%20Reference.pdf#page=398) and [CQC equation 5.15](https://help.scia.net/download/16.0/en/DynamicsTB_enu.pdf#page=26).
+
+The gravity tool uses linear static forces only. No code factor or amendment is applied. Example ordered bottom cuts of 1,400 and 900 kN give 500 and 900 kN on successive levels. With floor areas 100 and 300 m² and concrete weight 25 kN/m³, the lower dead equivalent is 200 mm and the area-weighted equivalent is 140 mm. Compare the chosen cut, sign and area assumptions on a reviewed model before relying on these quantities. No model writes or analysis runs.
+
 Smoke tests link the actual Models.cs and Is875WindCalculator.cs so pure checks need no CSI installation. The root project accepts an explicit EtabsApiPath before local References and its ETABS 22 fallback; the standalone wind project still targets 23. No default host version changed.
 
 [CSI SetSlab](https://docs.csiamerica.com/help-files/etabs-api-2016/html/5dc4e0d8-87be-b466-fd29-ac59f5b2bffe.htm) can modify existing properties. Allocate a fresh name from the current all-area list; never adopt pre-existing definitions by name. Only reuse the exact material and thickness within this batch, with readback before assignment. Require verified concrete, not a guessed grade. Length extraction and writeback share the same display unit factors. A failed assignment may leave an unused section; do not delete automatically.

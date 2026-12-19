@@ -2,8 +2,11 @@
 
 This ledger follows the 20 entries on the supplied Connect screen, in order.
 It describes advertised behavior. See the [implementation map](STRUCTDESK_PARITY.md)
-for what this repository supports. No StructDesk executable, model or generated
-report was inspected for this ledger.
+for what this repository supports. The original ledger below records the public
+material and screenshots. A subsequent static review used a user-supplied
+source archive and managed assembly metadata to resolve parts of steps 5 and
+18 in this numbering. The archive, source files and private evidence stay out of
+the repository. No reference application was executed for this comparison.
 
 ## Evidence
 
@@ -71,7 +74,7 @@ behavior. An unknown means the sources above did not settle it.
 | 2 | Stiffness modifiers | **M** previews beam, column, wall and slab modifiers by code and limit state, applies them, saves separate ULS and SLS models and supports resetting to unity. **V** reports a 0.1 minimum in v2. | Exact terms, treatment of existing modifiers and file collisions. |
 | 3 | Modal case and checks | **A, M** describe modal case definition, mass participation and a modal check. | Mode selection, directional thresholds, analysis reruns and missing results. |
 | 4 | Fundamental period | **S, A** identify a period check. **P** illustrates a height-based period for an RC frame. | Desktop structural systems, height reference and analytical mode pairing. |
-| 5 | Principal axes | **S** names the tool. | Source quantities, reference axes, angle convention and output format. |
+| 5 | Principal axes | **S** and subsequent source review identify signed participation, modal mass, an anticlockwise sweep from global X and an orthogonal comparison. | Reconcile model outputs, report formatting and case controls. |
 | 6 | Spectrum and base shear | **A** compares static and dynamic shear at base reactions or a named ETABS level for scaling. **V** describes signed response selection on ETABS 24 only. | Case pairing, sign conventions, scale updates, zero shear and reanalysis. |
 | 7 | Torsional irregularity | A [public demonstration description](https://in.linkedin.com/in/iarmashmomin) reports maximum/minimum displacement ratios by storey in X and Y, plots against a limit, and identifies the governing storey and direction. | Edge point selection, modal classification and coincident load steps. |
 | 8 | CM, CR and eccentricity | **S** identifies centres of mass and rigidity and design eccentricity. | Diaphragm grouping, missing rigidity data, signs and accidental offsets. |
@@ -84,7 +87,7 @@ behavior. An unknown means the sources above did not settle it.
 | 15 | RC beam detailing | **R, A, P** start from ETABS design results. Through bars use a common size along a line. Zone checks compare steel demand and provision. Outputs include sections, 3D views, DXF, bar schedules and Excel summaries. | Span continuity, anchorage, curtailment, congestion and units at import. |
 | 16 | Ductile column shear and boundary elements | **S, P** identify IS 13920 column and wall shear design and boundary confinement. | Force combinations, capacity checks, boundary extents and detailing outputs. |
 | 17 | Construction sequence and shortening | **R, V** mark this as a preview. It prepares storey groups, time-dependent materials and staged creep and shrinkage cases in ETABS. Outputs include differential column and wall shortening, compensation by floor, stage images and a report. | Stage timing, material laws, datum, compensation sign and overwrite rules. |
-| 18 | Equivalent storey loads and thickness | **V** describes choosing gravity cases and reporting separate dead and live loads, area load in kN/m², equivalent concrete thickness in mm and overall averages. | Force source, area deductions, concrete unit weight and averaging weights. |
+| 18 | Equivalent storey loads and thickness | **V** and subsequent source review identify bottom-cut magnitudes, maximum reported floor area per storey, editable overrides, 25 kN/m³ default and averages over positive-area levels. | Check project area definitions, coincident cases, staging and support reactions. |
 | 19 | Selection and releases | **R** filters by type and storey, including the top storey. Secondary beam releases can be assigned, replaced or cleared. The brace option releases M2 and M3 at both ends. | Secondary beam classification, partial fixity and interaction with existing selections. |
 | 20 | Reports | **R, S** describe one combined report and Word, PDF and HTML output. The installed guide lists Word as a dependency for PDF reports. | Section ordering, stale results, blank modules and pagination. |
 

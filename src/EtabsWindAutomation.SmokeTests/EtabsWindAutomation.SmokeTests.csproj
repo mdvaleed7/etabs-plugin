@@ -11,6 +11,8 @@
     <Compile Include="..\..\EtabsModelUpdater.cs" Link="EtabsModelUpdater.cs" />
     <Compile Include="..\..\SlabData.cs" Link="SlabData.cs" />
     <Compile Include="..\..\GravityUnits.cs" Link="GravityUnits.cs" />
+    <Compile Include="..\..\DirectionSweep.cs" Link="DirectionSweep.cs" />
+    <Compile Include="..\..\StoreyLoads.cs" Link="StoreyLoads.cs" />
     <Compile Include="..\..\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
     <Compile Include="..\..\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
     <Compile Include="..\..\ReviewSheets.cs" Link="ReviewSheets.cs" />

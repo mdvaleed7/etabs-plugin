@@ -343,7 +343,11 @@ namespace CSiNET8PluginExample1
             Tool("03   Modal case", "Configure eigen modes and spectrum inputs. Apply from Load Definition.", () => Go(tabConfig));
             Tool("04   Modal participation", "Review dominant modes and cumulative mass fractions by case.", () => Tables("Review • Modal"));
             Tool("05   Periods", "View analytical modal periods and frequencies. No empirical check.", () => Tables("Modal Periods"));
-            Tool("06   Directional demand", "Compare a manually entered angle sweep to find the peak sample.", () => Review(6));
+            Tool("06   Principal axes", "Sweep signed modal factors using CQC or SRSS and compare directions.", () =>
+            {
+                using var dialog = new PrincipalAxesForm(_sapModel);
+                dialog.ShowDialog(this);
+            });
             Tool("07   Response spectrum", "Compare entered static and spectrum shear. No automatic scaling.", () => Review(3));
             Tool("08   Torsional response", "Calculate edge displacement ratios from paired inputs.", () => Review(4));
             Tool("09   Drift and displacement", "Review ETABS peak drift and displacement rows.", () => Tables("Review • Peak"));
@@ -352,7 +356,11 @@ namespace CSiNET8PluginExample1
             Tool("12   Wind loads", "Open the wind automation settings and execution log.", () => Go(_tabWind));
             Tool("13   Load combinations", "Open the load definition and combination workflow.", () => Go(tabLoads));
             Tool("14   Loading diagrams", "Export direct uniform loads to DXF or printable sheets.", ExportAreaLoadDiagrams);
-            Tool("Equivalent loads and thickness", "Review incremental gravity loads and area-weighted averages.", () => Review(0));
+            Tool("Equivalent loads and thickness", "Read gravity cases, review floor areas and compare storey loads.", () =>
+            {
+                using var dialog = new EquivalentLoadsForm(_sapModel);
+                dialog.ShowDialog(this);
+            });
             Tool("15   Beam plans", "Scan, number and export beams. Read existing concrete design results.", () =>
             {
                 using var form = new BeamPlanForm(_sapModel);

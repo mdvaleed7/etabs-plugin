@@ -1,5 +1,13 @@
 # Validation | 2026-12-13
 
+## Principal axes and equivalent storey loads
+
+The Release launcher and plugin compile against ETABS 24. The COM-independent smoke executable checks a signed 135° modal peak between samples, equal-period CQC and SRSS, an ambiguous orthogonal pair and spectrum breakpoints. It also checks duplicate floor areas in mm², overlapping gravity cases, the base-reaction review threshold, a missing cut, mixed loads and the 140 mm weighted example in [engineering decisions](ENGINEERING_DECISIONS.md).
+
+Offline checks rendered both forms, bound the results grid and inspected a sample workbook from the shared export writer. The worksheet contained the expected four rows and no formulas for a formula-like text value.
+
+Live validation remains open. Compare the chosen modal case, mass, signs and output selection with the ETABS results. Verify the tower, force units, floor areas, overrides, bottom P at every level, base reaction and repeated load patterns on an analysed benchmark. Confirm the model and output selection are unchanged. These checks establish no engineering approval.
+
 `dotnet run --project src/EtabsWindAutomation.SmokeTests` passed five existing workbook comparisons after removing the test dependency on ETABS 23. Non-finite outputs now fail. X terrace along, X story 4 along, X terrace cross, Y terrace along and cross: 1098.884, 779.119, 654.307, 254.922, 103.599 kN; tolerance 0.75 kN. Root build passed with `dotnet build csietabsplugin.csproj "-p:EtabsApiPath=C:/Program Files/Computers and Structures/ETABS 24/ETABSv1.dll"`.
 
 ## Gravity regression checks
