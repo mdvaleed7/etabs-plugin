@@ -1,0 +1,476 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Text;
+using ETABSv1;
+using Joint = CSiNET8PluginExample1.GeometricTopologyAnalyzer.Point;
+
+namespace CSiNET8PluginExample1
+{
+    internal static class FloorLoadDiagramExporter
+    {
+        private sealed record Assignment(string Pattern, string System, int Direction, double Value, string Label);
+        private sealed record Panel(string Name, (double X, double Y)[] Points, Assignment[] Loads, bool Opening)
+        {
+            public IEnumerable<string> Labels(bool filtered) => Loads.Select(l => l.Label).DefaultIfEmpty(
+                Opening ? "Opening" : filtered ? "No selected uniform area loads" : "No uniform area loads");
+        }
+        private sealed record Segment(string Name, double X1, double Y1, double X2, double Y2, string Label);
+        private sealed record Mark(string Name, double X, double Y, string Label);
+        private sealed record Sheet(string Title, Panel[] Panels, double? LevelMm = null)
+        {
+            public List<Segment> Lines { get; } = [];
+            public List<Mark> Marks { get; } = [];
+            public IEnumerable<(double X, double Y)> Extents => Panels.SelectMany(p => p.Points)
+                .Concat(Marks.Select(m => (m.X, m.Y)))
+                .Concat(Lines.SelectMany(l => new[] { (l.X1, l.Y1), (l.X2, l.Y2) }));
+        }
+
+        // ETABS may return a placeholder element for a successful zero-item read.
+        private static void Verify(int status, int count, string description, params Array[] arrays)
+        {
+            if (status != 0 || count < 0 || count > 0 && arrays.Any(a => a?.Length != count))
+                throw new InvalidOperationException($"Incomplete {description} (code {status}, count {count}).");
+        }
+
+        private static double Level(double z) => Math.Round(z * 1000, MidpointRounding.AwayFromZero);
+
+        private static List<Sheet> ReadSheets(cSapModel model, out int omitted, IReadOnlySet<string>? selected)
+        {
+            if (selected?.Count == 0) throw new ArgumentException("Select one or more load patterns.");
+            omitted = 0;
+            var display = model.GetPresentUnits();
+            var units = GravityUnits.From(display);
+            var geometry = new GeometricTopologyAnalyzer(model, units);
+            int count = 0;
+            string[] names = [];
+            int ret = model.AreaObj.GetNameList(ref count, ref names);
+            Verify(ret, count, "area list", names);
+
+            var sheets = new List<Sheet>();
+            var floors = new List<(double LevelMm, Panel Panel)>();
+            foreach (string name in count == 0 ? Array.Empty<string>() : names)
+            {
+                bool opening = false;
+                if (model.AreaObj.GetOpening(name, ref opening) != 0)
+                    throw new InvalidOperationException($"Cannot read opening status for '{name}'.");
+
+                int n = 0;
+                string[] ids = [];
+                if (model.AreaObj.GetPoints(name, ref n, ref ids) != 0 || n < 3 || ids?.Length != n)
+                    throw new InvalidOperationException($"Cannot read corners for '{name}'.");
+                var points = Array.ConvertAll(ids, geometry.ReadPoint);
+                if (points.Max(p => p.Z) - points.Min(p => p.Z) < 0.0001)
+                {
+                    var level = Level(points.Average(p => p.Z));
+                    floors.Add((level, new Panel(name, points.Select(p => (p.X * 1000, p.Y * 1000)).ToArray(),
+                        opening ? [] : ReadLoads(model, name, units, selected), opening)));
+                    continue;
+                }
+
+                // A vertical panel projects onto a straight line in plan, including skew walls.
+                var a = points[0];
+                var b = points.MaxBy(p => a.Distance(p));
+                double span = a.Distance(b);
+                if (span < 0.0001) { omitted++; continue; }
+                double ux = (b.X - a.X) / span, uy = (b.Y - a.Y) / span;
+                if (points.Any(p => Math.Abs((p.X - a.X) * uy - (p.Y - a.Y) * ux) > 0.0001))
+                {
+                    omitted++;
+                    continue;
+                }
+                double Along(Joint p) => (p.X - a.X) * ux + (p.Y - a.Y) * uy;
+                var left = points.MinBy(Along);
+                double baseZ = points.Min(p => p.Z);
+                double start = Along(left);
+                var wall = new Panel(name, points.Select(p => ((Along(p) - start) * 1000, (p.Z - baseZ) * 1000)).ToArray(),
+                    opening ? [] : ReadLoads(model, name, units, selected), opening);
+                var kind = opening ? "WALL OPENING" : "WALL";
+                sheets.Add(new Sheet($"{kind} {name} | left to right XY (m) ({N(left.X)}, {N(left.Y)}) to ({N(b.X)}, {N(b.Y)}) | base {N(baseZ)} m", [wall]));
+            }
+
+            var levels = new Dictionary<double, Sheet>();
+            Sheet Plan(double levelMm, Panel[]? panels = null)
+            {
+                if (!levels.TryGetValue(levelMm, out var sheet))
+                    levels.Add(levelMm, sheet = new Sheet($"PLAN | LEVEL {N(levelMm / 1000)} m", panels ?? [], levelMm));
+                return sheet;
+            }
+            foreach (var floor in floors.GroupBy(p => p.LevelMm))
+                Plan(floor.Key, floor.Select(f => f.Panel).OrderBy(p => p.Opening).ThenBy(p => p.Points[0]).ToArray());
+            int total = 0;
+            string[] frames = [];
+            int listed = model.FrameObj.GetNameList(ref total, ref frames);
+            Verify(listed, total, "frame list", frames);
+            foreach (string frame in total == 0 ? Array.Empty<string>() : frames)
+            {
+                string start = "", end = "";
+                if (model.FrameObj.GetPoints(frame, ref start, ref end) != 0)
+                    throw new InvalidOperationException($"Cannot read endpoints of frame {frame}.");
+                var a = geometry.ReadPoint(start);
+                var b = geometry.ReadPoint(end);
+                if (Math.Abs(a.Z - b.Z) > .0001) continue;
+                var sheet = Plan(Level((a.Z + b.Z) / 2));
+                double X(double t) => 1000 * (a.X + t * (b.X - a.X));
+                double Y(double t) => 1000 * (a.Y + t * (b.Y - a.Y));
+                sheet.Lines.Add(new(frame, X(0), Y(0), X(1), Y(1), ""));
+                int n = 0;
+                string[] owners = [], patterns = [], systems = [];
+                int[] types = [], dirs = [];
+                double[] from = [], to = [], d1 = [], d2 = [], q1 = [], q2 = [];
+                int status = model.FrameObj.GetLoadDistributed(frame, ref n, ref owners, ref patterns, ref types,
+                    ref systems, ref dirs, ref from, ref to, ref d1, ref d2, ref q1, ref q2, eItemType.Objects);
+                Verify(status, n, $"distributed loads for {frame}", owners, patterns, types, systems, dirs, from, to, q1, q2);
+                for (int i = 0; i < n; i++)
+                {
+                    if (selected != null && !selected.Contains(patterns[i])) continue;
+                    if (types[i] is not (1 or 2) || owners[i] != frame || !double.IsFinite(from[i] + to[i] + q1[i] + q2[i]) ||
+                        from[i] < 0 || to[i] > 1 || from[i] >= to[i])
+                        throw new InvalidOperationException($"Invalid line load locations for {frame}.");
+                    double k = types[i] == 1 ? units.Kilonewtons / units.Metres : units.Kilonewtons;
+                    string unit = types[i] == 1 ? "kN/m" : "kN·m/m";
+                    string label = $"{patterns[i]} | {Q(q1[i] * k)} to {Q(q2[i] * k)} {unit} | dir {dirs[i]} {systems[i]} | I fractions {Q(from[i])} to {Q(to[i])}";
+                    sheet.Lines.Add(new(frame, X(from[i]), Y(from[i]), X(to[i]), Y(to[i]), label));
+                }
+
+                n = 0;
+                double[] relative = [], distance = [], value = [];
+                status = model.FrameObj.GetLoadPoint(frame, ref n, ref owners, ref patterns, ref types,
+                    ref systems, ref dirs, ref relative, ref distance, ref value, eItemType.Objects);
+                Verify(status, n, $"point loads for {frame}", owners, patterns, types, systems, dirs, relative, value);
+                for (int i = 0; i < n; i++)
+                {
+                    if (selected != null && !selected.Contains(patterns[i])) continue;
+                    double t = relative[i];
+                    if (types[i] is not (1 or 2) || owners[i] != frame || !double.IsFinite(t + value[i]) || t < 0 || t > 1)
+                        throw new InvalidOperationException($"Invalid point load on frame {frame}.");
+                    double k = types[i] == 1 ? units.Kilonewtons : units.Kilonewtons * units.Metres;
+                    string unit = types[i] == 1 ? "kN" : "kN·m";
+                    sheet.Marks.Add(new($"Frame {frame}", X(t), Y(t),
+                        $"{patterns[i]} | {Q(value[i] * k)} {unit} | dir {dirs[i]} {systems[i]} | I fraction {Q(t)}"));
+                }
+            }
+            ReadJointLoads(model, units, level => Plan(level), selected);
+            sheets.AddRange(levels.Values.OrderByDescending(s => s.LevelMm));
+            if (sheets.Count == 0)
+                throw new InvalidOperationException("No drawable areas, level frames or joint loads.");
+            if (display != model.GetPresentUnits()) throw new InvalidOperationException("ETABS display units changed during extraction.");
+            return sheets;
+        }
+
+        private static void ReadJointLoads(cSapModel model, GravityUnits units, Func<double, Sheet> plan, IReadOnlySet<string>? selected)
+        {
+            int count = 0;
+            string[] ids = [];
+            double[] x = [], y = [], z = [];
+            var points = model.PointObj;
+            int status = points.GetAllPoints(ref count, ref ids, ref x, ref y, ref z, "Global");
+            Verify(status, count, "joint coordinates", ids, x, y, z);
+            for (int j = 0; j < count; j++)
+            {
+                int n = 0;
+                string[] owners = [], patterns = [], systems = [];
+                int[] steps = [];
+                double[] f1 = [], f2 = [], f3 = [], m1 = [], m2 = [], m3 = [];
+                status = points.GetLoadForce(ids[j], ref n, ref owners, ref patterns, ref steps, ref systems,
+                    ref f1, ref f2, ref f3, ref m1, ref m2, ref m3, eItemType.Objects);
+                Verify(status, n, $"loads for joint {ids[j]}", owners, patterns, steps, systems, f1, f2, f3, m1, m2, m3);
+                for (int i = 0; i < n; i++)
+                {
+                    if (selected != null && !selected.Contains(patterns[i])) continue;
+                    if (owners[i] != ids[j] || !double.IsFinite(x[j] + y[j] + z[j]))
+                        throw new InvalidOperationException($"Invalid joint load location for {ids[j]}.");
+                    double k = units.Kilonewtons, km = k * units.Metres;
+                    string label = $"{patterns[i]} | step {steps[i]} {systems[i]} | F1/2/3 ({Q(k*f1[i])}, {Q(k*f2[i])}, {Q(k*f3[i])}) kN" +
+                        $" | M1/2/3 ({Q(km*m1[i])}, {Q(km*m2[i])}, {Q(km*m3[i])}) kN·m";
+                    plan(Level(z[j] * units.Metres)).Marks.Add(new($"Joint {ids[j]}",
+                        x[j] * units.Metres * 1000, y[j] * units.Metres * 1000, label));
+                }
+            }
+        }
+
+        private static string Q(double value) => double.IsFinite(value) ?
+            value.ToString("G10", CultureInfo.InvariantCulture) : throw new InvalidOperationException("Non-finite load.");
+
+        public static string BuildDxf(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
+        {
+            var sheets = ReadSheets(model, out omitted, selected);
+            var dxf = new StringBuilder();
+            AddHeader(dxf);
+            AddLayers(dxf);
+            Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "ENTITIES");
+            double rowY = 0;
+            foreach (var sheet in sheets)
+            {
+                bool wall = sheet.LevelMm is null;
+                var points = sheet.Extents.ToArray();
+                double shiftX = -points.Min(p => p.X);
+                double shiftY = rowY - points.Min(p => p.Y);
+                double scheduleX = points.Max(p => p.X) + shiftX + 500;
+                double lineY = rowY;
+                foreach (var panel in sheet.Panels)
+                {
+                    AddPolyline(dxf, panel.Points.Select(p => (p.X + shiftX, p.Y + shiftY)), panel.Opening ? "OPENING" : wall ? "WALL" : "FLOOR");
+                    if (!wall)
+                        AddText(dxf, panel.Name, panel.Points.Average(p => p.X) + shiftX,
+                            panel.Points.Average(p => p.Y) + shiftY, 180, "LOADTEXT");
+                    foreach (var load in panel.Labels(selected != null))
+                    {
+                        AddText(dxf, wall ? load : $"{panel.Name} | {load}", scheduleX, lineY, 150, "LOADTEXT");
+                        lineY += 250;
+                    }
+                }
+                foreach (var line in sheet.Lines)
+                {
+                    bool loaded = line.Label.Length > 0;
+                    Pair(dxf, 0, "LINE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, loaded ? "LINELOAD" : "FRAME");
+                    Pair(dxf, 100, "AcDbLine");
+                    Pair(dxf, 10, N(line.X1 + shiftX)); Pair(dxf, 20, N(line.Y1 + shiftY));
+                    Pair(dxf, 11, N(line.X2 + shiftX)); Pair(dxf, 21, N(line.Y2 + shiftY));
+                    if (!loaded) continue;
+                    AddText(dxf, line.Name, (line.X1 + line.X2) / 2 + shiftX, (line.Y1 + line.Y2) / 2 + shiftY, 130, "LINELOAD");
+                    AddText(dxf, line.Name + " | " + line.Label, scheduleX, lineY, 150, "LOADTEXT");
+                    lineY += 250;
+                }
+                foreach (var group in sheet.Marks.GroupBy(m => (m.Name, m.X, m.Y)))
+                {
+                    double x = group.Key.X + shiftX, y = group.Key.Y + shiftY;
+                    Pair(dxf, 0, "CIRCLE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, "POINTLOAD");
+                    Pair(dxf, 100, "AcDbCircle");
+                    Pair(dxf, 10, N(x)); Pair(dxf, 20, N(y)); Pair(dxf, 40, "70");
+                    AddText(dxf, group.Key.Name, x + 90, y - 180, 130, "POINTLOAD");
+                    foreach (var mark in group)
+                    {
+                        AddText(dxf, mark.Name + " | " + mark.Label, scheduleX, lineY, 150, "LOADTEXT");
+                        lineY += 250;
+                    }
+                }
+                rowY = Math.Max(points.Max(p => p.Y) + shiftY, lineY) + 700;
+                AddText(dxf, sheet.Title, 0, rowY, 300, "TITLE");
+                rowY += 1100;
+            }
+
+            AddText(dxf, $"UNIFORM AREA, LEVEL FRAME AND JOINT LOADS | drawing in mm | unsupported areas omitted: {omitted}",
+                0, rowY, 250, "TITLE");
+            if (selected != null)
+                foreach (var pattern in selected.Order())
+                    AddText(dxf, $"Selected pattern | {pattern}", 0, rowY += 400, 180, "TITLE");
+            Pair(dxf, 0, "ENDSEC");
+            Pair(dxf, 0, "EOF");
+            return dxf.ToString();
+        }
+
+        public static string BuildPrintSheets(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
+        {
+            var sheets = ReadSheets(model, out omitted, selected);
+            var groups = new List<List<Sheet>>();
+            foreach (var sheet in sheets.Where(s => s.LevelMm.HasValue))
+            {
+                // Only compare identical panel and vertex order. Local axes can differ even with matching XY.
+                var match = groups.FirstOrDefault(g => g[0].Lines.SequenceEqual(sheet.Lines) && g[0].Marks.SequenceEqual(sheet.Marks) &&
+                    g[0].Panels.Length == sheet.Panels.Length &&
+                    g[0].Panels.Zip(sheet.Panels).All(pair =>
+                        pair.First.Opening == pair.Second.Opening &&
+                        pair.First.Points.SequenceEqual(pair.Second.Points) &&
+                        pair.First.Loads.SequenceEqual(pair.Second.Loads) &&
+                        pair.First.Loads.All(l => l.Direction == 10 || l.Direction == 6 && l.System == "Global")));
+                if (match == null) groups.Add([sheet]);
+                else match.Add(sheet);
+            }
+            foreach (var wall in sheets.Where(s => !s.LevelMm.HasValue)) groups.Add([wall]);
+
+            var html = new StringBuilder("""
+                <!doctype html><html lang="en"><meta charset="utf-8"><title>ETABS loading diagrams</title>
+                <style>
+                body{margin:auto;max-width:1050px;background:#e7edf2;color:#18324a;font:14px/1.4 Arial,sans-serif}
+                button{margin:1rem 0;padding:.75rem 1rem;background:#145179;color:white;border:0;cursor:pointer}
+                section{background:white;padding:2rem;margin-bottom:1rem;overflow-wrap:anywhere}
+                h1{margin:0;font-size:1.4em}small{color:#436276}svg{width:100%;height:360px;margin:1rem 0}
+                polygon{stroke:#17527a;fill:#f1f7fc;stroke-width:1.3}text{fill:#123952;font:bold 13px Arial}
+                polygon.opening{fill:white;stroke:#a43b43;stroke-dasharray:6 3}
+                table{width:100%;border-collapse:collapse}th,td{padding:.4em;text-align:left;border-bottom:1px solid #b2c3d0}
+                th{border-top:2px solid #17527a}tr{break-inside:avoid}thead{display:table-header-group}
+                @page{size:A4 landscape;margin:12mm}
+                @media print{body{background:white;font-size:10pt}button{display:none}section{margin:0;padding:0}
+                section+section{break-before:page}svg{height:90mm;break-inside:avoid}}
+                </style><body><button onclick="window.print()">Print / Save as PDF</button>
+                """);
+            static string H(string text) => WebUtility.HtmlEncode(text);
+            for (int i = 0; i < groups.Count; i++)
+            {
+                var group = groups[i];
+                var sheet = group[0];
+                var title = group.Count == 1 ? sheet.Title : "TYPICAL PLAN | Levels (m) " +
+                    string.Join(", ", group.Select(s => N(s.LevelMm!.Value / 1000)));
+                html.Append($"<section><small>ETABS / LOADING DIAGRAMS &nbsp; {i + 1} of {groups.Count}</small>")
+                    .Append($"<h1>{H(title)}</h1>");
+                if (selected != null)
+                    html.Append($"<b>Selected patterns · {string.Join(", ", selected.Order().Select(H))}</b>");
+                html.Append($"<p>Unsupported areas omitted across model: {omitted}. ")
+                    .Append("Dashed outlines show openings. Amber lines show distributed loads on level frames. Red dots mark concentrated loads. ")
+                    .Append("Frame and joint signs follow the listed ETABS axes. Self-weight, sloping frames and other assignments are excluded.</p>");
+                AddSvg(html, sheet);
+                if (sheet.Panels.Length > 0)
+                {
+                    html.Append("<table><thead><tr><th>Mark</th><th>ETABS area")
+                        .Append(group.Count > 1 ? " by level (m)" : "")
+                        .Append("</th><th>Uniform assignments · kPa</th></tr></thead><tbody>");
+                    for (int j = 0; j < sheet.Panels.Length; j++)
+                    {
+                        var names = group.Select(s => (group.Count == 1 ? "" : N(s.LevelMm!.Value / 1000) + " m → ") +
+                            H(s.Panels[j].Name));
+                        html.Append($"<tr><td>{j + 1}</td><td>{string.Join("<br>", names)}</td>")
+                            .Append($"<td>{string.Join("<br>", sheet.Panels[j].Labels(selected != null).Select(H))}</td></tr>");
+                    }
+                    html.Append("</tbody></table>");
+                }
+                if (sheet.Lines.Any(l => l.Label.Length > 0))
+                {
+                    html.Append("<table><thead><tr><th>Frame</th><th>Distributed force or moment • start to end</th></tr></thead><tbody>");
+                    foreach (var line in sheet.Lines.Where(l => l.Label.Length > 0))
+                        html.Append($"<tr><td>{H(line.Name)}</td><td>{H(line.Label)}</td></tr>");
+                    html.Append("</tbody></table>");
+                }
+                if (sheet.Marks.Count > 0)
+                {
+                    html.Append("<table><thead><tr><th>Object</th><th>Concentrated force or moment</th></tr></thead><tbody>");
+                    foreach (var mark in sheet.Marks)
+                        html.Append($"<tr><td>{H(mark.Name)}</td><td>{H(mark.Label)}</td></tr>");
+                    html.Append("</tbody></table>");
+                }
+                html.Append("</section>");
+            }
+            return html.Append("</body></html>").ToString();
+        }
+
+        private static void AddSvg(StringBuilder html, Sheet sheet)
+        {
+            var points = sheet.Extents.ToArray();
+            double left = points.Min(p => p.X), top = points.Max(p => p.Y);
+            double width = points.Max(p => p.X) - left, height = top - points.Min(p => p.Y);
+            // A level with only one straight beam or one loaded joint may have a zero extent.
+            double scale = Math.Min(890 / Math.Max(width, 1), 300 / Math.Max(height, 1));
+            double X(double x) => 480 + (x - left - width / 2) * scale;
+            double Y(double y) => 180 + (top - y - height / 2) * scale;
+            html.Append("<svg role='img' viewBox='0 0 960 360'><title>")
+                .Append(WebUtility.HtmlEncode(sheet.Title)).Append("</title>");
+            foreach (var panel in sheet.Panels)
+            {
+                html.Append(panel.Opening ? "<polygon class='opening' points='" : "<polygon points='");
+                foreach (var p in panel.Points) html.Append($"{N(X(p.X))},{N(Y(p.Y))} ");
+                html.Append("'/>");
+            }
+            foreach (var line in sheet.Lines.OrderBy(l => l.Label.Length))
+            {
+                bool loaded = line.Label.Length > 0;
+                string style = loaded ? "stroke='#d97706' stroke-width='3'" : "stroke='#668192' stroke-width='1'";
+                html.Append($"<line x1='{N(X(line.X1))}' y1='{N(Y(line.Y1))}' x2='{N(X(line.X2))}' y2='{N(Y(line.Y2))}' {style}/>");
+                if (loaded) html.Append($"<text x='{N(X((line.X1 + line.X2) / 2))}' y='{N(Y((line.Y1 + line.Y2) / 2) - 4)}'>{WebUtility.HtmlEncode(line.Name)}</text>");
+            }
+            foreach (var p in sheet.Marks.Select(m => (m.Name, m.X, m.Y)).Distinct())
+            {
+                double x = X(p.X), y = Y(p.Y);
+                string anchor = x > 480 ? "end" : "start";
+                html.Append($"<circle cx='{N(x)}' cy='{N(y)}' r='4' fill='#b42137'/>")
+                    .Append($"<text text-anchor='{anchor}' x='{N(x)}' y='{N(y + 18)}'>{WebUtility.HtmlEncode(p.Name)}</text>");
+            }
+            for (int i = 0; i < sheet.Panels.Length; i++)
+            {
+                var corners = sheet.Panels[i].Points;
+                html.Append($"<text text-anchor='middle' x='{N(X(corners.Average(p => p.X)))}' ")
+                    .Append($"y='{N(Y(corners.Average(p => p.Y)) + 4)}'>{i + 1}</text>");
+            }
+            html.Append("</svg>");
+        }
+
+        private static Assignment[] ReadLoads(cSapModel model, string name, GravityUnits units, IReadOnlySet<string>? selected)
+        {
+            int count = 0;
+            string[] areas = [], patterns = [], systems = [];
+            int[] directions = [];
+            double[] values = [];
+            int ret = model.AreaObj.GetLoadUniform(name, ref count, ref areas, ref patterns,
+                ref systems, ref directions, ref values);
+            if (ret == 0 && count == 0) return [];
+            if (ret != 0 || count < 0 || areas?.Length != count || patterns?.Length != count ||
+                systems?.Length != count || directions?.Length != count || values?.Length != count)
+                throw new InvalidOperationException($"Cannot read uniform area loads for '{name}' (code {ret}).");
+
+            var loads = new Assignment[count];
+            for (int i = 0; i < count; i++)
+            {
+                if (!string.Equals(areas[i], name, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Unexpected area object in load results for '{name}'.");
+                double pressure = units.Pressure(values[i]);
+                if (!double.IsFinite(pressure))
+                    throw new InvalidOperationException($"Non-finite area load on '{name}'.");
+                double downward = units.Downward(values[i], directions[i], systems[i]);
+                string load = double.IsFinite(downward)
+                    ? $"{patterns[i]}: {downward.ToString("G10", CultureInfo.InvariantCulture)} kPa (down +)"
+                    : $"{patterns[i]}: {pressure.ToString("G10", CultureInfo.InvariantCulture)} kPa";
+                loads[i] = new Assignment(patterns[i], systems[i], directions[i], values[i],
+                    $"{load} | dir {directions[i]} {systems[i]}");
+            }
+            return selected == null ? loads : loads.Where(l => selected.Contains(l.Pattern)).ToArray();
+        }
+
+        private static void AddHeader(StringBuilder dxf)
+        {
+            Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "HEADER");
+            Pair(dxf, 9, "$ACADVER"); Pair(dxf, 1, "AC1021");
+            Pair(dxf, 9, "$INSUNITS"); Pair(dxf, 70, "4");
+            Pair(dxf, 0, "ENDSEC");
+        }
+
+        private static void AddLayers(StringBuilder dxf)
+        {
+            Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "TABLES");
+            Pair(dxf, 0, "TABLE"); Pair(dxf, 2, "LAYER"); Pair(dxf, 100, "AcDbSymbolTable"); Pair(dxf, 70, "9");
+            AddLayer(dxf, "FRAME", "9");
+            AddLayer(dxf, "LINELOAD", "30");
+            AddLayer(dxf, "OPENING", "6");
+            AddLayer(dxf, "POINTLOAD", "1");
+            AddLayer(dxf, "0", "7");
+            AddLayer(dxf, "FLOOR", "8");
+            AddLayer(dxf, "WALL", "4");
+            AddLayer(dxf, "TITLE", "2");
+            AddLayer(dxf, "LOADTEXT", "3");
+            Pair(dxf, 0, "ENDTAB"); Pair(dxf, 0, "ENDSEC");
+        }
+
+        private static void AddLayer(StringBuilder dxf, string name, string color)
+        {
+            Pair(dxf, 0, "LAYER");
+            Pair(dxf, 100, "AcDbSymbolTableRecord");
+            Pair(dxf, 100, "AcDbLayerTableRecord");
+            Pair(dxf, 2, name); Pair(dxf, 70, "0"); Pair(dxf, 62, color); Pair(dxf, 6, "CONTINUOUS");
+        }
+
+        private static void AddPolyline(StringBuilder dxf, IEnumerable<(double X, double Y)> source, string layer)
+        {
+            var points = source.ToArray();
+            Pair(dxf, 0, "LWPOLYLINE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, layer);
+            Pair(dxf, 100, "AcDbPolyline"); Pair(dxf, 90, points.Length.ToString(CultureInfo.InvariantCulture));
+            Pair(dxf, 70, "1");
+            foreach (var point in points) { Pair(dxf, 10, N(point.X)); Pair(dxf, 20, N(point.Y)); }
+        }
+
+        private static void AddText(StringBuilder dxf, string text, double x, double y, double height, string layer)
+        {
+            Pair(dxf, 0, "TEXT"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, layer);
+            Pair(dxf, 100, "AcDbText"); Pair(dxf, 10, N(x)); Pair(dxf, 20, N(y)); Pair(dxf, 30, "0");
+            Pair(dxf, 40, N(height)); Pair(dxf, 1, SafeText(text)); Pair(dxf, 50, "0");
+            Pair(dxf, 100, "AcDbText");
+        }
+
+        private static void Pair(StringBuilder dxf, int code, string value) =>
+            dxf.Append(code.ToString(CultureInfo.InvariantCulture)).Append('\n').Append(value).Append('\n');
+
+        private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+        private static string SafeText(string text) => new string(text
+            .Select(c => char.IsControl(c) || c == '\\' ? ' ' : c).ToArray()).Trim();
+    }
+}

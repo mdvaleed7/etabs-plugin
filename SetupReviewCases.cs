@@ -1,0 +1,210 @@
+using ETABSv1;
+
+namespace CSiNET8PluginExample1;
+
+internal sealed partial class SetupReviewForm
+{
+    private void ModalSetup()
+    {
+        _note.Text = "Create an Eigen or Ritz case, or adjust mode counts on a matching case. Updating preserves the existing load vectors, stiffness and advanced settings. New cases use the ETABS mass and stiffness defaults.";
+        var name = Choice("Modal case", ["Modal"], editable: true);
+        var kind = Choice("Method", ["Eigen", "Ritz"]);
+        var minimum = Number("Min", 1, 1, 10000);
+        var maximum = Number("Max", 12, 1, 10000);
+        NextLine();
+        var correctionLoad = Toggle("New Eigen correction vectors");
+        var vectors = new[] { "UX", "UY", "UZ", "RX", "RY", "RZ" }.Select(d => Toggle(d, d is "UX" or "UY" or "RZ")).ToArray();
+        var target = Number("Target (%)", 99, 0, 100, 2);
+        var cycles = Number("Max cycles", 0, 0, 10000);
+        void Method()
+        {
+            bool ritz = kind.SelectedIndex == 1;
+            correctionLoad.Enabled = !ritz;
+            target.Enabled = ritz || correctionLoad.Checked;
+            foreach (var vector in vectors) vector.Enabled = target.Enabled;
+            cycles.Enabled = ritz;
+        }
+        kind.SelectedIndexChanged += (_, _) => Method();
+        correctionLoad.CheckedChanged += (_, _) => Method();
+        name.SelectionChangeCommitted += (_, _) => Run(() =>
+        {
+            string c = NameOf(name);
+            bool ritz = IsRitz(c);
+            var limits = ReadModes(c, ritz);
+            kind.SelectedIndex = ritz ? 1 : 0;
+            minimum.Value = limits.Min;
+            maximum.Value = limits.Max;
+            _status.Text = $"Loaded mode counts from {c}. Updating preserves the current vectors.";
+        });
+        Method();
+        NextLine();
+        Command("Read modal cases", () =>
+        {
+            var t = Table("Existing modal cases", "Case", "Method", "Minimum", "Maximum", "Initial case",
+                "Starting or correction loads", "Eigen shift (Hz)", "Cutoff (Hz)", "Tolerance", "Auto shift");
+            var names = CaseNames(eLoadCaseType.Modal);
+            name.Items.Clear();
+            name.Items.AddRange(names);
+            foreach (var c in names)
+            {
+                bool ritz = IsRitz(c);
+                var modes = ReadModes(c, ritz);
+                int n = 0;
+                string[] types = [], loads = [];
+                int[] cyc = [];
+                bool[] correction = [];
+                double[] goals = [];
+                int code = ritz ? _model.LoadCases.ModalRitz.GetLoads(c, ref n, ref types, ref loads, ref cyc, ref goals)
+                    : _model.LoadCases.ModalEigen.GetLoads(c, ref n, ref types, ref loads, ref goals, ref correction);
+                bool complete = code == 0 && n > 0 && types?.Length == n && loads?.Length == n &&
+                    goals?.Length == n && (ritz ? cyc?.Length : correction?.Length) == n;
+                string detail = code == 0 && n == 0 ? "None" : complete
+                    ? string.Join(", ", Enumerable.Range(0, n).Select(i => $"{types[i]} {loads[i]} {goals[i]:G6}% " +
+                        (ritz ? $"cycles {cyc[i]}" : $"correction {correction[i]}"))) : $"Unavailable ({code})";
+                string initial = "";
+                int read = ritz ? _model.LoadCases.ModalRitz.GetInitialCase(c, ref initial) : _model.LoadCases.ModalEigen.GetInitialCase(c, ref initial);
+                var row = t.Rows.Add(c, ritz ? "Ritz" : "Eigen", modes.Min, modes.Max, read == 0 ? initial : $"Unavailable ({read})", detail);
+                if (!ritz)
+                {
+                    double shift = 0, cutoff = 0, tolerance = 0;
+                    int auto = 0;
+                    int parameters = _model.LoadCases.ModalEigen.GetParameters(c, ref shift, ref cutoff, ref tolerance, ref auto);
+                    if (parameters == 0) { row[6] = shift; row[7] = cutoff; row[8] = tolerance; row[9] = auto; }
+                    else row[6] = $"Unavailable ({parameters})";
+                }
+            }
+            Present(t, $"{names.Length} modal cases. Type an unused name for a new case.");
+        });
+        Command("Suggest by storeys", () =>
+        {
+            int n = 0;
+            string[] names = [];
+            Check(_model.Story.GetNameList(ref n, ref names), "Read storey count");
+            minimum.Value = 1;
+            maximum.Value = SetupReviewMath.SuggestModes(n);
+            _status.Text = $"Suggested maximum for {n} storeys. Check participation after analysis.";
+        });
+        Command("Preview modal case", () =>
+        {
+            Snapshot();
+            string c = NameOf(name);
+            int min = (int)minimum.Value, max = (int)maximum.Value;
+            bool ritz = kind.SelectedIndex == 1;
+            bool update = CaseNames().Contains(c, StringComparer.OrdinalIgnoreCase);
+            if (!update) UnusedName(c);
+            else Require(IsRitz(c) == ritz, "Use the existing method or choose a new case name.");
+            var previous = update ? ReadModes(c, ritz) : (0, 0);
+            bool setVectors = !update && (ritz || correctionLoad.Checked);
+            string[] starts = vectors.Where(v => v.Checked).Select(v => v.Text).ToArray();
+            SetupReviewMath.CheckModes(min, max, ritz && !update, starts);
+            Require(!setVectors || starts.Length > 0, "Select correction vectors or disable static correction.");
+            int loop = (int)cycles.Value;
+            double goal = (double)target.Value;
+            var t = Table("Modal case changes", "Case", "Method", "Current min / max", "New min / max", "Starting loads");
+            t.Rows.Add(c, kind.Text, update ? $"{previous.Item1} / {previous.Item2}" : "New", $"{min} / {max}",
+                update ? "Unchanged" : setVectors ? $"{string.Join(", ", starts)} at {goal}% • " +
+                    (ritz ? $"{loop} cycles" : "Static correction") : "Standard Eigen");
+            Present(t, update ? $"Change only mode counts on {c}." : $"Create {kind.Text} case {c}.", () =>
+            {
+                var cases = _model.LoadCases;
+                if (update)
+                    Require(IsRitz(c) == ritz && ReadModes(c, ritz) == previous, "Case changed after preview.");
+                else
+                {
+                    UnusedName(c);
+                    Check(ritz ? cases.ModalRitz.SetCase(c) : cases.ModalEigen.SetCase(c), $"Create {c}");
+                }
+                Check(ritz ? cases.ModalRitz.SetNumberModes(c, max, min) : cases.ModalEigen.SetNumberModes(c, max, min), "Set mode counts");
+                if (setVectors)
+                {
+                    int n = starts.Length;
+                    string[] types = Enumerable.Repeat("Accel", n).ToArray(), loads = starts.ToArray();
+                    int[] repeats = Enumerable.Repeat(loop, n).ToArray();
+                    double[] goals = Enumerable.Repeat(goal, n).ToArray();
+                    bool[] correction = Enumerable.Repeat(true, n).ToArray();
+                    Check(ritz ? cases.ModalRitz.SetLoads(c, n, ref types, ref loads, ref repeats, ref goals)
+                        : cases.ModalEigen.SetLoads(c, n, ref types, ref loads, ref goals, ref correction), "Set modal vectors");
+                    types = []; loads = []; repeats = []; goals = []; correction = []; n = 0;
+                    Check(ritz ? cases.ModalRitz.GetLoads(c, ref n, ref types, ref loads, ref repeats, ref goals)
+                        : cases.ModalEigen.GetLoads(c, ref n, ref types, ref loads, ref goals, ref correction), "Read modal vectors");
+                    Require(n == starts.Length && loads.SequenceEqual(starts) && types.Length == n && types.All(x => x == "Accel")
+                        && (ritz ? repeats.Length == n && repeats.All(x => x == loop) : correction.Length == n && correction.All(x => x))
+                        && goals.Length == n && goals.All(x => Near(x, goal)), "Modal vectors differ on readback.");
+                }
+                Require(IsRitz(c) == ritz && ReadModes(c, ritz) == (min, max), "Modal case differs on readback.");
+            });
+        });
+    }
+
+    private bool IsRitz(string c)
+    {
+        eLoadCaseType type = default;
+        int subtype = 0;
+        Check(_model.LoadCases.GetTypeOAPI(c, ref type, ref subtype), "Read modal method");
+        Require(type == eLoadCaseType.Modal && subtype is 1 or 2, $"{c} is not a recognized Eigen or Ritz case.");
+        return subtype == 2;
+    }
+
+    private (int Min, int Max) ReadModes(string c, bool ritz)
+    {
+        int min = 0, max = 0;
+        Check(ritz ? _model.LoadCases.ModalRitz.GetNumberModes(c, ref max, ref min)
+            : _model.LoadCases.ModalEigen.GetNumberModes(c, ref max, ref min), $"Read modes of {c}");
+        return (min, max);
+    }
+
+    private void Analysis()
+    {
+        _note.Text = "Run only the analysis set already configured in ETABS. Save the model first. Check the proposed list and all dependencies. This operation may take time and lock the model.";
+        string[] Flags()
+        {
+            int n = 0;
+            string[] cases = [];
+            bool[] flags = [];
+            Check(_model.Analyze.GetRunCaseFlag(ref n, ref cases, ref flags), "Read analysis flags");
+            Require(n > 0 && cases?.Length == n && flags?.Length == n, "Incomplete analysis flags.");
+            return cases.Where((_, i) => flags[i]).ToArray();
+        }
+        void Status()
+        {
+            int n = 0;
+            string[] names = [];
+            int[] states = [];
+            Check(_model.Analyze.GetCaseStatus(ref n, ref names, ref states), "Read case status");
+            Require(n > 0 && names?.Length == n && states?.Length == n, "Incomplete case statuses.");
+            var active = Flags();
+            var t = Table("ETABS analysis", "Case", "Flagged to run", "Status");
+            for (int i = 0; i < n; i++) t.Rows.Add(names[i], active.Contains(names[i]), states[i] switch
+            {
+                1 => "Not run", 2 => "Could not start", 3 => "Unfinished", 4 => "Finished", _ => $"Code {states[i]}"
+            });
+            int done = active.Select(c => Array.IndexOf(names, c)).Count(i => i >= 0 && states[i] == 4);
+            Present(t, $"{done} of {active.Length} flagged cases finished. Review warnings and modal participation in ETABS.");
+        }
+        Command("Read flags and status", Status);
+        Command("Preview analysis", () =>
+        {
+            Snapshot();
+            Require(!string.IsNullOrWhiteSpace(_file) && File.Exists(_file), "Save the ETABS model before analysis.");
+            var names = Flags();
+            Require(names.Length > 0, "Set analysis run flags in ETABS.");
+            var t = Table("Flagged cases", "Case");
+            foreach (var c in names) t.Rows.Add(c);
+            Present(t, $"Run analysis for {names.Length} flagged case(s) and their dependencies. No run flags will be changed.",
+                () =>
+                {
+                    Require(names.SequenceEqual(Flags()), "Run flags changed.");
+                    // Ensure ETABS 24 Advanced Solver (1) + GUI Process (1) so API RunAnalysis completes reliably instead of leaving cases NotRun.
+                    int solverType = 0, solverProc = 0, numPar = 0, responseFileSize = 0, numThreads = 0;
+                    string stiffCase = "";
+                    if (_model.Analyze.GetSolverOption_3(ref solverType, ref solverProc, ref numPar, ref responseFileSize, ref numThreads, ref stiffCase) == 0 &&
+                        (solverType != 1 || solverProc != 1))
+                    {
+                        _model.Analyze.SetSolverOption_3(1, 1, Math.Max(1, numPar), responseFileSize, numThreads, stiffCase ?? "");
+                    }
+                    Check(_model.Analyze.RunAnalysis(), "Run analysis");
+                    Status();
+                });
+        });
+    }
+}

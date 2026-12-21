@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\EtabsModelUpdater.cs" Link="EtabsModelUpdater.cs" />
+    <Compile Include="..\..\SlabData.cs" Link="SlabData.cs" />
+    <Compile Include="..\..\GravityUnits.cs" Link="GravityUnits.cs" />
+    <Compile Include="..\..\DirectionSweep.cs" Link="DirectionSweep.cs" />
+    <Compile Include="..\..\StoreyLoads.cs" Link="StoreyLoads.cs" />
+    <Compile Include="..\..\LoadStudies.cs" Link="LoadStudies.cs" />
+    <Compile Include="..\..\ScheduleExport.cs" Link="ScheduleExport.cs" />
+    <Compile Include="..\..\WordReportExporter.cs" Link="WordReportExporter.cs" />
+    <Compile Include="..\..\SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs" />
+    <Compile Include="..\..\SetupReviewMath.cs" Link="SetupReviewMath.cs" />
+    <Compile Include="..\..\TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs" />
+    <Compile Include="..\..\TallBuildingAutomationEngine.cs" Link="TallBuildingAutomationEngine.cs" />
+    <Compile Include="..\..\ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs" />
+    <Compile Include="..\..\AxialShorteningEngine.cs" Link="AxialShorteningEngine.cs" />
+    <Compile Include="..\..\DetailEngine.cs" Link="DetailEngine.cs" />
+    <Compile Include="..\..\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
+    <Compile Include="..\..\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
+    <Compile Include="..\..\ReviewSheets.cs" Link="ReviewSheets.cs" />
+    <Compile Include="..\..\ResultReview.cs" Link="ResultReview.cs" />
+    <Compile Include="..\..\GeometricTopologyAnalyzer.cs" Link="GeometricTopologyAnalyzer.cs" />
+    <Compile Include="..\..\EtabsDataExtractor.cs" Link="EtabsDataExtractor.cs" />
+    <Compile Include="..\..\LoadAssigner.cs" Link="LoadAssigner.cs" />
+    <Compile Include="..\..\BuildingConfig.cs" Link="BuildingConfig.cs" />
+    <Compile Include="..\..\LoadCaseCreator.cs" Link="LoadCaseCreator.cs" />
+    <Compile Include="..\..\SeismicHelper.cs" Link="SeismicHelper.cs" />
+    <Compile Include="..\..\SlabDesignEngine.cs" Link="SlabDesignEngine.cs" />
+    <Compile Include="..\..\Is456DeflectionEngine.cs" Link="Is456DeflectionEngine.cs" />
+    <Compile Include="..\..\Is456Table26.cs" Link="Is456Table26.cs" />
+    <Compile Include="..\..\EffectiveSpanCalculator.cs" Link="EffectiveSpanCalculator.cs" />
+    <Compile Include="..\..\ReinforcementDesignEngine.cs" Link="ReinforcementDesignEngine.cs" />
+    <Compile Include="..\..\FlatSlabEngine.cs" Link="FlatSlabEngine.cs" />
+    <Compile Include="..\EtabsWindAutomation\EtabsApi.cs" Link="EtabsApi.cs" />
+    <Compile Include="..\EtabsWindAutomation\EtabsModelExtractor.cs" Link="EtabsModelExtractor.cs" />
+    <Compile Include="..\EtabsWindAutomation\Is875CodeTables.cs" Link="Is875CodeTables.cs" />
+    <Compile Include="..\EtabsWindAutomation\Is875WindCalculator.cs" Link="Is875WindCalculator.cs" />
+    <Compile Include="..\EtabsWindAutomation\Is875WindStudioEngine.cs" Link="Is875WindStudioEngine.cs" />
+    <Compile Include="..\EtabsWindAutomation\Models.cs" Link="Models.cs" />
+  </ItemGroup>
+</Project>
+
