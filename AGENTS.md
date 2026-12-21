@@ -3,7 +3,7 @@
 Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_DECISIONS.md`](docs/engineering/ENGINEERING_DECISIONS.md), [`VALIDATION.md`](docs/engineering/VALIDATION.md), [`VERIFICATION_MATRIX.md`](docs/engineering/VERIFICATION_MATRIX.md), and [`ROADMAP.md`](docs/engineering/ROADMAP.md) before editing.
 
 ## 1. Repository Role & Architecture
-- **Role:** Primary production C# / .NET 8 (`net8.0-windows`) WinForms desktop application & CSI ETABS plugin (`EtabsHelper`) for structural modeling automation, IS 875 Part 3:2015 Wind Engineering Studio, IS 456:2000 slab/flat-slab design, IS 1893:2016 seismic checks, IS 13920:2016 confinement & wall boundary elements, `fib MC2010` / IS 456 axial shortening, and multi-jurisdiction tall-building audits (IS 16700:2023, ACI 318-19 / ASCE 7-22, Eurocode 2/8).
+- **Role:** Primary production C# / .NET 8 (`net8.0-windows`) **WPF-UI 4.3.0** (`lepoco/wpfui` Windows 11 Fluent Design) CSI ETABS plugin (`FluentHubWindow.xaml` + window-scoped `FluentThemeHelper` + `FluentLauncherWindow.xaml` desktop launcher hosting all 16 specialized engineering studios) for structural modeling automation, IS 875 Part 3:2015 Wind Engineering Studio, IS 456:2000 slab/flat-slab design, IS 1893:2016 seismic checks, IS 13920:2016 confinement & wall boundary elements, `fib MC2010` / IS 456 axial shortening, and multi-jurisdiction tall-building audits (IS 16700:2023, ACI 318-19 / ASCE 7-22, Eurocode 2/8).
 - **Primary Targets:**
   - `csietabsplugin.csproj` — Main plugin assembly (`EtabsHelper.Plugin.dll`; requires local `ETABSv1.dll`).
   - `src/Launcher/Launcher.csproj` — Standalone launcher attaching to running ETABS instances.
@@ -35,5 +35,5 @@ Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_
 - All HTML report emitters (`HtmlReportGenerator`, `TallBuildingAutomationEngine`, `AxialShorteningEngine`, `ConfinementWallEngine`, `FloorLoadDiagramExporter`, `ScheduleExport`) MUST HTML-encode every dynamic value via `WebUtility.HtmlEncode` and include UTC generation timestamps plus scope/Engineer-of-Record disclaimers.
 
 ## 5. Git & Change Management
-- Default branch: `codex/engineering-baseline`. Always develop on a dedicated feature branch and submit reviewable PRs; never force-push or merge safety-impacting changes without qualified engineering review.
+- Default branch: `main`. Always develop on a dedicated feature branch and submit reviewable PRs; never force-push or merge safety-impacting changes without qualified engineering review.
 - Update `docs/engineering/VALIDATION.md` and `docs/engineering/VERIFICATION_MATRIX.md` with actual executed test evidence on every engineering or API change.

@@ -1,18 +1,18 @@
 using ETABSv1;
 using System;
-using System.Windows.Forms;
+using System.Windows;
 
 namespace CSiNET8PluginExample1
 {
     public class cPlugin : cPluginContract
     {
-        private static string _version = "2.0";
+        private static string _version = "2.2";
         private int errorCode = 0;
 
         public int Info(ref string Text)
         {
             Text =
-                "EtabsHelper — Open-Source ETABS Structural Automation Plugin  v" + _version + Environment.NewLine +
+                "EtabsHelper — Open-Source ETABS Structural Automation Plugin  v" + _version + " (WPF-UI 4.3.0 Fluent Design)" + Environment.NewLine +
                 "Author: Anonymous (Open Source — MIT License)" + Environment.NewLine +
                 Environment.NewLine +
                 "Tall Building Design Suite (IS 16700:2023 | ACI 318-19 / ASCE 7-22 | Eurocode 2/8)" + Environment.NewLine +
@@ -46,16 +46,16 @@ namespace CSiNET8PluginExample1
 
         public void Main(ref cSapModel sapModel, ref cPluginCallback pluginCallback)
         {
-            var aForm = new Form1();
             try
             {
-                aForm.SetSapModel(ref sapModel, ref pluginCallback);
-                aForm.Show();
+                var hub = new FluentHubWindow();
+                hub.SetSapModel(ref sapModel, ref pluginCallback);
+                hub.Show();
             }
             catch (Exception ex)
             {
                 errorCode = 1;
-                MessageBox.Show("Plugin startup error:\n" + ex.Message);
+                System.Windows.MessageBox.Show("Plugin startup error:\n" + ex.Message, "EtabsHelper", MessageBoxButton.OK, MessageBoxImage.Error);
                 try { pluginCallback.Finish(errorCode); } catch { }
             }
         }

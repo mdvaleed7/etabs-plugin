@@ -83,6 +83,19 @@ namespace CSiNET8PluginExample1
             Log($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
         }
 
+        public void SelectTabByTitle(string title)
+        {
+            if (string.IsNullOrWhiteSpace(title) || mainTabs == null) return;
+            foreach (TabPage page in mainTabs.TabPages)
+            {
+                if (page.Text.Contains(title, StringComparison.OrdinalIgnoreCase))
+                {
+                    mainTabs.SelectedTab = page;
+                    break;
+                }
+            }
+        }
+
         // ── Config tab: zone changed → update R hint ─────────────────────────
         private void OnZoneChanged()
         {

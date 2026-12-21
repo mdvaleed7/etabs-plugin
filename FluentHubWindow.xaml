@@ -1,0 +1,119 @@
+<ui:FluentWindow x:Class="CSiNET8PluginExample1.FluentHubWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="EtabsHelper v2.2 — Structural Engineering Automation Suite"
+                 Width="1360" Height="860"
+                 MinWidth="1040" MinHeight="660"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Windows 11 Fluent Title Bar -->
+        <ui:TitleBar Grid.Row="0"
+                     x:Name="MainTitleBar"
+                     Title="EtabsHelper v2.2 — Open-Source Structural Engineering Suite (WPF-UI 4.3.0)"
+                     ShowMaximize="True"
+                     ShowMinimize="True"
+                     ShowClose="True">
+            <ui:TitleBar.TrailingContent>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                    <ui:ToggleSwitch x:Name="ThemeToggle"
+                                     IsChecked="True"
+                                     OnContent="Dark"
+                                     OffContent="Light"
+                                     Checked="OnThemeToggled"
+                                     Unchecked="OnThemeToggled"
+                                     VerticalAlignment="Center" />
+                </StackPanel>
+            </ui:TitleBar.TrailingContent>
+        </ui:TitleBar>
+
+        <!-- Live ETABS Model Status Banner -->
+        <ui:InfoBar Grid.Row="1"
+                    x:Name="StatusBanner"
+                    IsOpen="True"
+                    IsClosable="False"
+                    Severity="Informational"
+                    Title="ETABS Model Status"
+                    Message="Initializing EtabsHelper session..."
+                    Margin="16,4,16,8" />
+
+        <!-- Live Model Telemetry KPI Strip -->
+        <UniformGrid Grid.Row="2" Columns="4" Margin="16,0,16,10">
+            <ui:Card Margin="0,0,8,0" Padding="12">
+                <StackPanel>
+                    <ui:TextBlock Text="ACTIVE ETABS MODEL" Appearance="Secondary" FontSize="11" FontWeight="SemiBold" />
+                    <ui:TextBlock x:Name="KpiModelName" Text="Offline Mode" FontTypography="BodyStrong" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
+                    <ui:TextBlock x:Name="KpiModelLock" Text="No live model attached" Appearance="Secondary" FontSize="11" Margin="0,2,0,0" />
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card Margin="4,0,4,0" Padding="12">
+                <StackPanel>
+                    <ui:TextBlock Text="PRESENT UNITS" Appearance="Secondary" FontSize="11" FontWeight="SemiBold" />
+                    <ui:TextBlock x:Name="KpiUnits" Text="—" FontTypography="BodyStrong" Margin="0,4,0,0" />
+                    <ui:TextBlock Text="Explicit GravityUnits conversion enforced" Appearance="Secondary" FontSize="11" Margin="0,2,0,0" />
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card Margin="4,0,4,0" Padding="12">
+                <StackPanel>
+                    <ui:TextBlock Text="MODEL INVENTORY" Appearance="Secondary" FontSize="11" FontWeight="SemiBold" />
+                    <ui:TextBlock x:Name="KpiInventory" Text="— Stories • — Frames • — Areas" FontTypography="BodyStrong" Margin="0,4,0,0" />
+                    <ui:TextBlock Text="Read-only inspection until confirmed write" Appearance="Secondary" FontSize="11" Margin="0,2,0,0" />
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card Margin="8,0,0,0" Padding="12">
+                <StackPanel>
+                    <ui:TextBlock Text="SUPPORTED JURISDICTIONS" Appearance="Secondary" FontSize="11" FontWeight="SemiBold" />
+                    <ui:TextBlock Text="IS 16700 • ACI 318 • Eurocode 2/8" FontTypography="BodyStrong" Margin="0,4,0,0" />
+                    <ui:TextBlock Text="Strictly isolated — never mixed" Appearance="Secondary" FontSize="11" Margin="0,2,0,0" />
+                </StackPanel>
+            </ui:Card>
+        </UniformGrid>
+
+        <!-- Search, Category Filter & Quick Launch Toolbar -->
+        <ui:Card Grid.Row="3" Margin="16,0,16,10" Padding="10">
+            <DockPanel LastChildFill="False">
+                <ui:TextBox x:Name="TxtSearch"
+                            DockPanel.Dock="Left"
+                            Width="280"
+                            PlaceholderText="Search studios by name, code clause or check..."
+                            TextChanged="TxtSearch_TextChanged"
+                            Margin="0,0,12,0" />
+
+                <StackPanel x:Name="CategoryPanel" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Content="Refresh Model" Margin="0,0,8,0" Click="BtnRefresh_Click" />
+                    <ui:Button Content="Full Tabbed Workspace" Appearance="Primary" Click="BtnOpenClassicWorkspace_Click" />
+                </StackPanel>
+            </DockPanel>
+        </ui:Card>
+
+        <!-- Scrollable Fluent Studio Card Grid -->
+        <ScrollViewer Grid.Row="4" Margin="16,0,16,8" VerticalScrollBarVisibility="Auto">
+            <WrapPanel x:Name="ToolCardsPanel" Orientation="Horizontal" />
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Border Grid.Row="5" Padding="16,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <DockPanel>
+                <ui:TextBlock x:Name="TxtFooter" Text="EtabsHelper v2.2 • Open Source (MIT) • WPF-UI 4.3.0 Fluent Design" Appearance="Secondary" FontSize="12" />
+                <ui:TextBlock DockPanel.Dock="Right" Text="Never silently unlocks, saves, analyses, or closes user ETABS models." Appearance="Secondary" FontSize="12" HorizontalAlignment="Right" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

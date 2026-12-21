@@ -1,12 +1,12 @@
 # EtabsHelper for ETABS
 
-This folder now builds one ETABS plugin assembly:
+This folder builds the **WPF-UI 4.3.0** (`lepoco/wpfui` Windows 11 Fluent Design) CSI ETABS plugin assembly (`FluentHubWindow` + 16 specialized engineering studios) and standalone `FluentLauncherWindow` desktop launcher:
 
 ```text
 bin/Release/net8.0-windows/EtabsHelper.Plugin.dll
 ```
 
-The plugin exposes ten tabs:
+Both the ETABS plugin hub (`FluentHubWindow`) and standalone desktop launcher (`EtabsHelper.exe`) use native Windows 11 Mica backdrops, Dark/Light theme switching, live ETABS model telemetry KPI cards, category filtering, and window-scoped `ThemesDictionary` + `ControlsDictionary` (no `App.xaml` required inside `ETABS.exe`). The full tabbed workspace (`Form1`) remains one click away and exposes ten tabs:
 
 - Tools: search by name or function and open a workflow (including `00 Tall Building Design Suite` and multi-code `02 Stiffness modifiers`). [See coverage and limitations for each tile](docs/engineering/STRUCTDESK_PARITY.md).
 - Tall Building Design: strictly isolated multi-jurisdiction tall concrete building verification studio supporting **Indian Standards (IS 16700:2023 / IS 1893:2016 / IS 13920:2016 / IS 456:2000)**, **US Standards (ACI 318-19 / ASCE 7-22 / TBI)**, and **Eurocode (EN 1992-1-1 / EN 1998-1 DCM)** with read-only ETABS 24 data extraction, offline parametric mode, one-click multi-code stiffness modifier launch (ULS, SLS, Upper/Lower Bound), and HTML / DOCX / PDF / XLSX export.

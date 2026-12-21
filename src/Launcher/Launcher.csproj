@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Platforms>x64</Platforms>
@@ -11,14 +12,15 @@
     <Product>EtabsHelper</Product>
     <Authors>Anonymous</Authors>
     <Company>Anonymous</Company>
-    <Description>EtabsHelper — Open-source desktop launcher connecting to running CSI ETABS instances</Description>
-    <Version>2.1.0</Version>
+    <Description>EtabsHelper — Open-source WPF-UI 4.3.0 desktop launcher connecting to running CSI ETABS instances</Description>
+    <Version>2.2.0</Version>
     <EtabsApiPath Condition="'$(EtabsApiPath)' == '' and Exists('..\..\References\ETABSv1.dll')">..\..\References\ETABSv1.dll</EtabsApiPath>
     <EtabsApiPath Condition="'$(EtabsApiPath)' == '' and Exists('C:\Program Files\Computers and Structures\ETABS 24\ETABSv1.dll')">C:\Program Files\Computers and Structures\ETABS 24\ETABSv1.dll</EtabsApiPath>
     <EtabsApiPath Condition="'$(EtabsApiPath)' == '' and Exists('C:\Program Files\Computers and Structures\ETABS 23\ETABSv1.dll')">C:\Program Files\Computers and Structures\ETABS 23\ETABSv1.dll</EtabsApiPath>
     <EtabsApiPath Condition="'$(EtabsApiPath)' == ''">C:\Program Files\Computers and Structures\ETABS 22\ETABSv1.dll</EtabsApiPath>
   </PropertyGroup>
   <ItemGroup>
+    <Using Include="System.IO" />
     <ProjectReference Include="..\..\csietabsplugin.csproj" AdditionalProperties="EtabsApiPath=$(EtabsApiPath)" />
     <!-- Never copy or redistribute proprietary CSI ETABSv1.dll; EtabsApiResolver loads it at runtime from the user's local ETABS installation. -->
     <Reference Include="ETABSv1" HintPath="$(EtabsApiPath)">

@@ -3,7 +3,9 @@
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>CSiNET8PluginExample1</RootNamespace>
@@ -11,8 +13,8 @@
     <Product>EtabsHelper</Product>
     <Authors>Anonymous</Authors>
     <Company>Anonymous</Company>
-    <Description>Open-source structural engineering automation helper for CSI ETABS (IS 16700 / ACI 318 / Eurocode 2 &amp; 8)</Description>
-    <Version>2.1.0</Version>
+    <Description>Open-source structural engineering automation helper for CSI ETABS (IS 16700 / ACI 318 / Eurocode 2 &amp; 8) with WPF-UI 4.3.0 Fluent Design</Description>
+    <Version>2.2.0</Version>
 
     <!-- ETABS 22-24 is 64-bit only; pin x64 to match host architecture. -->
     <Platforms>x64</Platforms>
@@ -23,10 +25,18 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Remove="src\EtabsWindAutomation\cPlugin.cs" />
     <Compile Remove="src\EtabsWindAutomation.SmokeTests\**\*.cs" />
     <Compile Remove="src\Launcher\**\*.cs" />
+    <Page Remove="src\Launcher\**\*.xaml" />
+    <ApplicationDefinition Remove="src\Launcher\**\*.xaml" />
     <Compile Remove="src\Installer\**\*.cs" />
+    <Page Remove="src\Installer\**\*.xaml" />
     <Compile Remove="src\Etabs24Checks\**\*.cs" />
     <InternalsVisibleTo Include="Etabs24Checks" />
     <InternalsVisibleTo Include="EtabsHelper" />
