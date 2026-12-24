@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
-    <UseWindowsForms>true</UseWindowsForms>
+    <UseWindowsForms>true</UseWindowsForms><UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -23,8 +23,11 @@
     <Compile Include="..\..\ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs" />
     <Compile Include="..\..\AxialShorteningEngine.cs" Link="AxialShorteningEngine.cs" />
     <Compile Include="..\..\DetailEngine.cs" Link="DetailEngine.cs" />
+    <Compile Include="..\..\BeamPlanNumbering.cs" Link="BeamPlanNumbering.cs" />
     <Compile Include="..\..\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
+    <Compile Include="..\..\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
     <Compile Include="..\..\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
+    <Compile Include="..\..\ReportEvidence.cs" Link="ReportEvidence.cs" />
     <Compile Include="..\..\ReviewSheets.cs" Link="ReviewSheets.cs" />
     <Compile Include="..\..\ResultReview.cs" Link="ResultReview.cs" />
     <Compile Include="..\..\GeometricTopologyAnalyzer.cs" Link="GeometricTopologyAnalyzer.cs" />
@@ -46,5 +49,12 @@
     <Compile Include="..\EtabsWindAutomation\Is875WindStudioEngine.cs" Link="Is875WindStudioEngine.cs" />
     <Compile Include="..\EtabsWindAutomation\Models.cs" Link="Models.cs" />
   </ItemGroup>
+  <ItemGroup><Compile Include="..\..\PluginInputGuards.cs" Link="PluginInputGuards.cs" /></ItemGroup>
+  <ItemGroup><Using Include="System.IO" /><Compile Include="..\..\NativeWindowFit.cs" Link="NativeWindowFit.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\TallLiveEvidence.cs" Link="TallLiveEvidence.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\TallBoundStudy.cs" Link="TallBoundStudy.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\TallAuditMath.cs" Link="TallAuditMath.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\Issued2025Review.cs" Link="Issued2025Review.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\GlobalModalReview.cs" Link="GlobalModalReview.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\DiaphragmEvidenceMath.cs" Link="DiaphragmEvidenceMath.cs" /></ItemGroup>
 </Project>
-

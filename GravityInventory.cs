@@ -37,7 +37,7 @@ internal static partial class GravityInventory
         return Enumerable.Range(0, count).OrderByDescending(i => z[i]).Select(i =>
         {
             double area = areas.GetValueOrDefault(names[i]);
-            return new Floor(names[i], z[i] * units.Metres, area, area > 0 ? "Material List by Story" : issue);
+            return new Floor(names[i], z[i] * units.Metres, area, area > 0 ? "Material List maximum — not verified plan-area union" : issue);
         }).ToArray();
     }
 
@@ -61,6 +61,7 @@ internal static partial class GravityInventory
 
             bool dead = false, live = false, other = false;
             var terms = new string[n];
+            var reviewed=new List<PatternTerm>();
             for (int i = 0; i < n; i++)
             {
                 if (!double.IsFinite(factors[i]) || string.IsNullOrWhiteSpace(types[i]) || string.IsNullOrWhiteSpace(loads[i]))
@@ -72,6 +73,10 @@ internal static partial class GravityInventory
                     if (patterns.GetLoadType(loads[i], ref pattern) != 0)
                         throw new InvalidOperationException($"Cannot verify pattern {loads[i]} in case {name}.");
                     label = pattern.ToString();
+                    double sw=0;
+                    if(patterns.GetSelfWTMultiplier(loads[i],ref sw)!=0||!double.IsFinite(sw))
+                        throw new InvalidOperationException($"Cannot verify native self-weight multiplier for {loads[i]}.");
+                    reviewed.Add(new(loads[i],label,factors[i],sw));
                 }
                 terms[i] = FormattableString.Invariant($"{factors[i]:R} × {loads[i]} ({label})");
                 if (pattern is eLoadPatternType.Dead or eLoadPatternType.SuperDead) dead = true;
@@ -79,7 +84,7 @@ internal static partial class GravityInventory
                 else other = true;
             }
             string kind = other || (!dead && !live) ? "Other" : dead && live ? "Mixed" : dead ? "Dead" : "Live";
-            result.Add(new(name, kind, n == 0 ? "No applied terms" : string.Join("; ", terms), loads));
+            result.Add(new Case(name, kind, n == 0 ? "No applied terms" : string.Join("; ", terms), loads){ReviewedTerms=reviewed.ToArray()});
         }
         return result.ToArray();
     }

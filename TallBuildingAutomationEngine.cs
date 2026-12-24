@@ -33,7 +33,7 @@ public sealed record TallStoryData(
     double EdgeDispMinY_M,
     double StoryShearSeismicX_KN,
     double StoryShearSeismicY_KN,
-    double CumulativeGravityP_KN);
+    double CumulativeGravityP_KN, string? ReviewedConcurrentStateEvidence = null, string? ReviewedRelativeEdgeDriftEvidence = null);
 
 public sealed record TallGlobalInput(
     string BuildingTitle,
@@ -67,7 +67,7 @@ public sealed record TallGlobalInput(
     double StabilizingMomentGravity_KNm,
     // Optional Zone for IS 1893 Table 7 min VB/W
     string IndianZone = "III",
-    TallStructuralSystem StructuralSystem = TallStructuralSystem.RcStructuralWallOrDual);
+    TallStructuralSystem StructuralSystem = TallStructuralSystem.RcStructuralWallOrDual, double? ReviewedIndianResponseReductionR = null, string? ReviewedPrincipalAxesEvidence = null);
 
 public sealed record TallMemberChecksInput(
     // Concrete & Steel
@@ -113,6 +113,13 @@ public sealed record TallBuildingAuditReport(
 /// </summary>
 public static class TallBuildingAutomationEngine
 {
+    public static double Is16700MinimumBaseShear(string zone,double heightM)
+    {
+        if(!double.IsFinite(heightM)||heightM<=50||heightM>250)return double.NaN;
+        var pair=zone?.Trim().ToUpperInvariant() switch {
+            "II"=>(.007,.005),"III"=>(.011,.0075),"IV"=>(.016,.0125),"V"=>(.024,.0175),_=>(double.NaN,double.NaN)};
+        double t=Math.Clamp((heightM-120)/80,0,1);return pair.Item1+(pair.Item2-pair.Item1)*t;
+    }
     public static TallBuildingAuditReport Evaluate(
         TallCodeProfile profile,
         TallGlobalInput global,
@@ -122,194 +129,181 @@ public static class TallBuildingAutomationEngine
         TallCodeProfile.EnsureSingleJurisdiction(profile);
         var checks = new List<TallCheckItem>();
         var j = profile.Jurisdiction;
+        bool indianTall=j==TallCodeJurisdiction.Indian_IS16700;
+        bool legacyIndian = indianTall && profile.IndianEditionBasis==IndianTallEditionBasis.Legacy2016Reference;
+        bool currentIndianPending = indianTall && !legacyIndian;
+        bool principalAxesReviewed = !string.IsNullOrWhiteSpace(global.ReviewedPrincipalAxesEvidence);
+        bool tallScope=double.IsFinite(global.TotalHeightM)&&global.TotalHeightM>50&&global.TotalHeightM<=250;
+        checks.Add(new("DESIGN_QUALIFICATION","Qualification","Project code, amendments, mass source, stiffness, analysis and completeness",j,"Independent review required",double.NaN,double.NaN,"",double.NaN,false,"NOT_CHECKED","Numerical screening only; code jurisdiction/edition and project applicability must be independently reviewed. No overall compliance."));
 
-        // ---------------------------------------------------------------------
-        // 1. Global Geometry, Slenderness & Plan Aspect Ratio
-        // ---------------------------------------------------------------------
-        double bMin = Math.Max(0.1, Math.Min(global.PlanDimX_M, global.PlanDimY_M));
-        double bMax = Math.Max(0.1, Math.Max(global.PlanDimX_M, global.PlanDimY_M));
-        double slenderness = global.TotalHeightM / bMin;
-        double planAspect = bMax / bMin;
+        if(indianTall) checks.Add(new("CODE_EDITION","Qualification","Adopted IS 16700 and seismic editions/amendments",j,"Official BIS publication and Gazette status",double.NaN,double.NaN,"",double.NaN,false,"NOT_CHECKED",legacyIndian?"Legacy 2016 reference selected; project applicability and amendments require engineer review.":"IS 16700 Amendment 1 (2025) and full adopted project requirements pending. Issued IS 1893 Parts 1 & 5:2025 limited modal/drift clauses reviewed separately; no current-code PASS from legacy arithmetic."));
+        foreach(var item in TallBoundStudy.ModelEvidenceChecklist)
+            checks.Add(new(item.Id,"Qualification",item.Subject,j,item.Basis,double.NaN,double.NaN,"",double.NaN,false,"NOT_CHECKED",item.Requirement));
 
-        checks.Add(new("GEOM_SLENDERNESS", "Geometry & Slenderness", "Height / Min Width (H/B)", j, profile.GeometryClause,
-            slenderness, profile.MaxSlendernessHOverB, "H/B", slenderness / profile.MaxSlendernessHOverB,
-            slenderness <= profile.MaxSlendernessHOverB + 1e-9, slenderness <= profile.MaxSlendernessHOverB + 1e-9 ? "PASS" : "FAIL",
-            $"H={global.TotalHeightM:F1} m, Bmin={bMin:F1} m"));
-
-        checks.Add(new("GEOM_PLAN_ASPECT", "Geometry & Slenderness", "Plan Aspect Ratio (L/B)", j, profile.GeometryClause,
-            planAspect, profile.MaxPlanAspectRatio, "L/B", planAspect / profile.MaxPlanAspectRatio,
-            planAspect <= profile.MaxPlanAspectRatio + 1e-9, planAspect <= profile.MaxPlanAspectRatio + 1e-9 ? "PASS" : "REVIEW_IRREGULAR",
-            $"Lx={global.PlanDimX_M:F1} m, Ly={global.PlanDimY_M:F1} m"));
-
-        // ---------------------------------------------------------------------
-        // 2. Modal Mass Participation, Period Caps & Torsional Mode Checks
-        // ---------------------------------------------------------------------
-        checks.Add(new("MODAL_UX", "Modal Participation", "Total Mass UX", j, profile.ModalClause,
-            global.TotalModalMassUX * 100.0, profile.MinTotalModalMassRatio * 100.0, "%",
-            profile.MinTotalModalMassRatio / Math.Max(global.TotalModalMassUX, 1e-9),
-            global.TotalModalMassUX >= profile.MinTotalModalMassRatio - 1e-9,
-            global.TotalModalMassUX >= profile.MinTotalModalMassRatio - 1e-9 ? "PASS" : "FAIL"));
-
-        checks.Add(new("MODAL_UY", "Modal Participation", "Total Mass UY", j, profile.ModalClause,
-            global.TotalModalMassUY * 100.0, profile.MinTotalModalMassRatio * 100.0, "%",
-            profile.MinTotalModalMassRatio / Math.Max(global.TotalModalMassUY, 1e-9),
-            global.TotalModalMassUY >= profile.MinTotalModalMassRatio - 1e-9,
-            global.TotalModalMassUY >= profile.MinTotalModalMassRatio - 1e-9 ? "PASS" : "FAIL"));
-
-        if (profile.MinFirstThreeModesRatio.HasValue)
+        static bool Positive(double v) => double.IsFinite(v) && v > 0;
+        static bool Nonnegative(double v) => double.IsFinite(v) && v >= 0;
+        static bool Fraction(double v) => Nonnegative(v) && v <= 1;
+        void Upper(string id,string category,string subject,string clause,double demand,double limit,string unit,bool verified,string notes="",string failure="FAIL")
         {
-            double minFirst3 = Math.Min(global.FirstThreeModesUX, global.FirstThreeModesUY);
-            double req3 = profile.MinFirstThreeModesRatio.Value;
-            checks.Add(new("MODAL_FIRST3", "Modal Participation", "First 3 Modes Min(UX, UY)", j, profile.ModalClause,
-                minFirst3 * 100.0, req3 * 100.0, "%", req3 / Math.Max(minFirst3, 1e-9),
-                minFirst3 >= req3 - 1e-9, minFirst3 >= req3 - 1e-9 ? "PASS" : "FAIL",
-                $"UX3={global.FirstThreeModesUX * 100:F1}%, UY3={global.FirstThreeModesUY * 100:F1}%"));
+            bool valid=verified&&double.IsFinite(demand)&&Positive(limit);
+            bool ok=valid&&demand<=limit+1e-9;
+            checks.Add(new(id,category,subject,j,clause,valid?demand:double.NaN,limit,unit,
+                valid?demand/limit:double.NaN,ok,!valid?"NOT_CHECKED":ok?"PASS":failure,notes));
+        }
+        void Modal(string id,string subject,double material,double threshold,bool valid,string notes="")
+        {
+            valid &= Fraction(material)&&Fraction(threshold);
+            bool ok=valid&&material>=threshold-1e-9;
+            checks.Add(new(id,"Modal Participation",subject,j,profile.ModalClause,valid?100*material:double.NaN,
+                100*threshold,"%",valid?threshold/Math.Max(material,1e-9):double.NaN,
+                ok,!valid?"NOT_CHECKED":ok?"PASS":"FAIL",notes));
+        }
+        bool plan=Positive(global.PlanDimX_M)&&Positive(global.PlanDimY_M);
+        double bMin=plan?Math.Min(global.PlanDimX_M,global.PlanDimY_M):double.NaN;
+        double bMax=plan?Math.Max(global.PlanDimX_M,global.PlanDimY_M):double.NaN;
+        Upper("GEOM_SLENDERNESS","Geometry & Slenderness","Height / Min Width (H/B)",profile.GeometryClause,
+            global.TotalHeightM/bMin,profile.MaxSlendernessHOverB,"H/B",plan&&Positive(global.TotalHeightM)&&(!indianTall||tallScope));
+        Upper("GEOM_PLAN_ASPECT","Geometry & Slenderness","Plan Aspect Ratio (L/B)",profile.GeometryClause,
+            bMax/bMin,profile.MaxPlanAspectRatio,"L/B",plan,failure:"REVIEW_IRREGULAR");
+
+        Modal("MODAL_UX","Total Mass UX",global.TotalModalMassUX,profile.MinTotalModalMassRatio,Fraction(global.TotalModalMassUX));
+        Modal("MODAL_UY","Total Mass UY",global.TotalModalMassUY,profile.MinTotalModalMassRatio,Fraction(global.TotalModalMassUY));
+        if(profile.MinFirstThreeModesRatio is double req3)
+        {
+            var x=global.FirstThreeModesUX; var y=global.FirstThreeModesUY;
+            bool data=Fraction(x)&&Fraction(y)&&Fraction(global.TotalModalMassUX)&&Fraction(global.TotalModalMassUY)&&x<=global.TotalModalMassUX+1e-9&&y<=global.TotalModalMassUY+1e-9;
+            double v=data?Math.Min(x,y):double.NaN;
+            bool ok=data&&v>=req3-1e-9;
+            string status=!data?"NOT_CHECKED":!principalAxesReviewed?"REVIEW_PRINCIPAL_AXES":currentIndianPending?"REVIEW_EDITION":ok?"PASS":"FAIL";
+            checks.Add(new("MODAL_FIRST3","Modal Participation","First 3 overall modes, min directional participation",j,profile.ModalClause,v*100,req3*100,"%",data?req3/Math.Max(v,1e-9):double.NaN,ok&&principalAxesReviewed&&!currentIndianPending,status,$"Global UX={x:P1}; UY={y:P1}; review axes; 65% is a legacy/user reference, not a verified 2025 requirement."));
         }
 
-        if (profile.MaxFundamentalPeriodSec.HasValue)
+        bool periods=Positive(global.FundamentalTx_Sec)&&Positive(global.FundamentalTy_Sec);
+        double tMax=periods?Math.Max(global.FundamentalTx_Sec,global.FundamentalTy_Sec):double.NaN;
+        if(profile.MaxFundamentalPeriodSec is double limT)
+            Upper("PERIOD_MAX_CAP","Fundamental Period","Max Fundamental Period T1",profile.ModalClause,tMax,limT,"s",periods);
+        if(j==TallCodeJurisdiction.Indian_IS16700&&tallScope)
         {
-            double tMax = Math.Max(global.FundamentalTx_Sec, global.FundamentalTy_Sec);
-            double limT = profile.MaxFundamentalPeriodSec.Value;
-            checks.Add(new("PERIOD_MAX_CAP", "Fundamental Period", "Max Fundamental Period T1", j, profile.ModalClause,
-                tMax, limT, "s", tMax / limT, tMax <= limT + 1e-9, tMax <= limT + 1e-9 ? "PASS" : "FAIL",
-                $"Tx={global.FundamentalTx_Sec:F3}s, Ty={global.FundamentalTy_Sec:F3}s"));
-
-            if (j == TallCodeJurisdiction.Indian_IS16700 && global.TotalHeightM > 50.0)
-            {
-                double is16700Cap = global.StructuralSystem == TallStructuralSystem.RcMomentFrame
-                    ? 0.0644 * Math.Pow(global.TotalHeightM, 0.90)
-                    : 0.0672 * Math.Pow(global.TotalHeightM, 0.75);
-                checks.Add(new("PERIOD_IS16700_CAP", "Fundamental Period", "IS 16700 Tall Upper Period", j,
-                    "IS 16700:2023 Cl. 5.5.2 (0.0644*H^0.9 MRF / 0.0672*H^0.75 Wall/Dual)",
-                    tMax, is16700Cap, "s", tMax / is16700Cap, tMax <= is16700Cap + 1e-9,
-                    tMax <= is16700Cap + 1e-9 ? "PASS" : "REVIEW_CAP"));
-            }
+            double lim=global.StructuralSystem==TallStructuralSystem.RcMomentFrame
+                ? .0644*Math.Pow(global.TotalHeightM,.90) : .0672*Math.Pow(global.TotalHeightM,.75);
+            Upper("PERIOD_IS16700_CAP","Fundamental Period","IS 16700 Tall Upper Period",
+                "IS 16700:2023 Cl. 6.3.4",tMax,lim,"s",periods,failure:"REVIEW_CAP");
         }
 
-        if (profile.MinPeriodSeparationRatio.HasValue && global.FundamentalTx_Sec > 0 && global.FundamentalTy_Sec > 0)
+        if (profile.MinPeriodSeparationRatio.HasValue)
         {
             double sep = Math.Abs(global.FundamentalTx_Sec - global.FundamentalTy_Sec) / Math.Max(global.FundamentalTx_Sec, global.FundamentalTy_Sec);
             double minSep = profile.MinPeriodSeparationRatio.Value;
             checks.Add(new("PERIOD_SEPARATION", "Fundamental Period", "Orthogonal Separation |Tx-Ty|/Tmax", j, profile.ModalClause,
                 sep * 100.0, minSep * 100.0, "%", minSep / Math.Max(sep, 1e-9),
-                sep >= minSep - 1e-9, sep >= minSep - 1e-9 ? "PASS" : "REVIEW_CLOSE_MODES"));
+                periods&&principalAxesReviewed&&!currentIndianPending&&double.IsFinite(sep)&&sep >= minSep - 1e-9, !periods||!double.IsFinite(sep)?"NOT_CHECKED":!principalAxesReviewed?"REVIEW_PRINCIPAL_AXES":currentIndianPending?"REVIEW_EDITION":sep >= minSep - 1e-9 ? "PASS" : "REVIEW_CLOSE_MODES"));
         }
 
-        if (profile.MaxTorsionToTransPeriodRatio.HasValue && global.FundamentalTorsion_Sec.HasValue)
+        if (profile.MaxTorsionToTransPeriodRatio.HasValue)
         {
             double tMinTrans = Math.Max(1e-6, Math.Min(global.FundamentalTx_Sec, global.FundamentalTy_Sec));
-            double ratioT = global.FundamentalTorsion_Sec.Value / tMinTrans;
+            bool valid=periods&&global.FundamentalTorsion_Sec is double tp&&Positive(tp);double ratioT=valid?global.FundamentalTorsion_Sec!.Value/tMinTrans:double.NaN;
             double lim = profile.MaxTorsionToTransPeriodRatio.Value;
-            bool ok = !global.FirstTwoModesContainTorsion && ratioT <= lim + 1e-9;
+            bool ok = valid&&!global.FirstTwoModesContainTorsion && ratioT <= lim + 1e-9;
             checks.Add(new("MODAL_TORSION_PERIOD", "Torsional Mode Check", "T_theta / min(Tx, Ty)", j, profile.ModalClause,
-                ratioT, lim, "ratio", ratioT / lim, ok, ok ? "PASS" : "FAIL",
+                ratioT, lim, "ratio", ratioT / lim, ok, !valid?"NOT_CHECKED":ok ? "PASS" : "FAIL",
                 $"T_theta={global.FundamentalTorsion_Sec:F3}s, First2Torsional={global.FirstTwoModesContainTorsion}"));
         }
 
         // ---------------------------------------------------------------------
         // 3. Base Shear Scaling & Minimum Base Shear Ratio
         // ---------------------------------------------------------------------
-        double scaleX = global.DynamicBaseShearX_KN > 1e-6
-            ? Math.Max(1.0, (profile.DynamicToStaticBaseShearTarget * global.StaticBaseShearX_KN) / global.DynamicBaseShearX_KN)
-            : 1.0;
-        double scaleY = global.DynamicBaseShearY_KN > 1e-6
-            ? Math.Max(1.0, (profile.DynamicToStaticBaseShearTarget * global.StaticBaseShearY_KN) / global.DynamicBaseShearY_KN)
-            : 1.0;
+        static bool HasPositiveValue(double value) => double.IsFinite(value) && value > 1e-6;
 
-        checks.Add(new("BASE_SHEAR_SCALE_X", "Base Shear Scaling", "Direction X Scale Factor", j, profile.BaseShearClause,
-            scaleX, 1.0, "factor", scaleX, true, scaleX > 1.0001 ? $"SCALE_BY_{scaleX:F3}" : "NO_SCALING_NEEDED",
-            $"Vstat={global.StaticBaseShearX_KN:F1} kN, Vdyn={global.DynamicBaseShearX_KN:F1} kN"));
-        checks.Add(new("BASE_SHEAR_SCALE_Y", "Base Shear Scaling", "Direction Y Scale Factor", j, profile.BaseShearClause,
-            scaleY, 1.0, "factor", scaleY, true, scaleY > 1.0001 ? $"SCALE_BY_{scaleY:F3}" : "NO_SCALING_NEEDED",
-            $"Vstat={global.StaticBaseShearY_KN:F1} kN, Vdyn={global.DynamicBaseShearY_KN:F1} kN"));
-
-        if (j == TallCodeJurisdiction.Indian_IS16700 && global.SeismicWeightW_KN > 0)
+        double CheckScale(string axis, double staticShear, double dynamicShear)
         {
-            double minVbRatio = global.IndianZone.Trim().ToUpperInvariant() switch
-            {
-                "II" => 0.007, "III" => 0.011, "IV" => 0.016, "V" => 0.024, _ => 0.011
-            };
-            double actualVbRatio = Math.Min(global.DynamicBaseShearX_KN * scaleX, global.DynamicBaseShearY_KN * scaleY) / global.SeismicWeightW_KN;
+            bool valid = HasPositiveValue(staticShear) && HasPositiveValue(dynamicShear) &&
+                         HasPositiveValue(profile.DynamicToStaticBaseShearTarget);
+            double numericalTarget=profile.DynamicToStaticBaseShearTarget*staticShear;
+            if(indianTall){double min=Is16700MinimumBaseShear(global.IndianZone,global.TotalHeightM);valid&=Positive(min)&&Positive(global.SeismicWeightW_KN);numericalTarget=Math.Max(numericalTarget,min*global.SeismicWeightW_KN);}
+            double scale = valid ? Math.Max(1.0, numericalTarget / dynamicShear) : double.NaN;
+            valid &= double.IsFinite(scale);
+            checks.Add(new($"BASE_SHEAR_SCALE_{axis}", "Base Shear Scaling", $"Direction {axis} Scale Factor", j,
+                profile.BaseShearClause, scale, 1.0, "factor", scale, valid && scale<=1.0001, !valid ? "NOT_CHECKED" :
+                scale > 1.0001 ? $"REVIEW_SCALE_REQUIRED_{scale:F3}" : "NO_SCALING_NEEDED",
+                $"Vstat={staticShear:F1} kN, Vdyn={dynamicShear:F1} kN; reference multiplier only; target={numericalTarget:F1} kN incl. applicable minimum. Provide reviewed positive case-specific magnitudes."));
+            return scale;
+        }
+
+        double scaleX = CheckScale("X", global.StaticBaseShearX_KN, global.DynamicBaseShearX_KN);
+        double scaleY = CheckScale("Y", global.StaticBaseShearY_KN, global.DynamicBaseShearY_KN);
+        if (j == TallCodeJurisdiction.Indian_IS16700)
+        {
+            double minVbRatio = Is16700MinimumBaseShear(global.IndianZone,global.TotalHeightM);
+            double actualVbRatio = Math.Min(global.DynamicBaseShearX_KN, global.DynamicBaseShearY_KN) / global.SeismicWeightW_KN;
+            bool validMinimum=Positive(global.SeismicWeightW_KN)&&Positive(global.DynamicBaseShearX_KN)&&Positive(global.DynamicBaseShearY_KN)&&
+                Positive(minVbRatio)&&double.IsFinite(actualVbRatio);
             checks.Add(new("BASE_SHEAR_MIN_IS1893", "Base Shear Minimum", $"Min VB/W (Zone {global.IndianZone})", j,
-                "IS 1893 (Part 1):2016 Table 7 Minimum Design Base Shear",
+                "IS 16700:2023 Table 4 (height-dependent minimum)",
                 actualVbRatio * 100.0, minVbRatio * 100.0, "%W", minVbRatio / Math.Max(actualVbRatio, 1e-9),
-                actualVbRatio >= minVbRatio - 1e-9, actualVbRatio >= minVbRatio - 1e-9 ? "PASS" : "FAIL"));
+                validMinimum && actualVbRatio >= minVbRatio - 1e-9, !validMinimum ? "NOT_CHECKED" : actualVbRatio >= minVbRatio - 1e-9 ? "PASS" : "FAIL"));
         }
 
         // ---------------------------------------------------------------------
         // 4. Overturning Stability & RC Wall Plan Density & Roof Wind Deflection
         // ---------------------------------------------------------------------
-        if (global.StabilizingMomentGravity_KNm > 0 && global.OverturningMomentSeismic_KNm > 0)
+        void Lower(string id,string cat,string subject,string clause,double demand,double threshold,string unit,bool verified,string failure="FAIL")
         {
-            double fosEq = global.StabilizingMomentGravity_KNm / global.OverturningMomentSeismic_KNm;
-            checks.Add(new("OT_FOS_SEISMIC", "Overturning Stability", "Seismic Overturning FOS", j, profile.GeometryClause,
-                fosEq, profile.MinOverturningFos, "FOS", profile.MinOverturningFos / Math.Max(fosEq, 1e-9),
-                fosEq >= profile.MinOverturningFos - 1e-9, fosEq >= profile.MinOverturningFos - 1e-9 ? "PASS" : "FAIL",
-                $"Mstab={global.StabilizingMomentGravity_KNm:F0}, Mot={global.OverturningMomentSeismic_KNm:F0} kNm"));
+            bool ok=verified&&double.IsFinite(demand)&&Positive(threshold)&&demand>=threshold-1e-9;
+            checks.Add(new(id,cat,subject,j,clause,verified?demand:double.NaN,threshold,unit,
+                verified?threshold/Math.Max(demand,1e-9):double.NaN,ok,!verified?"NOT_CHECKED":ok?"PASS":failure));
         }
-        if (global.StabilizingMomentGravity_KNm > 0 && global.OverturningMomentWind_KNm > 0)
+        foreach(var x in new[]{("SEISMIC",global.OverturningMomentSeismic_KNm),("WIND",global.OverturningMomentWind_KNm)})
         {
-            double fosW = global.StabilizingMomentGravity_KNm / global.OverturningMomentWind_KNm;
-            checks.Add(new("OT_FOS_WIND", "Overturning Stability", "Wind Overturning FOS", j, profile.GeometryClause,
-                fosW, profile.MinOverturningFos, "FOS", profile.MinOverturningFos / Math.Max(fosW, 1e-9),
-                fosW >= profile.MinOverturningFos - 1e-9, fosW >= profile.MinOverturningFos - 1e-9 ? "PASS" : "FAIL",
-                $"Mstab={global.StabilizingMomentGravity_KNm:F0}, Mot={global.OverturningMomentWind_KNm:F0} kNm"));
+            bool valid=Positive(global.StabilizingMomentGravity_KNm)&&Positive(x.Item2);
+            Lower($"OT_FOS_{x.Item1}","Overturning Stability",$"{x.Item1} Overturning FOS",profile.GeometryClause,
+                valid?global.StabilizingMomentGravity_KNm/x.Item2:double.NaN,profile.MinOverturningFos,"FOS",valid);
         }
-        if (global.TotalHeightM > 0 && (global.WindRoofDispX_M > 0 || global.WindRoofDispY_M > 0))
-        {
-            double roofRatio = Math.Max(global.WindRoofDispX_M, global.WindRoofDispY_M) / global.TotalHeightM;
-            checks.Add(new("WIND_ROOF_DEFLECTION", "Wind Serviceability", "Roof Deflection Delta/H", j, profile.WindDriftClause,
-                roofRatio, profile.WindRoofDriftLimit, "rad", roofRatio / profile.WindRoofDriftLimit,
-                roofRatio <= profile.WindRoofDriftLimit + 1e-9, roofRatio <= profile.WindRoofDriftLimit + 1e-9 ? "PASS" : "FAIL",
-                $"ux={global.WindRoofDispX_M * 1000:F1} mm, uy={global.WindRoofDispY_M * 1000:F1} mm"));
-        }
-        if (profile.MinWallDensityPercent.HasValue && global.FloorAreaM2 > 0)
-        {
-            double wxPct = 100.0 * global.WallAreaX_M2 / global.FloorAreaM2;
-            double wyPct = 100.0 * global.WallAreaY_M2 / global.FloorAreaM2;
-            double req = profile.MinWallDensityPercent.Value;
-            checks.Add(new("WALL_DENSITY_X", "Wall Plan Density", "RC Wall Area Ratio X", j,
-                "IS 16700:2023 Cl. 6.1 (Minimum RC structural wall plan density >= 2.0%)",
-                wxPct, req, "%", req / Math.Max(wxPct, 1e-9), wxPct >= req - 1e-9, wxPct >= req - 1e-9 ? "PASS" : "REVIEW_LOW_WALLS"));
-            checks.Add(new("WALL_DENSITY_Y", "Wall Plan Density", "RC Wall Area Ratio Y", j,
-                "IS 16700:2023 Cl. 6.1 (Minimum RC structural wall plan density >= 2.0%)",
-                wyPct, req, "%", req / Math.Max(wyPct, 1e-9), wyPct >= req - 1e-9, wyPct >= req - 1e-9 ? "PASS" : "REVIEW_LOW_WALLS"));
-        }
-
+        Upper("WIND_ROOF_DEFLECTION","Wind Serviceability","Roof Deflection Delta/H",profile.WindDriftClause,
+            Math.Max(global.WindRoofDispX_M,global.WindRoofDispY_M)/global.TotalHeightM,profile.WindRoofDriftLimit,"rad",
+            Positive(global.TotalHeightM)&&Nonnegative(global.WindRoofDispX_M)&&Nonnegative(global.WindRoofDispY_M),
+            "Both wind directions require reviewed displacements in consistent units.");
+        if(profile.MinWallDensityPercent is double wallReq)
+            foreach(var x in new[]{("X",global.WallAreaX_M2),("Y",global.WallAreaY_M2)})
+            {
+                bool valid=Positive(global.FloorAreaM2)&&Nonnegative(x.Item2);
+                Lower($"WALL_DENSITY_{x.Item1}","Wall Plan Density",$"RC Wall Area Ratio {x.Item1}",
+                    "IS 16700:2023 Cl. 6.1",valid?100*x.Item2/global.FloorAreaM2:double.NaN,wallReq,"%",valid,"REVIEW_LOW_WALLS");
+            }
         // ---------------------------------------------------------------------
         // 5. Per-Storey Drift (Seismic & Wind), Torsion, P-Delta & Soft-Storey
         // ---------------------------------------------------------------------
         var ordered = stories.OrderBy(s => s.ElevationM).ToList();
+        bool storyRoster=ordered.Count>0&&ordered.All(x=>!string.IsNullOrWhiteSpace(x.StoryName)&&Positive(x.HeightM)&&double.IsFinite(x.ElevationM))&&ordered.Select(x=>x.StoryName).Distinct(StringComparer.OrdinalIgnoreCase).Count()==ordered.Count&&ordered.Select(x=>x.ElevationM).Distinct().Count()==ordered.Count;
+        checks.Add(new("STORY_ROSTER","Qualification","Unique complete adjacent storey roster",j,"Model evidence",double.NaN,double.NaN,"",double.NaN,false,storyRoster?"REVIEW_COMPLETENESS":"NOT_CHECKED","A list of rows does not establish completeness, tower membership or analysed case identity."));
         var kxList = new List<double>();
         var kyList = new List<double>();
 
         foreach (var st in ordered)
         {
-            double dSeisX = st.SeismicElasticDriftX * profile.SeismicDriftAmplification;
-            double dSeisY = st.SeismicElasticDriftY * profile.SeismicDriftAmplification;
-            double dSeis = Math.Max(dSeisX, dSeisY);
-            checks.Add(new($"DRIFT_EQ_{st.StoryName}", "Seismic Drift", $"{st.StoryName} Max(X,Y)", j, profile.SeismicDriftClause,
-                dSeis, profile.SeismicDriftLimit, "rad", dSeis / profile.SeismicDriftLimit,
-                dSeis <= profile.SeismicDriftLimit + 1e-9, dSeis <= profile.SeismicDriftLimit + 1e-9 ? "PASS" : "FAIL",
-                $"X={dSeisX:F5}, Y={dSeisY:F5}, Amp={profile.SeismicDriftAmplification:F2}"));
-
-            if (st.WindElasticDriftX > 0 || st.WindElasticDriftY > 0)
-            {
-                double dWind = Math.Max(st.WindElasticDriftX, st.WindElasticDriftY);
-                checks.Add(new($"DRIFT_WIND_{st.StoryName}", "Wind Drift", $"{st.StoryName} Max(X,Y)", j, profile.WindDriftClause,
-                    dWind, profile.WindStoryDriftLimit, "rad", dWind / profile.WindStoryDriftLimit,
-                    dWind <= profile.WindStoryDriftLimit + 1e-9, dWind <= profile.WindStoryDriftLimit + 1e-9 ? "PASS" : "FAIL"));
-            }
-
+            double dSeisX=st.SeismicElasticDriftX*profile.SeismicDriftAmplification, dSeisY=st.SeismicElasticDriftY*profile.SeismicDriftAmplification;
+            bool storyGeometry=storyRoster&&Positive(st.HeightM)&&double.IsFinite(st.ElevationM);
+            bool seismic=storyGeometry&&Nonnegative(st.SeismicElasticDriftX)&&Nonnegative(st.SeismicElasticDriftY);
+            Upper($"DRIFT_EQ_{st.StoryName}","Seismic Drift",$"{st.StoryName} Max(X,Y)",profile.SeismicDriftClause,
+                Math.Max(dSeisX,dSeisY),profile.SeismicDriftLimit,"rad",seismic,
+                "Requires both reviewed drift directions; blank, negative and non-finite values are not zero.");
+            Upper($"DRIFT_WIND_{st.StoryName}","Wind Drift",$"{st.StoryName} Max(X,Y)",profile.WindDriftClause,
+                Math.Max(st.WindElasticDriftX,st.WindElasticDriftY),profile.WindStoryDriftLimit,"rad",
+                storyGeometry&&(!indianTall||tallScope)&&Nonnegative(st.WindElasticDriftX)&&Nonnegative(st.WindElasticDriftY));
             // Torsional irregularity using jurisdiction-exact definition
             double torX = ComputeTorsionRatio(st.EdgeDispMaxX_M, st.EdgeDispMinX_M, profile.TorsionUsesMaxOverMin);
             double torY = ComputeTorsionRatio(st.EdgeDispMaxY_M, st.EdgeDispMinY_M, profile.TorsionUsesMaxOverMin);
             double tor = Math.Max(torX, torY);
-            bool periodIrreg = j == TallCodeJurisdiction.Indian_IS16700 &&
-                               global.FundamentalTorsion_Sec.HasValue &&
-                               global.FundamentalTorsion_Sec.Value > Math.Max(global.FundamentalTx_Sec, global.FundamentalTy_Sec);
-            bool torPass = tor <= profile.TorsionIrregularityLimit + 1e-9 && !periodIrreg;
-            string torStatus = torPass ? "REGULAR"
+            bool indian = j == TallCodeJurisdiction.Indian_IS16700;
+            bool validPeriod = !indian || (global.FundamentalTorsion_Sec is double tt &&
+                HasPositiveValue(tt) && HasPositiveValue(global.FundamentalTx_Sec) &&
+                HasPositiveValue(global.FundamentalTy_Sec));
+            bool validTorsion = storyGeometry&&double.IsFinite(tor) && validPeriod&&!string.IsNullOrWhiteSpace(st.ReviewedRelativeEdgeDriftEvidence);
+            bool periodIrreg = indian && validPeriod &&
+                global.FundamentalTorsion_Sec.GetValueOrDefault() >
+                Math.Min(global.FundamentalTx_Sec, global.FundamentalTy_Sec);
+            bool torPass = validTorsion && tor <= profile.TorsionIrregularityLimit + 1e-9 && !periodIrreg;
+            string torStatus = !validTorsion ? "NOT_CHECKED" : torPass ? "REGULAR"
                 : periodIrreg ? "IRREGULAR_TORSION_PERIOD"
                 : tor > profile.TorsionExtremeLimit ? "EXTREME_IRREGULAR" : "TORSIONAL_IRREGULAR";
             checks.Add(new($"TORSION_{st.StoryName}", "Torsional Regularity", $"{st.StoryName} Max(X,Y)", j, profile.TorsionClause,
@@ -317,35 +311,50 @@ public static class TallBuildingAutomationEngine
                 torPass, torStatus, $"X={torX:F3}, Y={torY:F3}"));
 
             // P-Delta stability coefficient theta using jurisdiction-exact ULS drift factor
-            double thetaX = st.StoryShearSeismicX_KN > 1e-6
-                ? (st.CumulativeGravityP_KN * (st.SeismicElasticDriftX * profile.PDeltaDriftFactor)) / st.StoryShearSeismicX_KN
-                : 0.0;
-            double thetaY = st.StoryShearSeismicY_KN > 1e-6
-                ? (st.CumulativeGravityP_KN * (st.SeismicElasticDriftY * profile.PDeltaDriftFactor)) / st.StoryShearSeismicY_KN
-                : 0.0;
+            bool validPDelta = storyGeometry&&!string.IsNullOrWhiteSpace(st.ReviewedConcurrentStateEvidence)&&(!indianTall||(tallScope&&global.ReviewedIndianResponseReductionR is double R&&Positive(R))) && HasPositiveValue(st.StoryShearSeismicX_KN) &&
+                               HasPositiveValue(st.StoryShearSeismicY_KN) &&
+                               HasPositiveValue(st.CumulativeGravityP_KN) &&
+                               double.IsFinite(st.SeismicElasticDriftX) && st.SeismicElasticDriftX >= 0 &&
+                               double.IsFinite(st.SeismicElasticDriftY) && st.SeismicElasticDriftY >= 0;
+            double pdFactor=indianTall?(global.ReviewedIndianResponseReductionR is double rr&&Positive(rr)?1/rr:double.NaN):profile.PDeltaDriftFactor;
+            double thetaX = validPDelta
+                ? st.CumulativeGravityP_KN * st.SeismicElasticDriftX * pdFactor / st.StoryShearSeismicX_KN
+                : double.NaN;
+            double thetaY = validPDelta
+                ? st.CumulativeGravityP_KN * st.SeismicElasticDriftY * pdFactor / st.StoryShearSeismicY_KN
+                : double.NaN;
             double theta = Math.Max(thetaX, thetaY);
-            bool pdPass = theta <= profile.PDeltaMaxLimit + 1e-9;
-            string pdStatus = !pdPass ? "FAIL_UNSTABLE"
-                : theta <= profile.PDeltaNoAmpLimit + 1e-9 ? "PASS_NO_AMP"
-                : $"PASS_AMPLIFY_{1.0 / (1.0 - theta):F2}x";
+            validPDelta &= double.IsFinite(theta) && theta >= 0;
+            bool pdPass = validPDelta && theta <= profile.PDeltaMaxLimit + 1e-9;
+            bool sufficientWithoutAmplification=!indianTall&&pdPass&&theta<=profile.PDeltaNoAmpLimit+1e-9;
+            string pdStatus = !validPDelta ? "NOT_CHECKED" : !pdPass ? "FAIL_UNSTABLE"
+                : indianTall?"REVIEW_SECOND_ORDER_REQUIRED":theta <= profile.PDeltaNoAmpLimit + 1e-9 ? "PASS_NO_AMP"
+                : $"REVIEW_AMPLIFY_REQUIRED_{1.0 / (1.0 - theta):F2}x";
             checks.Add(new($"PDELTA_{st.StoryName}", "P-Delta Stability", st.StoryName, j, profile.PDeltaClause,
-                theta, profile.PDeltaMaxLimit, "theta", theta / profile.PDeltaMaxLimit, pdPass, pdStatus,
-                $"thetaX={thetaX:F4}, thetaY={thetaY:F4}"));
-
-            kxList.Add(st.SeismicElasticDriftX > 1e-9 ? st.StoryShearSeismicX_KN / (st.SeismicElasticDriftX * st.HeightM) : double.PositiveInfinity);
-            kyList.Add(st.SeismicElasticDriftY > 1e-9 ? st.StoryShearSeismicY_KN / (st.SeismicElasticDriftY * st.HeightM) : double.PositiveInfinity);
+                theta, profile.PDeltaMaxLimit, "theta", theta / profile.PDeltaMaxLimit, sufficientWithoutAmplification, pdStatus,
+                $"thetaX={thetaX:F4}, thetaY={thetaY:F4}; both directions require positive shear magnitudes and valid gravity/drift."));
+            double height = st.HeightM;
+            double Stiffness(double shear, double drift) =>
+                HasPositiveValue(shear) && HasPositiveValue(height) && double.IsFinite(drift) && drift > 1e-9
+                ? shear / (drift * height) : double.NaN;
+            kxList.Add(Stiffness(st.StoryShearSeismicX_KN, st.SeismicElasticDriftX));
+            kyList.Add(Stiffness(st.StoryShearSeismicY_KN, st.SeismicElasticDriftY));
         }
 
-        // Soft-storey stiffness comparison against storey above
         for (int i = 0; i < ordered.Count - 1; i++)
         {
-            double rx = (double.IsFinite(kxList[i]) && double.IsFinite(kxList[i + 1]) && kxList[i + 1] > 1e-9) ? kxList[i] / kxList[i + 1] : 1.0;
-            double ry = (double.IsFinite(kyList[i]) && double.IsFinite(kyList[i + 1]) && kyList[i + 1] > 1e-9) ? kyList[i] / kyList[i + 1] : 1.0;
+            bool adjacent=storyRoster&&Math.Abs(ordered[i+1].ElevationM-ordered[i].ElevationM-ordered[i+1].HeightM)<=1e-6&& !string.IsNullOrWhiteSpace(ordered[i].ReviewedConcurrentStateEvidence)&&ordered[i].ReviewedConcurrentStateEvidence==ordered[i+1].ReviewedConcurrentStateEvidence;
+            bool valid = adjacent&&HasPositiveValue(kxList[i]) && HasPositiveValue(kxList[i + 1]) &&
+                         HasPositiveValue(kyList[i]) && HasPositiveValue(kyList[i + 1]);
+            double rx = valid ? kxList[i] / kxList[i + 1] : double.NaN;
+            double ry = valid ? kyList[i] / kyList[i + 1] : double.NaN;
             double rMin = Math.Min(rx, ry);
-            bool ok = rMin >= profile.SoftStoreyRatioLimit - 1e-9;
+            valid &= double.IsFinite(rx) && double.IsFinite(ry);
+            bool ok = valid && rMin >= profile.SoftStoreyRatioLimit - 1e-9;
             checks.Add(new($"SOFT_STOREY_{ordered[i].StoryName}", "Soft-Storey Stiffness", ordered[i].StoryName, j, profile.SoftStoreyClause,
                 rMin, profile.SoftStoreyRatioLimit, "Ki/Kabove", profile.SoftStoreyRatioLimit / Math.Max(rMin, 1e-9),
-                ok, ok ? "REGULAR" : "SOFT_STOREY", $"Kx/Ka={rx:F3}, Ky/Ka={ry:F3}"));
+                ok, !valid ? "NOT_CHECKED" : ok ? "REGULAR" : "SOFT_STOREY",
+                $"Kx/Ka={rx:F3}, Ky/Ka={ry:F3}; both stories require valid inputs in both directions."));
         }
 
         // ---------------------------------------------------------------------
@@ -353,6 +362,14 @@ public static class TallBuildingAutomationEngine
         // ---------------------------------------------------------------------
         if (members is not null)
             EvaluateMemberChecks(profile, members, checks);
+        else checks.Add(new("MEMBER_COVERAGE","Qualification","Member strength/detailing coverage",j,"Reviewed member design needed",double.NaN,double.NaN,"",double.NaN,false,"NOT_CHECKED"));
+
+        if(currentIndianPending)
+            for(int i=0;i<checks.Count;i++)
+            {
+                if(checks[i].Passed) checks[i]=checks[i] with { Passed=false, Status="REVIEW_EDITION", Notes=checks[i].Notes+" Numerically within legacy reference ONLY; current clause applicability not verified." };
+                else if(checks[i].Status.StartsWith("FAIL",StringComparison.Ordinal)) checks[i]=checks[i] with { Status="REVIEW_REFERENCE_EXCEEDED", Notes=checks[i].Notes+" Legacy numerical reference exceeded; current clause applicability not verified." };
+            }
 
         return new TallBuildingAuditReport(
             profile,
@@ -361,15 +378,15 @@ public static class TallBuildingAutomationEngine
             checks,
             scaleX,
             scaleY,
-            checks.All(c => c.Passed));
+            false);
     }
 
     private static double ComputeTorsionRatio(double maxDisp, double minDisp, bool maxOverMin)
     {
         double hi = Math.Max(Math.Abs(maxDisp), Math.Abs(minDisp));
         double lo = Math.Min(Math.Abs(maxDisp), Math.Abs(minDisp));
-        if (hi < 1e-9) return 1.0;
-        if (maxOverMin) return lo > 1e-9 ? hi / lo : 99.0;
+        if (!double.IsFinite(hi) || !double.IsFinite(lo) || hi < 1e-9) return double.NaN;
+        if (maxOverMin) return lo > 1e-9 ? hi / lo : double.NaN;
         double avg = 0.5 * (hi + lo);
         return avg > 1e-9 ? hi / avg : 1.0;
     }
@@ -665,7 +682,7 @@ public static class TallBuildingAutomationEngine
         sb.AppendLine($"<b>Governing Profile:</b> {E(report.Profile.DisplayName)} (<code>{E(report.Profile.ProfileId)}</code>)<br/>");
         sb.AppendLine($"<b>Codes:</b> {E(report.Profile.GoverningStandards)}<br/>");
         sb.AppendLine($"<b>Notes:</b> {E(report.Profile.AmendmentsNote)}<br/>");
-        sb.AppendLine($"<b>Summary:</b> <b>{report.PassedCount} / {report.Checks.Count} checks passed</b> | Base shear scales: X={report.BaseShearScaleX:F3}, Y={report.BaseShearScaleY:F3} | Generated UTC: {report.GeneratedAtUtc:O}");
+        sb.AppendLine($"<b>Summary:</b> <b>{report.PassedCount} / {report.Checks.Count} numerical screens within limits (NOT design approval)</b> | Base shear scales: X={report.BaseShearScaleX:F3}, Y={report.BaseShearScaleY:F3} | Generated UTC: {report.GeneratedAtUtc:O}");
         sb.AppendLine("</div>");
         sb.AppendLine("<table><thead><tr><th>Check ID</th><th>Category</th><th>Subject</th><th>Demand</th><th>Limit</th><th>Unit</th><th>Ratio</th><th>Status</th><th>Governing Clause</th><th>Notes</th></tr></thead><tbody>");
         foreach (var c in report.Checks)

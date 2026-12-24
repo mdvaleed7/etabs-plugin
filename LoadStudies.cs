@@ -34,6 +34,10 @@ internal static class LoadStudies
     internal static List<Combination> Generate(Dictionary<string, string> roles, bool design, bool service,
         bool orthogonal, double serviceFactor, string prefix, int uls, int sls, int special, double[]? scales)
     {
+        if (roles is null || roles.Keys.Any(string.IsNullOrWhiteSpace) || roles.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=roles.Count ||
+            roles.Values.Any(v=>!Roles.Contains(v)) || string.IsNullOrWhiteSpace(prefix) || prefix.Length>25 ||
+            prefix.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'&&c!='-'))
+            throw new ArgumentException("Unknown or ambiguous case roles / numbering prefix. No implicit role assignment.");
         if (!design && !service || serviceFactor is not (1 or .8) || Math.Min(uls, Math.Min(sls, special)) < 1 ||
             scales != null && (scales.Length != 3 || scales.Any(x => !double.IsFinite(x) || x <= 0)))
             throw new ArgumentException("Check families, numbering and directional multipliers.");
@@ -119,6 +123,27 @@ internal static class LoadStudies
         return rows;
     }
 
+    internal static void ValidateDraftGravityRoles(Dictionary<string,string> roles,GravityInventory.Case[] actual)
+    {
+        var gravity=roles.Where(x=>x.Value is "Dead" or "Live").ToArray();
+        var chosen=new List<GravityInventory.Case>();
+        foreach(var pair in gravity){
+            var rows=actual.Where(c=>c.Name.Equals(pair.Key,StringComparison.OrdinalIgnoreCase)).ToArray();
+            if(rows.Length!=1||rows[0].Kind!=pair.Value)
+                throw new InvalidDataException("Verify exact "+pair.Value+" native linear gravity case "+pair.Key+"; no mixed, factored or unsupported case roles.");
+            chosen.Add(rows[0]);
+        }
+        GravityInventory.ValidateReviewedSelection(chosen.ToArray());
+    }
+    internal static string GravityRoleEvidence(Dictionary<string,string> roles,GravityInventory.Case[] actual)
+    {
+        ValidateDraftGravityRoles(roles,actual);
+        return string.Join("|",roles.Where(x=>x.Value is "Dead" or "Live").OrderBy(x=>x.Key,StringComparer.OrdinalIgnoreCase).Select(x=>{
+            var c=actual.Single(a=>a.Name.Equals(x.Key,StringComparison.OrdinalIgnoreCase));
+            return $"{c.Name}:{c.Kind}:"+string.Join(";",c.ReviewedTerms.Select(t=>FormattableString.Invariant($"{t.Pattern},{t.Kind},{t.Factor:R},{t.SelfWeightMultiplier:R}")));
+        }));
+    }
+
     internal static DataTable FactorMatrix(List<Combination> rows, Dictionary<string, string> roles, bool envelopes)
     {
         var table = new DataTable();
@@ -175,6 +200,7 @@ internal static class LoadStudies
         {
             if (!(bool)row["Use"]) continue;
             string name = row["Name"].ToString()!.Trim(), family = (string)row["Family"];
+            if(family is not ("ULS" or "SLS" or "Scaled"))throw new ArgumentException("Unsupported edited combination family: "+family);
             if (name.Length is < 1 or > 40 || name.Any(c => !char.IsLetterOrDigit(c) && c != '_' && c != '-') ||
                 !names.Add(name)) throw new ArgumentException($"Use unique short names with letters, digits, underscores or hyphens. Check '{name}'.");
             var terms = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);

@@ -20,6 +20,7 @@ namespace CSiNET8PluginExample1
             return new ReportSection(title, at, context, rows);
         }
 
+        internal string Digest => ReportEvidence.Digest(Title, Context, Rows);
         internal string Size => Rows.Length == 2 ? "1 row" : $"{Rows.Length - 1} rows";
         public override string ToString() => $"{At:HH:mm:ss}   {Title}   •   {Size}   •   {Context}";
     }
@@ -56,7 +57,7 @@ namespace CSiNET8PluginExample1
                 html.AppendLine("<table><tr><th>Project</th><th>Document</th><th>Revision</th><th>Prepared by</th></tr>");
                 html.AppendLine($"<tr><td>{E(header.Project)}</td><td>{E(header.Reference)}</td><td>{E(header.Revision)}</td><td>{E(header.Author)}</td></tr></table>");
             }
-            html.AppendLine("<p class=\"note\">Draft for review. Captured tables, logs and slab results can predate the current model. Check the revision, units, display filters and analysis status before comparing results. Export adds no design checks.</p>");
+            html.AppendLine("<p class=\"note\">Draft for review, NOT FOR CONSTRUCTION. Captured tables, logs and slab results can predate the current model. Check the revision, units, display filters and analysis status before comparing results. Export adds no design checks.</p>");
             int contentsAt = html.Length;
             var contents = new StringBuilder("<h2>Contents</h2><ol>");
             int number = 0;
@@ -73,22 +74,22 @@ namespace CSiNET8PluginExample1
                 html.AppendLine("</section>");
             }
             foreach (var saved in sections ?? [])
-                AddTable(saved.Title, saved.Rows, FormattableString.Invariant($"Snapshot {saved.At:yyyy-MM-dd HH:mm:ss zzz} · {saved.Context} at capture · {saved.Size}. Values were not refreshed."));
+                AddTable(saved.Title, saved.Rows, FormattableString.Invariant($"Snapshot {saved.At:yyyy-MM-dd HH:mm:ss zzz} · {saved.Context} at capture · {saved.Size}. Values were not refreshed. Snapshot SHA256={saved.Digest}."));
             foreach (var table in tables)
             {
                 if (table.Columns.Count == 0) throw new InvalidDataException($"No columns returned for {table.TableName}.");
                 AddTable(table.TableName, ScheduleExport.Rows(table),
-                    $"{table.ExtendedProperties["model"]} · {table.ExtendedProperties["units"]} · {table.Rows.Count} rows. Read at export using current ETABS display filters.");
+                    $"{ReportSource.Describe(table)}; {table.Rows.Count} rows; table snapshot SHA256={ReportEvidence.Digest(table.TableName, ReportSource.Describe(table), ScheduleExport.Rows(table))}.");
             }
             if (slabs != null)
             {
-                BeginSection("Slab screening");
+                BeginSection("Slab screening - source-time provenance NOT VERIFIED");
                 AppendSlabs(html, slabs);
             }
             void AppendLogSection(string name, string? log)
             {
                 if (log == null) return;
-                BeginSection(name);
+                BeginSection(name + " - historical session log; source-time provenance NOT VERIFIED");
                 html.AppendLine($"<pre>{E(log)}</pre></section>");
             }
             AppendLogSection("Load and seismic setup log", loadLog);

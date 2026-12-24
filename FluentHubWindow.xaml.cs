@@ -3,62 +3,56 @@ using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Button = System.Windows.Controls.Button;
+using Control = System.Windows.Controls.Control;
 using System.Windows.Media;
 using ETABSv1;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
-using Button = Wpf.Ui.Controls.Button;
 using Color = System.Windows.Media.Color;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxImage = System.Windows.MessageBoxImage;
-using TextBlock = Wpf.Ui.Controls.TextBlock;
 
 namespace CSiNET8PluginExample1;
 
-public partial class FluentHubWindow : FluentWindow
+public partial class FluentHubWindow : Window
 {
     private cSapModel? _sapModel;
-    private cPluginCallback? _pluginCallback;
+    private PluginCompletion? _hostCompletion;
     private bool _initializing = true;
-    private string _activeCategory = "All";
+    private string _activeCategory = "Home";
     private readonly List<Button> _categoryButtons = new();
-    private readonly List<(FrameworkElement Card, string Category, string SearchMeta)> _toolCards = new();
+    private readonly List<(FrameworkElement Card, string Category, string SearchMeta, Button Open, bool NeedsModel)> _toolCards = new();
 
-    private static readonly string[] Categories =
-    [
-        "All",
-        "Tall Building",
-        "Seismic & Wind",
-        "RC Detailing",
-        "Loads & Slabs",
-        "Reports & Model"
-    ];
-
+    internal static readonly string[] Categories =
+    ["Home", "Seismic", "Loads", "Model Tools", "Detailing", "Advanced", "Reports"];
     public FluentHubWindow()
     {
         FluentThemeHelper.ApplyToWindow(this, ApplicationTheme.Dark);
         InitializeComponent();
         BuildCategoryButtons();
         BuildToolCatalog();
-        _initializing = false;
+        ToolCardsPanel.SizeChanged += (_, e) => FitCardWidths(e.NewSize.Width);
+        _initializing = false; RefreshModelTelemetry();
+        Loaded += (_, _) => NativeWindowFit.FitInitialWindow(this);
 
         Closed += (_, _) =>
         {
-            try { _pluginCallback?.Finish(0); }
+            try { _hostCompletion?.Complete(0); }
             catch { }
         };
     }
 
+    internal void SetHostCompletion(PluginCompletion completion) => _hostCompletion = completion;
+
     public void SetSapModel(ref cSapModel sapModel, ref cPluginCallback callback, string? titleSuffix = null)
     {
         _sapModel = sapModel;
-        _pluginCallback = callback;
+        var callbackCopy = callback;
+        if (callbackCopy != null) _hostCompletion = new PluginCompletion(code => callbackCopy.Finish(code));
 
         if (!string.IsNullOrWhiteSpace(titleSuffix))
         {
-            Title = $"EtabsHelper v2.2 — {titleSuffix}";
-            MainTitleBar.Title = Title;
+            Title = $"OptiStruct EtabsHelper - {titleSuffix}";
         }
 
         RefreshModelTelemetry();
@@ -68,13 +62,13 @@ public partial class FluentHubWindow : FluentWindow
     {
         if (_sapModel == null)
         {
-            StatusBanner.Severity = InfoBarSeverity.Informational;
-            StatusBanner.Title = "Offline Studio Mode";
-            StatusBanner.Message = "Not attached to a live ETABS model. Parametric & offline design studios remain available.";
+            StatusBannerTitle.Text = "Offline Studio Mode";
+            StatusBannerMessage.Text = "Not attached to a live ETABS model. Parametric & offline design studios remain available.";
             KpiModelName.Text = "Offline Mode";
             KpiModelLock.Text = "No live ETABS handle";
             KpiUnits.Text = "SI (Offline)";
-            KpiInventory.Text = "—";
+            KpiInventory.Text = "Not available"; AnalysisSummary.Text = "No connected model; analysis results NOT CHECKED.";
+            ApplyFilter();
             return;
         }
 
@@ -85,33 +79,53 @@ public partial class FluentHubWindow : FluentWindow
             string units = _sapModel.GetPresentUnits().ToString();
             bool locked = _sapModel.GetModelIsLocked();
 
+            int? stories = null, frames = null, areas = null;
             int nStories = 0;
             string[] storyNames = [];
-            try { _sapModel.Story.GetNameList(ref nStories, ref storyNames); } catch { }
+            try { if (_sapModel.Story.GetNameList(ref nStories, ref storyNames) == 0 && nStories >= 0 && (nStories == 0 || storyNames?.Length == nStories)) stories = nStories; } catch { }
 
             int nFrames = 0;
-            try { nFrames = _sapModel.FrameObj.Count(); } catch { }
+            try { nFrames = _sapModel.FrameObj.Count(); if (nFrames >= 0) frames = nFrames; } catch { }
 
             int nAreas = 0;
-            try { nAreas = _sapModel.AreaObj.Count(); } catch { }
+            try { nAreas = _sapModel.AreaObj.Count(); if (nAreas >= 0) areas = nAreas; } catch { }
 
+            AnalysisSummary.Text = ReadAnalysisSummary(_sapModel, locked);
             KpiModelName.Text = file;
-            KpiModelLock.Text = locked ? "LOCKED (Analysis results preserved)" : "UNLOCKED (Editable working copy)";
+            KpiModelLock.Text = locked ? "Locked; results not yet verified" : "Unlocked; editable model";
             KpiUnits.Text = units;
-            KpiInventory.Text = $"{nStories} Stories • {nFrames:N0} Frames • {nAreas:N0} Areas";
-
-            StatusBanner.Severity = locked ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
-            StatusBanner.Title = locked ? $"Connected (Locked) — {file}" : $"Connected — {file}";
-            StatusBanner.Message = locked
-                ? "Model is locked: read-only review & reporting studios work immediately; unlock manually in ETABS before applying model writes."
-                : $"Live ETABS connection verified ({units}). Select any specialized studio card below or open the Full Tabbed Workspace.";
+            KpiInventory.Text = string.Format("{0} stories | {1} frames | {2} areas", stories?.ToString() ?? "?", frames?.ToString("N0") ?? "?", areas?.ToString("N0") ?? "?");
+            StatusBannerTitle.Text = locked ? $"Connected (Locked) — {file}" : $"Connected — {file}";
+            StatusBannerMessage.Text = locked
+                ? "Locked model. Individual tools verify requested case, output and applicable review gates; no automatic unlock."
+                : $"Live ETABS connection verified ({units}). Choose a workflow. A connected model does not imply a verified result.";
         }
         catch (Exception ex)
         {
-            StatusBanner.Severity = InfoBarSeverity.Warning;
-            StatusBanner.Title = "Connected (Partial Telemetry)";
-            StatusBanner.Message = ex.Message;
+            KpiModelName.Text = "Unknown"; KpiModelLock.Text = "Not verified"; KpiUnits.Text = "Not verified"; KpiInventory.Text = "Not verified";
+            StatusBannerTitle.Text = "Connection telemetry incomplete"; AnalysisSummary.Text = "Analysis status NOT CHECKED: connection telemetry incomplete.";
+            StatusBannerMessage.Text = ex.Message;
         }
+        ApplyFilter();
+    }
+
+    private static string ReadAnalysisSummary(cSapModel model, bool locked)
+    {
+        try
+        {
+            int count = 0;
+            string[] names = [];
+            int[] status = [];
+            if (model.Analyze.GetCaseStatus(ref count, ref names, ref status) != 0 || count < 0 ||
+                names == null || status == null || names.Length != count || status.Length != count ||
+                names.Any(string.IsNullOrWhiteSpace) || names.Distinct().Count() != count ||
+                status.Any(x => x < 1 || x > 4))
+                return "Analysis status NOT CHECKED: native case roster could not be verified.";
+            int done = status.Count(x => x == 4);
+            return $"{count} cases | {done} Finished | {status.Count(x => x == 1)} Not Run | {count - done - status.Count(x => x == 1)} other/incomplete. " +
+                (locked && done > 0 ? "Locked model; candidate result availability only, check each selected case." : "Result evidence NOT CHECKED.");
+        }
+        catch { return "Analysis status NOT CHECKED: native case status unavailable."; }
     }
 
     private void BuildCategoryButtons()
@@ -125,17 +139,17 @@ public partial class FluentHubWindow : FluentWindow
             {
                 Content = cat,
                 Tag = cat,
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 0, 0, 6), HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
                 Padding = new Thickness(10, 5, 10, 5),
-                Appearance = cat == "All" ? ControlAppearance.Primary : ControlAppearance.Secondary
             };
             btn.Click += (_, _) =>
             {
-                _activeCategory = cat;
+                _activeCategory = cat; TxtSearch.Clear();
                 foreach (var b in _categoryButtons)
-                    b.Appearance = (string)b.Tag == _activeCategory ? ControlAppearance.Primary : ControlAppearance.Secondary;
+                    b.SetResourceReference(Control.BackgroundProperty, (string)b.Tag == _activeCategory ? "PluginAccent" : "PluginControl");
                 ApplyFilter();
             };
+            btn.SetResourceReference(Control.BackgroundProperty, cat == "Home" ? "PluginAccent" : "PluginControl");
             _categoryButtons.Add(btn);
             CategoryPanel.Children.Add(btn);
         }
@@ -146,133 +160,72 @@ public partial class FluentHubWindow : FluentWindow
         ToolCardsPanel.Children.Clear();
         _toolCards.Clear();
 
-        // Tall Building Design & Stiffness Modifiers (IS 16700, ACI 318/ASCE 7, Eurocode 2/8)
-        AddTool("00A • Tall Building Suite (IS 16700:2023)", "Tall Building", Color.FromRgb(14, 116, 144),
-            "Indian Standards (IS 16700:2023 / IS 1893:2016 / IS 13920:2016 / IS 456:2000): H/B, T<=8s, 65% first-3 modes, Δmax/Δmin<=1.5, SCWB>=1.4, wall density >=2%, P-Delta.",
-            () => OpenWinForm(new TallBuildingStudioForm(_sapModel, TallCodeJurisdiction.Indian_IS16700)));
-
-        AddTool("00B • Tall Building Suite (ACI 318-19 / ASCE 7-22)", "Tall Building", Color.FromRgb(22, 163, 74),
-            "US Standards (ACI 318-19 Ch. 18 / ASCE 7-22 Ch. 12 / TBI): Cd*δxe/Ie drift, Type 1a/1b torsion, θmax P-Delta, SCWB>=1.2, SMF confinement & SBE.",
-            () => OpenWinForm(new TallBuildingStudioForm(_sapModel, TallCodeJurisdiction.US_ACI318_ASCE7)));
-
-        AddTool("00C • Tall Building Suite (Eurocode 2 & 8 DCM)", "Tall Building", Color.FromRgb(147, 51, 234),
-            "Eurocode (EN 1992-1-1 / EN 1998-1 DCM): q*ν*dre damage drift, L/B<=4.0 regularity, θ<=0.10/0.20 P-Delta, SCWB>=1.3, normalized axial load νd.",
-            () => OpenWinForm(new TallBuildingStudioForm(_sapModel, TallCodeJurisdiction.Eurocode_EC2_EC8)));
-
-        AddTool("02A • Stiffness Modifiers — IS 16700:2023", "Tall Building", Color.FromRgb(14, 116, 144),
-            "Table 5 & 6 concrete cracked modifiers (ULS, SLS, Upper/Lower Bound) for beams, columns, walls & slabs with double-cracking guard.",
-            () => OpenLiveForm(sap => new SetupReviewForm(sap, 2, "Tall ULS")));
-
-        AddTool("02B • Stiffness Modifiers — ACI 318-19", "Tall Building", Color.FromRgb(22, 163, 74),
-            "ACI 318-19 Table 6.6.3.1.1 cracked/uncracked wall, beam, column & slab modifiers (ULS, SLS & TBI bounds) with object/section mode.",
-            () => OpenLiveForm(sap => new SetupReviewForm(sap, 2, "ACI 318 ULS (Cracked Wall)")));
-
-        AddTool("02C • Stiffness Modifiers — Eurocode 8", "Tall Building", Color.FromRgb(147, 51, 234),
-            "EN 1998-1 Cl. 4.3.1(7) 0.50 flexural & shear stiffness modifiers plus EC2 SLS and bound presets with verification readback.",
-            () => OpenLiveForm(sap => new SetupReviewForm(sap, 2, "Eurocode 8 ULS")));
-
-        AddTool("Time-Dependent Axial Shortening", "Tall Building", Color.FromRgb(2, 132, 199),
-            "fib MC2010 & IS 456 AAEM elastic + creep + shrinkage shortening, differential column-wall tilt check (<= 1/500) & camber presetting charts.",
-            () => OpenWinForm(new AxialShorteningStudioForm()));
-
-        AddTool("Construction Sequence Calendar", "Tall Building", Color.FromRgb(2, 132, 199),
-            "Build a staged construction calendar of pours, finishes and occupancy directly from ETABS story elevations.",
-            () => OpenLiveForm(sap => new LoadStudiesForm(sap, 18)));
-
-        AddTool("Differential Shortening (ETABS Stages)", "Tall Building", Color.FromRgb(2, 132, 199),
-            "Compare post-cast joint axial shortening across analysed sequential construction stages in ETABS.",
-            () => OpenLiveForm(sap => new LoadStudiesForm(sap, 17)));
-
-        // Seismic & Wind
-        AddTool("Wind • IS 875 (Part 3):2015 Design Studio", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Static Cl. 7.4.2, dynamic gust factor Cl. 10.2, auto Figs. 10-11 across-wind, IS 16700 accelerations, interactive charts & ETABS push.",
-            () => OpenWinForm(new WindStudioForm(_sapModel)));
-
-        AddTool("03 • Modal Case Review", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Inspect Eigen and Ritz modal case settings, mass source coupling and mode count adequacy.",
-            () => OpenLiveForm(sap => new SetupReviewForm(sap, 3)));
-
-        AddTool("04 • Modal Participation", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Review modal periods, UX/UY/RZ participating mass ratios and cumulative participation by case.",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 4)));
-
-        AddTool("05 • Fundamental Time Period", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Compare ETABS analytical fundamental periods against empirical code estimates (IS 1893 Cl. 7.6.2).",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 5)));
-
-        AddTool("06 • Principal Axes Sweep", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Sweep signed modal directional factors using CQC or SRSS to locate governing orthogonal earthquake axes.",
-            () => OpenLiveForm(sap => new PrincipalAxesForm(sap)));
-
-        AddTool("07 • Response Spectrum & Base Shear Scaling", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Audit response spectrum definitions, dynamic-to-static base shear scale factors and minimum VB/W.",
-            () => OpenLiveForm(sap => new SetupReviewForm(sap, 7)));
-
-        AddTool("08 • Torsional Response", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Evaluate story edge displacement ratios (Δmax/Δmin & Δmax/Δavg) across directions and steps.",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 8)));
-
-        AddTool("09 • Drift & Displacement", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Review seismic story drifts, wind inter-story drift and roof lateral deflection limits.",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 9)));
-
-        AddTool("10 • Base Shear Share", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Compare shear wall vs. frame column lateral shear distribution for dual-system compliance.",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 10)));
-
-        AddTool("11 • Wall Plan Density", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Inspect shear wall geometry and directional wall-to-floor plan area density ratios.",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 11)));
-
-        AddTool("Diaphragm Eccentricity", "Seismic & Wind", Color.FromRgb(13, 148, 136),
-            "Compare center of mass (CM) and center of rigidity (CR) eccentricities at each story diaphragm.",
-            () => OpenLiveForm(sap => new SeismicReviewForm(sap, 0)));
-
-        // RC Detailing & Member Releases
-        AddTool("16B • IS 13920 Confinement & Wall BE", "RC Detailing", Color.FromRgb(217, 119, 6),
-            "Rect/circular column confining hoops, auto <=300 mm cross-ties, Cl. 7.5 capacity shear, Cl. 10.4 wall boundary elements & section graphic.",
-            () => OpenWinForm(new ConfinementWallStudioForm(_sapModel)));
-
-        AddTool("15 • RC Beam Detailing & Plans", "RC Detailing", Color.FromRgb(217, 119, 6),
-            "Extract ETABS concrete beam design demands, draft reinforcement cages, inspect sections and export beam plans.",
-            () => OpenLiveForm(sap => new BeamPlanForm(sap)));
-
-        AddTool("16 • Column & Wall Boundary Schedules", "RC Detailing", Color.FromRgb(217, 119, 6),
-            "Draft rectangular/circular column cages, review axial/biaxial demands and prepare printable schedules (live or offline).",
-            () => OpenWinForm(new ColumnScheduleForm(_sapModel)));
-
-        AddTool("Member Selection & End Releases", "RC Detailing", Color.FromRgb(217, 119, 6),
-            "Filter frames by story and design type, identify secondary beam ends, assign/clear releases with readback verification.",
-            () => OpenLiveForm(sap => new MemberSelectionReleasesForm(sap)));
-
-        // Loads & Slabs
-        AddTool("01 • Mass Sources & Seismic Setup", "Loads & Slabs", Color.FromRgb(37, 99, 235),
-            "Review mass source definitions, seismic weight multipliers and static load setup.",
-            () => OpenLiveForm(sap => new SetupReviewForm(sap, 1)));
-
-        AddTool("12 • Static Wind Story Forces", "Loads & Slabs", Color.FromRgb(37, 99, 235),
-            "Enter design wind speeds by story and calculate horizontal story forces.",
-            () => OpenLiveForm(sap => new LoadStudiesForm(sap, 12)));
-
-        AddTool("13 • Load Combinations Studio", "Loads & Slabs", Color.FromRgb(37, 99, 235),
-            "Review directional load combination sets, envelopes, numbered factors and scaled copies.",
-            () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)));
-
-        AddTool("Equivalent Loads & Slab Thickness", "Loads & Slabs", Color.FromRgb(37, 99, 235),
-            "Read gravity cases, audit floor areas and compare equivalent story loads per square meter.",
-            () => OpenLiveForm(sap => new EquivalentLoadsForm(sap)));
-
-        AddTool("Building Config, Load Definition & Slab Screening", "Loads & Slabs", Color.FromRgb(37, 99, 235),
-            "Open the integrated Load Pattern/Case/Combo generator, IS 875 JSON batch wind runner and IS 456 Slab Screening workbench.",
-            () => OpenClassicWorkspace("Slab Screening"));
-
-        // Reports & Model Tables
-        AddTool("Model Tables, Worksheets & Reports (HTML/DOCX/PDF/DXF)", "Reports & Model", Color.FromRgb(124, 58, 237),
-            "Preview ETABS database tables, export floor & wall loading diagrams (DXF/PDF) and compile full project session reports.",
-            () => OpenClassicWorkspace("Reports"));
+        Color seismic = Color.FromRgb(13, 148, 136), loads = Color.FromRgb(37, 99, 235);
+        Color model = Color.FromRgb(100, 116, 139), detail = Color.FromRgb(217, 119, 6), advanced = Color.FromRgb(124, 58, 237);
+        void S(string title, string description, Action action, string scope = "Native review") =>
+            AddTool(title, "Seismic", seismic, description, action, scope: scope);
+        S("01  Mass source & loads", "Inspect source definition, seismic weight and load setup.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 1)), "Setup review");
+        S("02  Stiffness modifiers", "ULS/SLS profiles and region-specific upper/lower bound studies in one studio.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 2)), "Setup review");
+        S("03  Modal case", "Inspect Eigen/Ritz settings, vectors and counts.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 3)), "Setup review");
+        S("04  Modal check", "Participation, period and exact-mode evidence; classified directions require reviewed evidence.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 4)), "Results required");
+        S("05  Fundamental period", "Compare observed modal periods with reviewed empirical estimates.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 5)), "Results required");
+        S("06  Principal axes", "Directional modal sweep and sensitivity; not automatic compliance.", () => OpenLiveForm(sap => new PrincipalAxesForm(sap)), "Results required");
+        S("07  Response spectrum", "Review case setup, function, base shear and reviewed scaling.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 7)), "Setup review");
+        S("08  Torsional irregularity", "Compare matched physical diaphragm edge drift evidence; unsupported result scope held.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 8)), "Results required");
+        S("09  Drift & displacement", "Review selected case movements, drift and concurrent static evidence.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 9)), "Results required");
+        S("10  Base shear share", "Inspect signed pier forces and directional diagnostics; not automatic dual-system capacity.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 10)), "Results required");
+        S("11  Wall density", "Audit wall geometry and reviewed directional area reference.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 11)));
+        S("Diaphragm CM / CR", "Compare actual signed centre offsets and verified physical diaphragm geometry.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 0)));
+        AddTool("12  Wind loads", "Loads", loads, "Design studio, static storey forces or legacy JSON runner from one workflow.", OpenWindWorkflow, needsModel: false, scope: "Setup review");
+        AddTool("13  Load combinations", "Loads", loads, "Review factors, directional cases, envelopes and scoped confirmation.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)), scope: "Setup review");
+        AddTool("14  Loading diagrams", "Loads", loads, "Export selected floor and wall loads in DXF or printable sheets.", OpenLoadingDiagrams, scope: "Export");
+        AddTool("Equivalent loads & thickness", "Loads", loads, "Inspect gravity cases, floor areas and equivalent storey loads.", () => OpenLiveForm(sap => new EquivalentLoadsForm(sap)), scope: "Results required");
+        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Plan local floor/wall meshes, retain geometry and read native analysis elements; no apply.", () => OpenLiveForm(sap => new MeshDesignerStudioForm(sap)));
+        AddTool("Member selection & releases", "Model Tools", model, "Filter exact members and review releases before any confirmed action.", () => OpenLiveForm(sap => new MemberSelectionReleasesForm(sap)), scope: "Setup review");
+        AddTool("Model tables", "Model Tools", model, "Inspect available database tables with current model context.", () => OpenClassicWorkspace("Model Tables"));
+        AddTool("15  RC beam detailing", "Detailing", detail, "Read demands and prepare review drawings and schedules.", () => OpenLiveForm(sap => new BeamPlanForm(sap)), scope: "Drafting aid");
+        AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenWinForm(new ColumnScheduleForm(_sapModel)), false, "Drafting aid");
+        AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenWinForm(new ConfinementWallStudioForm(_sapModel)), false, "Review only");
+        AddTool("Tall-building code review", "Advanced", advanced, "Select Indian, US or Eurocode basis inside the studio; results remain scope-limited.", () => OpenWinForm(new TallBuildingStudioForm(_sapModel)), false, "Review only");
+        AddTool("Construction sequence", "Advanced", advanced, "Build and inspect pours, finishes and occupancy calendar.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 18)));
+        AddTool("Differential shortening", "Advanced", advanced, "Compare reviewed analysed stages.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 17)), scope: "Results required");
+        AddTool("Time-dependent axial shortening", "Advanced", advanced, "Review assumed creep, shrinkage and shortening parameters.", () => OpenWinForm(new AxialShorteningStudioForm()), false, "Review only");
+        AddTool("Slab screening", "Advanced", advanced, "Review preliminary sizing, inputs and separately guarded assignments.", () => OpenClassicWorkspace("Slab Screening"), false, "Review only");
+        AddTool("Building configuration", "Advanced", advanced, "Review legacy setup inputs; not automatic current-code design.", () => OpenClassicWorkspace("Building Configuration"), false, "Review only");
+        AddTool("Load definition (legacy)", "Advanced", advanced, "Review legacy configuration, patterns and assignments with existing guards.", () => OpenClassicWorkspace("Load Definition"), scope: "Setup review");
+        AddTool("Reports", "Reports", advanced, "Choose captured results and reviewed model tables; opening tools is not proof of results.", () => OpenClassicWorkspace("Reports"), false, "Export");
+        AddTool("Review worksheets", "Reports", advanced, "Inspect independent comparison worksheets before exporting.", () => OpenClassicWorkspace("Review and drafting"), false, "Review only");
     }
 
-    private void AddTool(string title, string category, Color accent, string description, Action launch)
+    private void OpenWindWorkflow()
+    {
+        using var picker = new System.Windows.Forms.Form { Text = "Wind loads", Width = 420, Height = 185, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+        var list = new System.Windows.Forms.FlowLayoutPanel { Dock = System.Windows.Forms.DockStyle.Fill, FlowDirection = System.Windows.Forms.FlowDirection.TopDown, Padding = new System.Windows.Forms.Padding(12) };
+        Action? selected = null;
+        void Choice(string label, Action route, bool live = false)
+        {
+            var button = new System.Windows.Forms.Button { Text = label, Width = 360, Height = 34, Enabled = !live || _sapModel != null };
+            button.Click += (_, _) => { selected = route; picker.DialogResult = System.Windows.Forms.DialogResult.OK; };
+            list.Controls.Add(button);
+        }
+        Choice("Wind design studio", () => OpenWinForm(new WindStudioForm(_sapModel)));
+        Choice("Static storey forces", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 12)), true);
+        Choice("Legacy JSON batch runner", () => OpenClassicWorkspace("Wind Automation"), true);
+        picker.Controls.Add(list);
+        if (LegacyDialogPresentation.Show(picker, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) == System.Windows.Forms.DialogResult.OK) selected?.Invoke();
+    }
+
+    private void OpenLoadingDiagrams()
+    {
+        if (_sapModel == null) throw new InvalidOperationException("Connect to ETABS first.");
+        using var form = new Form1();
+        cSapModel model = _sapModel;
+        cPluginCallback callback = null!;
+        form.SetSapModel(ref model, ref callback);
+        form.ExportAreaLoadDiagrams();
+        RefreshModelTelemetry();
+    }
+    private void AddTool(string title, string category, Color accent, string description, Action launch, bool needsModel = true, string scope = "Native review")
     {
         var borderStrip = new Border
         {
@@ -284,10 +237,10 @@ public partial class FluentHubWindow : FluentWindow
 
         var catBadge = new TextBlock
         {
-            Text = category.ToUpperInvariant(),
+            Text = scope.ToUpperInvariant(),
             FontSize = 10,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(accent),
+
             Margin = new Thickness(0, 0, 0, 4)
         };
 
@@ -304,18 +257,16 @@ public partial class FluentHubWindow : FluentWindow
         {
             Text = description,
             FontSize = 12,
-            Appearance = TextColor.Secondary,
             TextWrapping = TextWrapping.Wrap,
-            Height = 54,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            MinHeight = 54,
+
         };
 
         var openBtn = new Button
         {
-            Content = "Open Studio",
+            Content = "Open",
             HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
             Margin = new Thickness(0, 10, 0, 0),
-            Appearance = ControlAppearance.Secondary
         };
         openBtn.Click += (_, _) =>
         {
@@ -333,35 +284,61 @@ public partial class FluentHubWindow : FluentWindow
         content.Children.Add(descBlock);
         content.Children.Add(openBtn);
 
-        var card = new Card
+        var card = new Border
         {
-            Width = 310,
+            Width = 280,
             Margin = new Thickness(0, 0, 12, 12),
             Padding = new Thickness(14),
-            Content = content
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Child = content
         };
 
+        card.SetResourceReference(Border.BackgroundProperty, "PluginSurface");
+        card.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        descBlock.SetResourceReference(TextBlock.ForegroundProperty, "PluginMuted");
         ToolCardsPanel.Children.Add(card);
-        _toolCards.Add((card, category, $"{category} {title} {description}"));
+        _toolCards.Add((card, category, $"{category} {title} {description} {scope}", openBtn, needsModel));
     }
 
     private void ApplyFilter()
     {
         string q = TxtSearch?.Text?.Trim() ?? string.Empty;
-        foreach (var (card, cat, meta) in _toolCards)
+        bool home = _activeCategory == "Home";
+        int shown = 0;
+        foreach (var (card, cat, meta, open, needsModel) in _toolCards)
         {
-            bool catOk = _activeCategory == "All" || string.Equals(cat, _activeCategory, StringComparison.OrdinalIgnoreCase);
+            bool catOk = !home && string.Equals(cat, _activeCategory, StringComparison.OrdinalIgnoreCase);
             bool textOk = q.Length == 0 || meta.Contains(q, StringComparison.OrdinalIgnoreCase);
             card.Visibility = catOk && textOk ? Visibility.Visible : Visibility.Collapsed;
+            if (catOk && textOk) shown++;
+            open.IsEnabled = !needsModel || _sapModel != null;
+            open.Content = open.IsEnabled ? "Open" : "Connect model";
+            System.Windows.Controls.ToolTipService.SetShowOnDisabled(open, true);
+            open.ToolTip = open.IsEnabled ? "Open workflow; result validity is checked in the studio" : "Connect to an ETABS model first";
         }
+        SectionTitle.Text = home ? "Model dashboard" : _activeCategory;
+        HomeDashboard.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
+        SearchPanel.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
+        ToolCardsPanel.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
+        SectionSummary.Text = home ? "Review current model status; select a category on the left." : $"{shown} workflow{(shown == 1 ? "" : "s")} | Open a tool to review its evidence and scope.";
+        EmptyState.Visibility = !home && shown == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private void FitCardWidths(double available)
+    {
+        if (!double.IsFinite(available) || available < 240) return;
+        int cols = Math.Max(1, (int)(available / 246));
+        double width = Math.Floor(available / cols) - 12;
+        foreach (var (card, _, _, _, _) in _toolCards)
+            if (Math.Abs(card.Width - width) >= 1) card.Width = width;
+    }
     private void OpenLiveForm(Func<cSapModel, System.Windows.Forms.Form> factory)
     {
         if (_sapModel == null)
             throw new InvalidOperationException("Connect EtabsHelper to a live ETABS model first to use this studio.");
         using var form = factory(_sapModel);
-        form.ShowDialog();
+        LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
         RefreshModelTelemetry();
     }
 
@@ -369,7 +346,7 @@ public partial class FluentHubWindow : FluentWindow
     {
         using (form)
         {
-            form.ShowDialog();
+            LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
         }
         RefreshModelTelemetry();
     }
@@ -380,12 +357,12 @@ public partial class FluentHubWindow : FluentWindow
         if (_sapModel != null)
         {
             cSapModel model = _sapModel;
-            cPluginCallback noHostCallback = null!; // FluentHubWindow owns _pluginCallback.Finish(0) on close.
+            cPluginCallback noHostCallback = null!; // FluentHubWindow owns the one host completion on close.
             form.SetSapModel(ref model, ref noHostCallback);
         }
         if (!string.IsNullOrWhiteSpace(initialTab))
             form.SelectTabByTitle(initialTab);
-        form.ShowDialog();
+        LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
         RefreshModelTelemetry();
     }
 

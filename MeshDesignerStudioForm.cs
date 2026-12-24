@@ -1,0 +1,95 @@
+using ETABSv1;
+using System.Globalization;
+using System.Text;
+using M=CSiNET8PluginExample1.MeshDesignerEngine;
+using FoundationDesigner.Core.Meshing;
+namespace CSiNET8PluginExample1;
+/// <summary>Read-only shell mesh preview; no Apply, Analyze or Save action exists.</summary>
+internal sealed class MeshDesignerStudioForm : Form
+{
+    private readonly EtabsMeshReadPort port;
+    private readonly ComboBox area=new(){DropDownStyle=ComboBoxStyle.DropDown,Width=150};
+    private readonly TextBox target=new(){Text="0.50",Width=65},minimum=new(){Text="0.02",Width=65},aspect=new(){Text="12",Width=65},cap=new(){Text="4096",Width=65};
+    private readonly TextBox u=new(){Width=110},v=new(){Width=110},ub=new(){Width=145},vb=new(){Width=145};
+    private readonly TextBox report=new(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false,Dock=DockStyle.Fill};
+    private readonly Panel drawing=new(){Dock=DockStyle.Fill,BackColor=Color.White};
+    private M.Preview? preview;
+    internal MeshDesignerStudioForm(cSapModel model)
+    {
+        port=new(model);Text="OptiStruct Mesh Designer / QA • Read-only preview";Width=1120;Height=775;MinimumSize=new(850,600);
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(8)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,43));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,75));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,74));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        var banner=new Label{Dock=DockStyle.Fill,Text="MESH DESIGNER  |  Planar shell preview and existing native element audit. No model changes or analysis runs.",BackColor=UiTheme.NavyDark,ForeColor=Color.White,Padding=new Padding(10),Font=new Font("Segoe UI",11,FontStyle.Bold)};
+        layout.Controls.Add(banner,0,0);
+        var top=Flow();Add(top,"Unique area ID",area);var reload=new Button{Text="Reload area IDs",AutoSize=true};top.Controls.Add(reload);Add(top,"Target (m)",target);Add(top,"Min (m)",minimum);Add(top,"Max aspect",aspect);Add(top,"Cell cap",cap);layout.Controls.Add(top,0,1);
+        var local=Flow();Add(local,"Exact U (m; comma)",u);Add(local,"Exact V (m; comma)",v);Add(local,"U bands (from,to,max; ...)",ub);Add(local,"V bands (from,to,max; ...)",vb);layout.Controls.Add(local,0,2);
+        var action=Flow();var run=new Button{Text="Read model + preview",AutoSize=true};action.Controls.Add(run);action.Controls.Add(new Label{Text="U/V measured from first rectangular corner (wall U horizontal, V vertical); geometry axes, not native local 1/2.",AutoSize=true,Padding=new Padding(0,8,0,0)});layout.Controls.Add(action,0,3);
+        var split=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,52));split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,48));
+        split.Controls.Add(drawing,0,0);split.Controls.Add(report,1,0);layout.Controls.Add(split,0,4);Controls.Add(layout);
+        foreach(var box in new[]{target,minimum,aspect,cap,u,v,ub,vb})box.TextChanged+=(_,_)=>Clear("Inputs changed. Read model + preview again.");
+        area.TextChanged+=(_,_)=>Clear("Area changed. Read model + preview again.");
+        reload.Click+=(_,_)=>Reload();run.Click+=(_,_)=>Run();
+        drawing.Paint+=(_,e)=>Draw(e.Graphics);drawing.Resize+=(_,_)=>drawing.Invalidate();Shown+=(_,_)=>Reload();
+        UiTheme.Apply(this);
+    }
+    private static FlowLayoutPanel Flow()=>new(){Dock=DockStyle.Fill,WrapContents=true,AutoScroll=true};
+    private static void Add(FlowLayoutPanel p,string name,Control c){p.Controls.Add(new Label{Text=name,AutoSize=true,Margin=new Padding(5,8,2,2)});p.Controls.Add(c);}
+    private void Clear(string why){preview=null;report.Text=why;drawing.Invalidate();}
+    private void Reload()
+    {
+        Clear("Loading read-only unique area roster...");UseWaitCursor=true;
+        try{
+            var value=area.Text;var names=port.AreaNames();area.Items.Clear();area.Items.AddRange(names.Cast<object>().ToArray());
+            area.Text=names.Contains(value,StringComparer.Ordinal)?value:"";
+            Clear($"{names.Length:N0} unique area IDs available. Select the exact floor or wall and preview; openings cannot be targets.");
+        }catch(Exception ex){Clear("NOT_CHECKED: "+ex.Message);}finally{UseWaitCursor=false;}
+    }
+    private static double Value(string s)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var x)&&double.IsFinite(x)?x:throw new FormatException("Use finite invariant-culture numeric values, for example 0.5.");
+    private static double[] Points(string s)=>string.IsNullOrWhiteSpace(s)?[]:s.Split(',').Select(Value).ToArray();
+    private static ConformingTensorMesh.Band[] Bands(string s)=>string.IsNullOrWhiteSpace(s)?[]:s.Split(';').Select(b=>{
+        var x=Points(b);if(x.Length!=3)throw new FormatException("Each refinement band requires from,to,max (m).");return new ConformingTensorMesh.Band(x[0],x[1],x[2]);}).ToArray();
+    private void Run()
+    {
+        Clear("Reading exact live model identity and scoped geometry twice. No assignments, unlock, save or solve.");UseWaitCursor=true;
+        try{
+            if(!int.TryParse(cap.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out var n))throw new FormatException("Cell cap must be an integer.");
+            var request=new M.Request(Value(target.Text),Value(minimum.Text),Value(aspect.Text),n,Points(u.Text),Points(v.Text),Bands(ub.Text),Bands(vb.Text));
+            var snapshot=M.ReadVerified(port,area.Text.Trim());preview=M.Plan(snapshot,request);var s=snapshot.Scope.Shell;var p=preview.Plan;
+            var text=new StringBuilder();text.AppendLine(preview.Status).AppendLine("Saved model: "+snapshot.Model.Path)
+                .AppendLine($"ETABS {snapshot.Model.Version} | {snapshot.Model.Units} | locked={snapshot.Model.Locked}")
+                .AppendLine("Saved disk SHA256: "+snapshot.Model.DiskSha256).AppendLine("Readback scope SHA256: "+snapshot.ScopeSha256)
+                .AppendLine($"Area {s.Id} / {s.Label} / {s.Story} | {s.Type} | {s.Property} | native axis {s.NativeAxisDeg:G6} degrees, advanced={s.AdvancedAxes}")
+                .AppendLine($"Planned solid cells {p.Cells.Count:N0}, tensor cells {p.TensorCellCount:N0}; U/V stations {p.U.Count}/{p.V.Count}")
+                .AppendLine($"Solid area {p.SolidAreaM2:G8} m2, void area {p.VoidAreaM2:G8} m2")
+                .AppendLine($"Minimum interval {p.MinimumIntervalM:G5} m; max planned aspect {p.LargestAspectRatio:G5}")
+                .AppendLine("Native: "+snapshot.Scope.NativeStatus);
+            if(preview.Native is { } m)text.AppendLine($"{m.Status}. {m.Elements} elements / {m.Nodes} nodes, area {m.AreaM2:G8} vs {m.ExpectedAreaM2:G8} m2, min edge {m.MinimumEdgeM:G5} m, edge ratio {m.MaximumEdgeRatio:G5}.").AppendLine("Actual mesh SHA256: "+m.MeshSha256);
+            if(preview.Native is { } observed&&observed.Elements!=p.Cells.Count)text.AppendLine("Native count differs from geometric preview; native mesh settings were not applied.");
+            text.AppendLine("Mesh setting tables (observed fields only; no writable contract inferred):");
+            foreach(var t in snapshot.Scope.Settings){
+                text.AppendLine($"{t.Key}, schema version {t.Version?.ToString()??"?"}: {t.Status}");
+                text.AppendLine(string.Join(" | ",t.Fields.Select((field,i)=>field+(i<t.Units.Length&&!string.IsNullOrWhiteSpace(t.Units[i])?$" [{t.Units[i]}]":""))));
+                foreach(var row in t.Rows.Take(12))text.AppendLine(string.Join(" | ",row));
+                if(t.Rows.Count>12)text.AppendLine("Additional rows not rendered.");
+            }
+            text.AppendLine("Curvature, offsets, releases, diaphragms, pier/spandrel mapping, adjacent shell/beam interfaces and required load-path checks need separate native qualification. This is a geometric chord preview, not an engineering acceptance or actual mesh assignment.");
+            report.Text=text.ToString();drawing.Invalidate();
+        }catch(Exception ex){Clear("NOT_CHECKED / HOLD: "+ex.Message);}finally{UseWaitCursor=false;}
+    }
+    private void Draw(Graphics g)
+    {
+        if(preview is null){g.DrawString("Select a unique shell and read-only preview.",Font,Brushes.DimGray,new PointF(16,16));return;}
+        var p=preview.Plan;float margin=25;double du=p.U[^1]-p.U[0],dv=p.V[^1]-p.V[0];
+        double scale=Math.Max(0,Math.Min((drawing.ClientSize.Width-2*margin)/du,(drawing.ClientSize.Height-2*margin)/dv));if(scale<=0)return;
+        float x(double k)=>(float)(margin+(k-p.U[0])*scale);float y(double k)=>(float)(margin+(p.V[^1]-k)*scale);
+        using var brush=new SolidBrush(Color.FromArgb(215,234,249));using var pen=new Pen(Color.FromArgb(65,112,151),1);using var anchor=new SolidBrush(Color.DarkOrange);
+        foreach(var c in p.Cells){
+            var a=c.Corners[0];var b=c.Corners[2];float xx=x(a.U),yy=y(b.V),w=x(b.U)-xx,h=y(a.V)-yy;
+            g.FillRectangle(brush,xx,yy,w,h);g.DrawRectangle(pen,xx,yy,w,h);
+        }
+        foreach(var n in p.Cells.SelectMany(c=>c.Corners).Where(n=>n.SourceJoint!=null).Distinct())
+            g.FillEllipse(anchor,x(n.U)-2,y(n.V)-2,4,4);
+        g.DrawString("Geometric U/V preview • orange: observed source joint",Font,Brushes.DimGray,margin,3);
+    }
+}

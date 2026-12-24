@@ -105,21 +105,21 @@ namespace CSiNET8PluginExample1
             lblR = MakeLbl("R factor (override):", gx, gy);
             txtR = MakeTxt("5.0", gx+LBL_W, gy, 80);
             var lblRNote = MakeLbl("← Edit if non-standard", gx+LBL_W+86, gy);
-            lblRNote.ForeColor = System.Drawing.Color.Gray;
+            lblRNote.ForeColor = UiTheme.Muted;
             grpSeismic.Controls.AddRange(new System.Windows.Forms.Control[]{ lblR, txtR, lblRNote });
 
             gy += ROW;
             lblDamp = MakeLbl("Damping ratio (%):", gx, gy);
             txtDamp = MakeTxt("5", gx+LBL_W, gy, 60);
             var lblDampNote = MakeLbl("(IS 1893:2016 Cl. 7.2 — default 5%)", gx+LBL_W+66, gy);
-            lblDampNote.ForeColor = System.Drawing.Color.Gray;
+            lblDampNote.ForeColor = UiTheme.Muted;
             grpSeismic.Controls.AddRange(new System.Windows.Forms.Control[]{ lblDamp, txtDamp, lblDampNote });
 
             gy += ROW;
             lblModes = MakeLbl("No. of modes:", gx, gy);
             txtModes = MakeTxt("12", gx+LBL_W, gy, 60);
             var lblModNote = MakeLbl("(≥12 recommended; IS 1893:2016 Cl. 7.7.5a)", gx+LBL_W+66, gy);
-            lblModNote.ForeColor = System.Drawing.Color.Gray;
+            lblModNote.ForeColor = UiTheme.Muted;
             grpSeismic.Controls.AddRange(new System.Windows.Forms.Control[]{ lblModes, txtModes, lblModNote });
 
             // ── Gravity group ─────────────────────────────────────────────────
@@ -149,21 +149,21 @@ namespace CSiNET8PluginExample1
             lblSDL = MakeLbl("SDL (kN/m²):", gx, gy);
             txtSDL = MakeTxt("1.5", gx+LBL_W, gy, 80);
             var lblSDLNote = MakeLbl("← finishes + partitions + MEP services", gx+LBL_W+86, gy);
-            lblSDLNote.ForeColor = System.Drawing.Color.Gray;
+            lblSDLNote.ForeColor = UiTheme.Muted;
             grpGravity.Controls.AddRange(new System.Windows.Forms.Control[]{ lblSDL, txtSDL, lblSDLNote });
 
             gy += ROW;
             lblRoofLL = MakeLbl("Roof Live Load (kN/m²):", gx, gy);
             txtRoofLL = MakeTxt("1.5", gx+LBL_W, gy, 80);
             var lblRoofNote = MakeLbl("← accessible; use 0.75 if inaccessible", gx+LBL_W+86, gy);
-            lblRoofNote.ForeColor = System.Drawing.Color.Gray;
+            lblRoofNote.ForeColor = UiTheme.Muted;
             grpGravity.Controls.AddRange(new System.Windows.Forms.Control[]{ lblRoofLL, txtRoofLL, lblRoofNote });
 
             gy += ROW;
             lblCladding = MakeLbl("Cladding Load (kN/m):", gx, gy);
             txtCladding = MakeTxt("8.0", gx+LBL_W, gy, 80);
             var lblClNote = MakeLbl("← exterior beam UDL (glass, ACP, brick)", gx+LBL_W+86, gy);
-            lblClNote.ForeColor = System.Drawing.Color.Gray;
+            lblClNote.ForeColor = UiTheme.Muted;
             grpGravity.Controls.AddRange(new System.Windows.Forms.Control[]{ lblCladding, txtCladding, lblClNote });
 
             gy += ROW;

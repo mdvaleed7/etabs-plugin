@@ -206,7 +206,7 @@ public sealed class ColumnScheduleForm : Form
         }
         Pair(0, "SECTION"); Pair(2, "HEADER"); Pair(9, "$ACADVER"); Pair(1, "AC1021");
         Pair(9, "$INSUNITS"); Pair(70, 4); Pair(0, "ENDSEC"); Pair(0, "SECTION"); Pair(2, "ENTITIES");
-        Label(0, Math.Max(d, m.Height) + 100, $"{m.Mark}   DRAFT ONLY   mm   {m.Kind}");
+        Label(0, Math.Max(d, m.Height) + 100, $"{m.Mark}   DRAFT ONLY - NOT FOR CONSTRUCTION   mm   {m.Kind}");
         Label(0, Math.Max(d, m.Height) + 55, "Verify cage, confinement, hooks and clearances. No code checks or bar cut lengths.");
         if (m.Round)
         {

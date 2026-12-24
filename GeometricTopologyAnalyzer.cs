@@ -12,37 +12,114 @@ internal sealed class GeometricTopologyAnalyzer(cSapModel model, GravityUnits un
 
     private readonly Dictionary<string, Point> points = new();
 
-    // A branch at an actual shared joint is a review candidate, not a release instruction.
-    internal static HashSet<(string Frame, string End)> SecondaryEnds(
-        IEnumerable<(string Name, Point I, Point J)> beams, ISet<string> supported)
+    // Conservative per-end topology review: each candidate end must bear on a
+    // continuous primary line that itself reaches known lower-column joints.
+    // Collinearity traces a load-path hypothesis; it is never a release or capacity decision.
+    private sealed record Ray(string Frame, string End, Point From, Point To)
     {
-        var rays = new Dictionary<string, List<(string Frame, string End, double X, double Y)>>();
-        foreach (var beam in beams)
-        {
-            double length = beam.I.Distance(beam.J);
-            if (length <= .001 || Math.Abs(beam.I.Z - beam.J.Z) > .001) continue;
-            void Insert(Point a, Point b, string end)
-            {
-                if (supported.Contains(a.Id)) return;
-                if (!rays.TryGetValue(a.Id, out var list)) rays[a.Id] = list = [];
-                list.Add((beam.Name, end, (b.X - a.X) / length, (b.Y - a.Y) / length));
-            }
-            Insert(beam.I, beam.J, "I");
-            Insert(beam.J, beam.I, "J");
-        }
-        var candidates = new HashSet<(string, string)>();
-        foreach (var list in rays.Values.Where(items => items.Count >= 3))
-        {
-            var through = new HashSet<string>();
-            foreach (var a in list)
-            foreach (var b in list)
-                if (a.X * b.X + a.Y * b.Y < -0.99985) through.Add(a.Frame);
-            if (through.Count == 0) continue;
-            foreach (var ray in list.Where(r => !through.Contains(r.Frame)))
-                candidates.Add((ray.Frame, ray.End));
-        }
-        return candidates;
+        internal double Dx => (To.X-From.X)/From.Distance(To);
+        internal double Dy => (To.Y-From.Y)/From.Distance(To);
     }
+    internal sealed record EndEvidence(string Joint,string AnchorA,string AnchorB);
+    internal static HashSet<(string Frame,string End)> SecondaryEnds(
+        IEnumerable<(string Name,Point I,Point J)> beams,ISet<string> supported,ISet<string>? uncertain=null,ISet<string>? directTerminal=null)
+        => SecondaryEvidence(beams,supported,uncertain,directTerminal).Keys.ToHashSet();
+    internal static Dictionary<(string Frame,string End),EndEvidence> SecondaryEvidence(
+        IEnumerable<(string Name,Point I,Point J)> beams,ISet<string> supported,ISet<string>? uncertain=null,ISet<string>? directTerminal=null)
+    {
+        var all=beams.ToArray(); var terminal=directTerminal??new HashSet<string>(); var hold=new HashSet<string>(uncertain??new HashSet<string>(),StringComparer.Ordinal);
+        if(all.Any(b=>string.IsNullOrWhiteSpace(b.Name))||all.Select(b=>b.Name).Distinct(StringComparer.Ordinal).Count()!=all.Length)
+            throw new InvalidDataException("Duplicate or missing beam identity.");
+        var nodes=new Dictionary<string,Point>(StringComparer.Ordinal);
+        var rays=new Dictionary<string,List<Ray>>(StringComparer.Ordinal);
+        var edges=new HashSet<(string,string)>();
+        foreach(var b in all)
+        {
+            foreach(var p in new[]{b.I,b.J})
+            {
+                if(string.IsNullOrWhiteSpace(p.Id)||!double.IsFinite(p.X)||!double.IsFinite(p.Y)||!double.IsFinite(p.Z))
+                    throw new InvalidDataException("Missing or invalid beam endpoint.");
+                if(nodes.TryGetValue(p.Id,out var prior)&&prior!=p)
+                    throw new InvalidDataException("Contradictory coordinates for one physical joint.");
+                nodes[p.Id]=p;
+            }
+            if(b.I.Id==b.J.Id||!edges.Add(Edge(b.I,b.J)))
+                throw new InvalidDataException("Duplicate or zero-length beam connectivity.");
+            if(b.I.Distance(b.J)<=.001||Math.Abs(b.I.Z-b.J.Z)>.001)
+            {hold.Add(b.I.Id);hold.Add(b.J.Id);continue;}
+            void Add(Ray r){if(!rays.TryGetValue(r.From.Id,out var l))rays[r.From.Id]=l=[];l.Add(r);}
+            Add(new(b.Name,"I",b.I,b.J)); Add(new(b.Name,"J",b.J,b.I));
+        }
+        // Coincident distinct physical IDs can mean disconnect or tolerance issues: never bridge them.
+        foreach(var g in nodes.Values.GroupBy(p=>(Math.Round(p.X,6),Math.Round(p.Y,6),Math.Round(p.Z,6))).Where(g=>g.Count()>1))
+            foreach(var p in g) hold.Add(p.Id);
+        const double Opposite=-0.99985;
+        static double Dot(Ray a,Ray b)=>a.Dx*b.Dx+a.Dy*b.Dy;
+        string? ReachesAnchor(Ray start,string excluded)
+        {
+            var ray=start; var visited=new HashSet<string>(StringComparer.Ordinal);
+            while(visited.Add(ray.Frame))
+            {
+                string at=ray.To.Id;
+                if(hold.Contains(at))return null;
+                if(supported.Contains(at))return at;
+                if(terminal.Contains(at))return null;
+                if(!rays.TryGetValue(at,out var next))return null;
+                // Reverse the incoming vector to compare outgoing rays on the same axis.
+                var back=new Ray(ray.Frame,"",ray.To,ray.From);
+                var matches=next.Where(x=>x.Frame!=excluded&&x.Frame!=ray.Frame&&Dot(back,x)<Opposite).ToArray();
+                if(matches.Length!=1)return null;
+                ray=matches[0];
+            }
+            return null;
+        }
+        EndEvidence? SupportedByPrimary(Ray candidate)
+        {
+            string at=candidate.From.Id;
+            if(supported.Contains(at)||terminal.Contains(at)||hold.Contains(at)||!rays.TryGetValue(at,out var atRays))return null;
+            var adjacent=atRays.Where(r=>r.Frame!=candidate.Frame).ToArray();
+            // Candidate continuing on its own axis could be a split primary or transfer member: hold this end.
+            if(adjacent.Any(r=>Dot(candidate,r)<Opposite))return null;
+            var pairs=new List<(Ray Left,Ray Right)>();
+            for(int i=0;i<adjacent.Length;i++)for(int j=i+1;j<adjacent.Length;j++)
+                if(Dot(adjacent[i],adjacent[j])<Opposite)pairs.Add((adjacent[i],adjacent[j]));
+            if(pairs.Count!=1)return null;
+            var (left,right)=pairs[0];
+            var anchorA=ReachesAnchor(left,candidate.Frame);var anchorB=ReachesAnchor(right,candidate.Frame);
+            return anchorA!=null&&anchorB!=null&&anchorA!=anchorB ?new(at,anchorA,anchorB):null;
+        }
+        // Follow the candidate's own continuous line to its far terminal. A free,
+        // corner-only or uncertain termination is not a safe release candidate.
+        bool OtherEndSupported(Ray start)
+        {
+            var ray=start; var visited=new HashSet<string>(StringComparer.Ordinal);
+            while(visited.Add(ray.Frame))
+            {
+                string at=ray.To.Id;
+                if(hold.Contains(at))return false;
+                if(supported.Contains(at)||terminal.Contains(at))return true;
+                if(!rays.TryGetValue(at,out var next))return false;
+                var back=new Ray(ray.Frame,"",ray.To,ray.From);
+                var matches=next.Where(x=>x.Frame!=ray.Frame&&Dot(back,x)<Opposite).ToArray();
+                if(matches.Length>1)return false;
+                if(matches.Length==0)return SupportedByPrimary(back)!=null;
+                ray=matches[0];
+            }
+            return false;
+        }
+        var result=new Dictionary<(string Frame,string End),EndEvidence>();
+        foreach(var b in all)
+        {
+            if(!rays.TryGetValue(b.I.Id,out var ri)||!rays.TryGetValue(b.J.Id,out var rj))continue;
+            var i=ri.SingleOrDefault(r=>r.Frame==b.Name);var j=rj.SingleOrDefault(r=>r.Frame==b.Name);
+            if(i!=null&&SupportedByPrimary(i) is EndEvidence ei&&OtherEndSupported(i))result.Add((b.Name,"I"),ei);
+            if(j!=null&&SupportedByPrimary(j) is EndEvidence ej&&OtherEndSupported(j))result.Add((b.Name,"J"),ej);
+        }
+        return result;
+    }
+
+    internal static bool IsCandidate(ISet<(string Frame,string End)> candidates,string name) =>
+        candidates.Contains((name,"I")) || candidates.Contains((name,"J"));
 
     internal Point ReadPoint(string id)
     {

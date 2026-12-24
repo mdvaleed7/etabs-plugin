@@ -13,7 +13,7 @@
     <Product>EtabsHelper</Product>
     <Authors>Anonymous</Authors>
     <Company>Anonymous</Company>
-    <Description>Open-source structural engineering automation helper for CSI ETABS (IS 16700 / ACI 318 / Eurocode 2 &amp; 8) with WPF-UI 4.3.0 Fluent Design</Description>
+    <Description>Development-preview structural engineering automation helper for CSI ETABS (IS 16700 / ACI 318 / Eurocode 2 &amp; 8) with Windows WPF</Description>
     <Version>2.2.0</Version>
 
     <!-- ETABS 22-24 is 64-bit only; pin x64 to match host architecture. -->
@@ -25,7 +25,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="WPF-UI" Version="4.3.0" />
     <Using Include="System.IO" />
   </ItemGroup>
 
@@ -70,4 +69,5 @@
     </Reference>
   </ItemGroup>
 
+  <ItemGroup><Compile Remove="src\PluginFileInstaller\**\*.cs" /></ItemGroup>
 </Project>

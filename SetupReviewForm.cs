@@ -41,7 +41,32 @@ internal sealed partial class SetupReviewForm : Form
         var export = new Button { Text = "Export table…", AutoSize = true };
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
         actions.Controls.AddRange([_apply, export]);
-        Controls.AddRange([_grid, _inputs, _note, header, _status, actions]);
+        Control resultView = _grid;
+        if (step == 2)
+        {
+            var detail = new DataGridView
+            {
+                Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+                RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill
+            };
+            var caption = new Label { Text = "Selected preview row | factor-by-factor comparison", Dock = DockStyle.Top, Height = 25 };
+            var lower = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 0) };
+            lower.Controls.Add(detail); lower.Controls.Add(caption);
+            var content = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 1, ColumnCount = 2 };
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+            content.Controls.Add(_grid, 0, 0); content.Controls.Add(lower, 1, 0);
+            resultView = content;
+            _grid.SelectionChanged += (_, _) =>
+            {
+                detail.DataSource = _grid.CurrentRow?.DataBoundItem is DataRowView row
+                    ? ModifierPreviewDetail.Create(row.Row) : null;
+                caption.Text = detail.DataSource == null ? "Selected preview row | choose a current/proposed row"
+                    : "Selected preview row | exact values from the guarded preview";
+            };
+            _grid.DataSourceChanged += (_, _) => { if (_grid.DataSource == null) detail.DataSource = null; };
+        }
+        Controls.AddRange([resultView, _inputs, _note, header, _status, actions]);
         _apply.Click += (_, _) => Run(Commit);
         export.Click += (_, _) => Run(() =>
         {
@@ -66,7 +91,7 @@ internal sealed partial class SetupReviewForm : Form
                     _status.Text = "Preview changes before applying. Verify inputs on a backup. Changes are not transactional.";
                     build();
                 }
-                finally { _inputs.ResumeLayout(true); }
+                finally { _inputs.ResumeLayout(true); if(LegacyDialogPresentation.IsDark(this)) LegacyDialogPresentation.DarkReview(this); }
             }
             button.Click += (_, _) => Run(Open);
             if (header.Controls.Count == 1) Open();
@@ -79,7 +104,7 @@ internal sealed partial class SetupReviewForm : Form
                 View("Static earthquake", StaticSeismic);
                 View("Vertical acceleration", Vertical);
                 break;
-            case 2: View("Modifiers", Modifiers); break;
+            case 2: View("Modifiers", Modifiers); header.Visible = false; break;
             case 3:
                 View("Eigen and Ritz", ModalSetup);
                 View("Analysis", Analysis);
@@ -127,11 +152,16 @@ internal sealed partial class SetupReviewForm : Form
     private CheckBox Toggle(string label, bool initial = false) =>
         Field("", new CheckBox { Text = label, AutoSize = true, Checked = initial, Margin = new(8, 7, 2, 3) });
 
-    private void Command(string title, Action action)
+    private void Command(string title, Action action, bool preserveReadOnly = false)
     {
         var button = new Button { Text = title, AutoSize = true };
-        button.Click += (_, _) => Run(() => { InvalidatePreview(); action(); });
+        button.Click += (_, _) => Run(() => { InvalidateForCommand(preserveReadOnly); action(); });
         _inputs.Controls.Add(button);
+    }
+
+    internal void InvalidateForCommand(bool preserveReadOnly)
+    {
+        if (!preserveReadOnly || _write != null) InvalidatePreview();
     }
 
     private void NextLine() => _inputs.SetFlowBreak(_inputs.Controls[_inputs.Controls.Count - 1], true);

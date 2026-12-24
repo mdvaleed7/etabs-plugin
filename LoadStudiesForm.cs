@@ -174,7 +174,7 @@ internal sealed class LoadStudiesForm : Form
     private void Combinations()
     {
         Text = "Numbered load combinations";
-        _note.Text = "Verify case roles and concurrency. Generated static actions use both signs, spectra start positive. Manual signs are preserved. Calculate rebuilds the preview and discards edits. Only fresh names may be added.";
+        _note.Text = "GENERIC DRAFT — not adopted-code verified. Verify case roles, actions/signs and every factor against the project standard. Other gravity appears only in pure-gravity templates: review lateral companion loads explicitly. Static signs/spectrum treatment need review. Calculate discards edits.";
         _input.Columns.Add("Name", "ETABS load case");
         _input.Columns[0].ReadOnly = true;
         _input.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = "Role • click to assign", DataSource = Roles });
@@ -204,18 +204,23 @@ internal sealed class LoadStudiesForm : Form
         DataTable factors = new();
         Dictionary<string, string> roles = new();
         bool scaledInDesign = false;
+        string gravityEvidence="";
+        var confirmCode = new CheckBox { Text="Reviewed project code edition, factors and concurrency", AutoSize=true };
+        _output.DataSourceChanged += (_,_)=>{confirmCode.Checked=false;_apply.Enabled=false;};
+        confirmCode.CheckedChanged += (_,_)=>_apply.Enabled=confirmCode.Checked&&_output.DataSource is DataTable;
         DataTable Preview(DataTable matrix, bool includeScaled)
         {
+            gravityEvidence=GravityRoleEvidence(roles,GravityInventory.Cases(_model));
             var rows = ReadCombinations(matrix, prefix.Text.Trim(), includeScaled);
-            var preview = new DataTable("Proposed combinations • check project case roles and sign assumptions");
-            foreach (string heading in new[] { "Name", "Family", "Terms" }) preview.Columns.Add(heading);
+            var preview = new DataTable("GENERIC DRAFT — NOT PROJECT CODE VERIFIED");
+            foreach (string heading in new[] { "Name", "Family", "Terms", "Qualification" }) preview.Columns.Add(heading);
             foreach (var row in rows)
                 preview.Rows.Add(row.Name, row.Family, string.Join("  ", row.Terms.Select(t =>
-                    $"{(t.Value > 0 ? "+" : "")}{t.Value:R} × {t.Key}")));
+                    $"{(t.Value > 0 ? "+" : "")}{t.Value:R} × {t.Key}")),"GENERIC DRAFT — confirm project code edition/signs/companions");
             pending = rows;
             factors = matrix;
             scaledInDesign = includeScaled;
-            _apply.Enabled = true;
+            _apply.Enabled = false;
             return preview;
         }
         CalculateButton(() =>
@@ -304,8 +309,13 @@ internal sealed class LoadStudiesForm : Form
             Command("Cancel", () => dialog.DialogResult = DialogResult.Cancel);
             dialog.ShowDialog(this);
         });
-        _apply.Click += (_, _) => Guard(() => Apply(pending));
-        _controls.Controls.AddRange([edit, _apply]);
+        _apply.Click += (_, _) => Guard(() =>
+        {
+            if(!confirmCode.Checked||gravityEvidence!=GravityRoleEvidence(roles,GravityInventory.Cases(_model)))
+                throw new InvalidOperationException("Review the adopted project combination basis and refresh changed gravity cases before any application.");
+            Apply(pending);
+        });
+        _controls.Controls.AddRange([edit, confirmCode, _apply]);
     }
 
     private void Apply(List<Combination> rows)

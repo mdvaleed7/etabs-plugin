@@ -18,7 +18,10 @@ namespace CSiNET8PluginExample1
         private readonly CheckBox[] _jEnd = new CheckBox[6];
         private readonly Label _status = new() { Text = "Ready." };
         private HashSet<(string Frame, string End)> _secondary = [];
+        private bool _onlySecondary;
+        private Dictionary<(string Frame,string End),GeometricTopologyAnalyzer.EndEvidence> _secondaryReasons = [];
         private List<FrameReleaseMember> _members = new();
+        private ReportSource? _readSource;
 
         private static readonly string[] DofNames = ["U1", "U2", "U3", "R1", "R2/M2", "R3/M3"];
 
@@ -65,18 +68,23 @@ namespace CSiNET8PluginExample1
             var select = new Button { Text = "Add checked to ETABS selection", AutoSize = true };
             select.Click += (s, e) => SelectCheckedInEtabs();
             top.Controls.Add(select);
-            var screen = new Button { Text = "Find secondary ends", AutoSize = true };
+            var screen = new Button { Text = "Find secondary candidates", AutoSize = true };
             screen.Click += (_, _) =>
             {
                 try
                 {
                     UseWaitCursor = true;
-                    _secondary = _service.ReviewEnds(_members);
+                    _secondary.Clear(); _onlySecondary = true; PopulateGrid();
+                    if (_readSource == null || _readSource != _service.Source()) throw new InvalidOperationException("Model changed; refresh first.");
+                    var fresh = _service.ReadMembers();
+                    if (fresh.Count != _members.Count || !fresh.Zip(_members).All(p=>ReleasePreview.Same(p.First,p.Second))) throw new InvalidOperationException("Member roster changed; refresh first.");
+                    _secondary = _service.ReviewEnds(fresh,out _secondaryReasons);
+                    if (_readSource != _service.Source()) { _secondary.Clear(); throw new InvalidOperationException("Model changed during review."); }
                     _typeFilter.SelectedItem = "Beam";
                     PopulateGrid();
-                    _status.Text = $"{_secondary.Count} candidate ends across all storeys. Shared joints only. Check walls, restraints and continuity before any releases.";
+                    _status.Text = $"{_secondary.Select(x=>x.Frame).Distinct().Count()} candidate members / {_secondary.Count} I/J ends; each shown end traced to lower-column supports. Review only; no selection or release changed.";
                 }
-                catch (Exception ex) { _status.Text = ex.Message; }
+                catch (Exception ex) { _secondary.Clear(); PopulateGrid(); _status.Text = ex.Message; }
                 finally { UseWaitCursor = false; }
             };
             var group = new TextBox { PlaceholderText = "New ETABS group", Width = 160 };
@@ -96,7 +104,11 @@ namespace CSiNET8PluginExample1
                 }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "Group assignment"); }
             };
-            top.Controls.AddRange([screen, group, create]);
+            var showAll = new Button { Text = "Show all members", AutoSize = true };
+            showAll.Click += (_,_) => { _onlySecondary=false; PopulateGrid(); };
+            var checkCandidates = new Button { Text = "Check visible candidates only", AutoSize = true };
+            checkCandidates.Click += (_,_) => { if(!_onlySecondary){ _status.Text="Run secondary review first."; return; } foreach(DataGridViewRow row in _grid.Rows) row.Cells["Apply"].Value = row.Tag is string id && GeometricTopologyAnalyzer.IsCandidate(_secondary,id); _status.Text="Checked visible candidates in grid only; no ETABS selection changed."; };
+            top.Controls.AddRange([screen, checkCandidates, showAll, group, create]);
 
             _grid.Dock = DockStyle.Fill;
             _grid.AllowUserToAddRows = false;
@@ -105,7 +117,7 @@ namespace CSiNET8PluginExample1
             _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             _grid.MultiSelect = false;
             _grid.RowHeadersVisible = false;
-            _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Apply", HeaderText = "Apply", FillWeight = 45 });
+            _grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Apply", HeaderText = "Review", FillWeight = 45 });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Name", HeaderText = "ETABS name", ReadOnly = true, FillWeight = 75 });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Label", HeaderText = "Label", ReadOnly = true, FillWeight = 55 });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Story", HeaderText = "Story", ReadOnly = true, FillWeight = 70 });
@@ -122,7 +134,7 @@ namespace CSiNET8PluginExample1
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 190, Padding = new Padding(8) };
             var localAxisNote = new Label
             {
-                Text = "Release flags use member local axes. R2/M2 and R3/M3 are the two bending rotations.",
+                Text = "Release flags use member local axes. Secondary preview: choose M2/M3; only detected I/J ends are affected.",
                 AutoSize = true,
                 Location = new Point(10, 6)
             };
@@ -141,7 +153,7 @@ namespace CSiNET8PluginExample1
                 _iEnd[4].Checked = _iEnd[5].Checked = true;
                 _jEnd[4].Checked = _jEnd[5].Checked = true;
                 _mode.SelectedIndex = 1;
-                _status.Text = "Preset loaded. Check the brace rows to change, then apply.";
+                _status.Text = "Preset loaded. Check the brace rows to change, then preview.";
             };
             bottom.Controls.Add(pinBrace);
 
@@ -152,11 +164,11 @@ namespace CSiNET8PluginExample1
             _mode.Width = 285;
             bottom.Controls.Add(_mode);
 
-            var apply = new Button { Text = "Apply to checked members", Location = new Point(700, 110), Size = new Size(180, 34) };
+            var apply = new Button { Text = "Preview checked releases", Location = new Point(700, 110), Size = new Size(180, 34) };
             apply.Click += (s, e) => ApplyChecked(clear: false);
             bottom.Controls.Add(apply);
 
-            var clear = new Button { Text = "Clear releases", Location = new Point(888, 110), Size = new Size(112, 34) };
+            var clear = new Button { Text = "Preview clear", Location = new Point(888, 110), Size = new Size(112, 34) };
             clear.Click += (s, e) => ApplyChecked(clear: true);
             bottom.Controls.Add(clear);
 
@@ -189,11 +201,16 @@ namespace CSiNET8PluginExample1
 
         private void RefreshMembers()
         {
-            _secondary.Clear();
+            _secondary.Clear(); _onlySecondary=false;
             try
             {
                 UseWaitCursor = true;
+                _readSource = null;
+                _members.Clear(); _grid.Rows.Clear();
+                var before = _service.Source();
                 _members = _service.ReadMembers();
+                if (before != _service.Source()) throw new InvalidOperationException("Model changed during frame refresh.");
+                _readSource = before;
                 var previousStory = _storyFilter.SelectedItem?.ToString();
                 _storyFilter.Items.Clear();
                 _storyFilter.Items.Add("All stories");
@@ -207,6 +224,7 @@ namespace CSiNET8PluginExample1
             }
             catch (Exception ex)
             {
+                _members.Clear(); _grid.Rows.Clear(); _readSource = null;
                 _status.Text = "Could not read the ETABS frame list.";
                 MessageBox.Show(this, ex.Message, "Member Selection & Releases", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
@@ -226,27 +244,43 @@ namespace CSiNET8PluginExample1
                 if (story is not null && story != "All stories" &&
                     !string.Equals(member.Story, story, StringComparison.OrdinalIgnoreCase)) continue;
                 if (type != "All" && !string.Equals(member.Orientation.ToString(), type, StringComparison.OrdinalIgnoreCase)) continue;
+                if (_onlySecondary && !GeometricTopologyAnalyzer.IsCandidate(_secondary,member.Name)) continue;
                 int row = _grid.Rows.Add(false, member.Name, member.Label, member.Story,
                     member.Orientation, member.Section, FormatReleases(member.IEnd), FormatReleases(member.JEnd),
                     string.Join(" ", new[] { "I", "J" }.Where(end => _secondary.Contains((member.Name, end)))
-                        .Select(end => $"Review {end}")));
+                        .Select(end => _secondaryReasons.TryGetValue((member.Name,end),out var why) ? $"Review {end} joint {why.Joint} -> anchors {why.AnchorA}, {why.AnchorB}" : $"Review {end}")));
                 _grid.Rows[row].Tag = member.Name;
             }
-            _status.Text = $"Showing {_grid.Rows.Count} frame objects.";
+            _status.Text = _onlySecondary ? $"Showing {_grid.Rows.Count} reviewed secondary candidates only. No ETABS selection changed." : $"Showing {_grid.Rows.Count} frame objects.";
         }
 
         private void SelectCheckedInEtabs()
         {
             var names = CheckedNames();
             if (names.Count == 0) { _status.Text = "Check one or more rows first."; return; }
-            int selected = 0, failed = 0;
-            foreach (string name in names)
+            try
             {
-                if (_service.Select(name) == 0) selected++; else failed++;
+                if(_readSource==null || _readSource!=_service.Source())throw new InvalidOperationException("Model changed; refresh first.");
+                var live=_service.ReadMembers().ToDictionary(m=>m.Name,StringComparer.Ordinal);
+                var old=_members.ToDictionary(m=>m.Name,StringComparer.Ordinal);
+                if(names.Any(n=>!old.TryGetValue(n,out var prev)||!live.TryGetValue(n,out var cur)||!ReleasePreview.Same(prev,cur)))
+                    throw new InvalidOperationException("Checked member identity changed; refresh first.");
+                if(_onlySecondary)
+                {
+                    var now=_service.ReviewEnds(live.Values.ToList());
+                    if(names.Any(n=>!GeometricTopologyAnalyzer.IsCandidate(_secondary,n)||!new[]{"I","J"}.All(e=>_secondary.Contains((n,e))==now.Contains((n,e)))))
+                        throw new InvalidOperationException("Secondary candidate no longer supported; refresh first.");
+                }
+                if(_readSource!=_service.Source())throw new InvalidOperationException("Model changed before selection.");
+                int selected = 0, failed = 0;
+                foreach (string name in names)
+                {
+                    if (_service.Select(name) == 0) selected++; else failed++;
+                }
+                _status.Text = $"Added {selected} members to ETABS graphical selection; {failed} failed. Previous ETABS selection retained; no release edit.";
             }
-            _status.Text = $"Added {selected} members to ETABS selection; {failed} selection calls failed. Existing ETABS selection was retained.";
+            catch(Exception ex){_status.Text=ex.Message;}
         }
-
         private void ApplyChecked(bool clear)
         {
             var names = CheckedNames();
@@ -256,58 +290,48 @@ namespace CSiNET8PluginExample1
             bool[] jPattern = _jEnd.Select(x => x.Checked).ToArray();
             if (!clear && !iPattern.Any(x => x) && !jPattern.Any(x => x))
             {
-                _status.Text = "Choose at least one release DOF, or use Clear releases.";
+                _status.Text = "Choose at least one release DOF, or use Preview clear.";
                 return;
             }
 
-            string action = clear ? "clear all releases" :
-                _mode.SelectedIndex == 0 ? "add the checked releases" : "replace the I/J-end release pattern";
-            string axes = clear ? "" : $"\r\nI end: {FormatReleases(iPattern)}; J end: {FormatReleases(jPattern)}";
-            var confirm = MessageBox.Show(this,
-                $"This will {action} for {names.Count} checked member(s).{axes}\r\n\r\n" +
-                "ETABS may reject unstable assignments. The tool will not unlock, save, or analyze the model. Continue?",
-                "Confirm ETABS release change", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (confirm != DialogResult.Yes) return;
-
             try
             {
-                if (_service.IsLocked())
+                if (_readSource == null || _readSource != _service.Source())
+                    throw new InvalidOperationException("Stale model identity or units. Refresh before preview.");
+                var fresh = _service.ReadMembers().ToDictionary(m => m.Name, StringComparer.Ordinal);
+                var captured = _members.ToDictionary(m => m.Name, StringComparer.Ordinal);
+                var lines = new List<string>();
+                var liveCandidates = _onlySecondary ? _service.ReviewEnds(fresh.Values.ToList()) : null;
+                if(_onlySecondary && (!clear && iPattern.Take(4).Concat(jPattern.Take(4)).Any(x=>x))) throw new InvalidOperationException("Secondary moment preview accepts only engineer-confirmed local M2/M3.");
+                foreach (string name in names)
                 {
-                    MessageBox.Show(this, "The ETABS model is locked. Unlock it manually in ETABS, review the consequences, then retry.",
-                        "Model is locked", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
+                    if(!fresh.TryGetValue(name,out var live) || !captured.TryGetValue(name,out var prior) ||
+                       !ReleasePreview.Same(prior,live))
+                        throw new InvalidOperationException($"Stale frame or releases: {name}. Refresh.");
+                    var mode=clear ? ReleaseEdit.Clear : _mode.SelectedIndex==0 ? ReleaseEdit.Add : ReleaseEdit.Replace;
+                    bool ci=_secondary.Contains((name,"I")),cj=_secondary.Contains((name,"J"));
+                    if(_onlySecondary && (liveCandidates==null||ci!=liveCandidates.Contains((name,"I"))||cj!=liveCandidates.Contains((name,"J"))))
+                        throw new InvalidOperationException($"Secondary I/J evidence changed for {name}; refresh first.");
+                    // The chosen physical local component (M2/M3) applies only to detected I/J ends.
+                    var (i,j) = _onlySecondary
+                        ? ReleasePreview.BuildSecondary(live,ci,cj,iPattern[4]||jPattern[4],iPattern[5]||jPattern[5],mode)
+                        : ReleasePreview.Build(live,iPattern,jPattern,mode);
+                    string why=_onlySecondary ? $" | Applicable ends: {(ci?"I ":"")}{(cj?"J":"")}; local axes rotation {live.LocalAxesDegrees} deg; only chosen local moments, other DOFs preserved." : "";
+                    lines.Add($"{name} [{live.Story}/{live.Label}] I joint {live.IPoint}: {FormatReleases(live.IEnd)} -> {FormatReleases(i)}; J joint {live.JPoint}: {FormatReleases(live.JEnd)} -> {FormatReleases(j)}{why}");
                 }
+                if (_readSource != _service.Source()) throw new InvalidOperationException("Model changed during preview.");
+                _status.Text = $"Read-only release preview: {lines.Count} reviewed frames. Assignment NOT CHECKED.";
+                MessageBox.Show(this, string.Join(Environment.NewLine,lines.Take(40))+
+                    (lines.Count>40 ? $"\n... {lines.Count-40} additional frames" : "")+
+                    "\n\nPREVIEW ONLY. No ETABS change; structural stability and native write route NOT CHECKED.",
+                    "Member release preview", MessageBoxButtons.OK,MessageBoxIcon.Information);
             }
-            catch (Exception ex)
+            catch(Exception ex)
             {
-                MessageBox.Show(this, $"Could not verify model lock state; no release changes were made.\r\n{ex.Message}",
-                    "ETABS API error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                _status.Text = "Release preview rejected. No writes.";
+                MessageBox.Show(this,ex.Message,"Member release preview",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
-
-            UseWaitCursor = true;
-            int succeeded = 0, failed = 0;
-            try
-            {
-                foreach (DataGridViewRow row in _grid.Rows)
-                {
-                    if (!Equals(row.Cells["Apply"].Value, true)) continue;
-                    string name = row.Cells["Name"].Value?.ToString() ?? "";
-                    string result = _service.Apply(name, iPattern, jPattern,
-                        clear ? ReleaseEdit.Clear : _mode.SelectedIndex == 0 ? ReleaseEdit.Add : ReleaseEdit.Replace);
-                    row.Cells["Status"].Value = result;
-                    if (result.StartsWith("OK", StringComparison.Ordinal)) succeeded++; else failed++;
-                }
-                _status.Text = $"Release edits: {succeeded} succeeded, {failed} failed. Readback was checked; analyze and review in ETABS.";
-            }
-            catch (Exception ex)
-            {
-                _status.Text = "Release edit stopped after an ETABS API error.";
-                MessageBox.Show(this, ex.Message, "ETABS API error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-            finally { UseWaitCursor = false; }
         }
-
         private List<string> CheckedNames() =>
             _grid.Rows.Cast<DataGridViewRow>()
                 .Where(row => Equals(row.Cells["Apply"].Value, true))
@@ -335,6 +359,12 @@ namespace CSiNET8PluginExample1
         public eFrameDesignOrientation Orientation { get; init; }
         public bool[] IEnd { get; init; } = new bool[6];
         public bool[] JEnd { get; init; } = new bool[6];
+        public double[] IValues { get; init; } = new double[6];
+        public double[] JValues { get; init; } = new double[6];
+        public string IPoint { get; init; } = "";
+        public string JPoint { get; init; } = "";
+        public double? LocalAxesDegrees { get; init; }
+        public bool AdvancedAxes { get; init; }
     }
 
     internal sealed class FrameReleaseService
@@ -361,18 +391,48 @@ namespace CSiNET8PluginExample1
             }
         }
 
-        public HashSet<(string Frame, string End)> ReviewEnds(List<FrameReleaseMember> members)
+        public HashSet<(string Frame, string End)> ReviewEnds(List<FrameReleaseMember> members) => ReviewEnds(members,out _);
+        public HashSet<(string Frame, string End)> ReviewEnds(List<FrameReleaseMember> members,out Dictionary<(string Frame,string End),GeometricTopologyAnalyzer.EndEvidence> evidence)
         {
             var geometry = new GeometricTopologyAnalyzer(_model, GravityUnits.From(_model.GetPresentUnits()));
             var beams = new List<(string, GeometricTopologyAnalyzer.Point, GeometricTopologyAnalyzer.Point)>();
-            var supports = new HashSet<string>();
+            var supports = new HashSet<string>(StringComparer.Ordinal);
+            var unloadedOrTransfer = new HashSet<string>(StringComparer.Ordinal);
+            var uncertain = new HashSet<string>(StringComparer.Ordinal);
+            var directTerminal = new HashSet<string>(StringComparer.Ordinal);
+            var stories = new Dictionary<string,HashSet<string>>(StringComparer.Ordinal);
             foreach (var m in members)
             {
                 string a = "", b = "";
-                if (_model.FrameObj.GetPoints(m.Name, ref a, ref b) != 0)
-                    throw new InvalidOperationException($"Cannot read joints for {m.Name}.");
-                if (m.Orientation == eFrameDesignOrientation.Column) { supports.Add(a); supports.Add(b); }
-                if (m.Orientation == eFrameDesignOrientation.Beam) beams.Add((m.Name, geometry.ReadPoint(a), geometry.ReadPoint(b)));
+                if (_model.FrameObj.GetPoints(m.Name, ref a, ref b) != 0 || a!=m.IPoint || b!=m.JPoint)
+                    throw new InvalidOperationException($"Cannot verify current joints for {m.Name}.");
+                var pa=geometry.ReadPoint(a);var pb=geometry.ReadPoint(b);
+                if(m.Orientation==eFrameDesignOrientation.Column)
+                {
+                    // A column ending below the joint supplies a geometric support candidate;
+                    // a column beginning above alone may be a transfer load and must not be assumed bearing.
+                    if(Math.Abs(pa.Z-pb.Z)<=.001||pa.Distance(pb)>.001){uncertain.Add(a);uncertain.Add(b);continue;}
+                    supports.Add(pa.Z>pb.Z?a:b);unloadedOrTransfer.Add(pa.Z>pb.Z?b:a);
+                }
+                else if(m.Orientation==eFrameDesignOrientation.Beam)
+                {
+                    beams.Add((m.Name,pa,pb));
+                    foreach(string id in new[]{a,b})
+                    {
+                        if(!stories.TryGetValue(id,out var labels))stories[id]=labels=new(StringComparer.Ordinal);
+                        labels.Add(m.Story);
+                    }
+                }
+                else {uncertain.Add(a);uncertain.Add(b);}
+            }
+            uncertain.UnionWith(unloadedOrTransfer.Except(supports));
+            foreach(var entry in stories.Where(p=>p.Value.Count!=1 || p.Value.Contains("")))uncertain.Add(entry.Key);
+            foreach(string id in beams.SelectMany(b=>new[]{b.Item2.Id,b.Item3.Id}).Distinct(StringComparer.Ordinal))
+            {
+                bool[] restraint=[];
+                if(_model.PointObj.GetRestraint(id,ref restraint)!=0||restraint.Length!=6)
+                    throw new InvalidOperationException($"Cannot verify restraints at {id}.");
+                if(restraint.Any(x=>x))directTerminal.Add(id);
             }
             int count = 0;
             string[] panels = [];
@@ -388,11 +448,20 @@ namespace CSiNET8PluginExample1
                 int n = 0;
                 if (_model.AreaObj.GetPoints(panel, ref n, ref joints) != 0 || joints?.Length != n)
                     throw new InvalidOperationException($"Cannot check wall {panel}.");
-                supports.UnionWith(joints);
+                // Verified non-opening vertical wall upper edge can terminate a line, but cannot anchor a traced primary support.
+                bool opening=false;
+                if(_model.AreaObj.GetOpening(panel,ref opening)!=0||opening||n<3) { uncertain.UnionWith(joints); continue; }
+                var p=joints.Select(geometry.ReadPoint).ToArray();
+                double top=p.Max(x=>x.Z),bottom=p.Min(x=>x.Z);
+                var upper=p.Where(x=>Math.Abs(x.Z-top)<.001).ToArray(); var lower=p.Where(x=>Math.Abs(x.Z-bottom)<.001).ToArray();
+                if(top-bottom<=.001||upper.Length<2||lower.Length<2||upper.Any(x=>!lower.Any(y=>x.Distance(y)<.001))) {uncertain.UnionWith(joints);continue;}
+                directTerminal.UnionWith(upper.Select(x=>x.Id)); uncertain.UnionWith(joints.Except(upper.Select(x=>x.Id)));
             }
-            return GeometricTopologyAnalyzer.SecondaryEnds(beams, supports);
+            evidence=GeometricTopologyAnalyzer.SecondaryEvidence(beams,supports,uncertain,directTerminal);
+            return evidence.Keys.ToHashSet();
         }
 
+        public ReportSource Source() => ReportSource.Read(_model);
         public bool IsLocked() => _model.GetModelIsLocked();
 
         public int Select(string name) => _model.FrameObj.SetSelected(name, true, eItemType.Objects);
@@ -425,67 +494,21 @@ namespace CSiNET8PluginExample1
                 var startValue = new double[DofCount];
                 var endValue = new double[DofCount];
                 ret = _model.FrameObj.GetReleases(name, ref iEnd, ref jEnd, ref startValue, ref endValue);
-                if (ret != 0 || iEnd.Length != DofCount || jEnd.Length != DofCount)
+                if (ret != 0 || iEnd.Length != DofCount || jEnd.Length != DofCount || startValue.Length != DofCount || endValue.Length != DofCount || startValue.Concat(endValue).Any(v => !double.IsFinite(v)))
                     throw new InvalidOperationException($"Could not read the current releases for frame '{name}' (code {ret}).");
 
+                string ip = "", jp = "";
+                if (_model.FrameObj.GetPoints(name,ref ip,ref jp)!=0 || string.IsNullOrWhiteSpace(ip) || string.IsNullOrWhiteSpace(jp)) throw new InvalidOperationException("Missing frame endpoints.");
+                double angle=0;bool advanced=false;
+                double? localAngle=_model.FrameObj.GetLocalAxes(name,ref angle,ref advanced)==0&&double.IsFinite(angle)?angle:null;
                 result.Add(new FrameReleaseMember
                 {
                     Name = name, Label = label, Story = story, Section = section,
-                    Orientation = orientation, IEnd = (bool[])iEnd.Clone(), JEnd = (bool[])jEnd.Clone()
+                    Orientation = orientation, IEnd = (bool[])iEnd.Clone(), JEnd = (bool[])jEnd.Clone(), IValues=(double[])startValue.Clone(), JValues=(double[])endValue.Clone(), IPoint=ip, JPoint=jp, LocalAxesDegrees=localAngle, AdvancedAxes=advanced
                 });
             }
             return result;
         }
 
-        public string Apply(string name, bool[] iPattern, bool[] jPattern, ReleaseEdit edit)
-        {
-            var iEnd = new bool[DofCount];
-            var jEnd = new bool[DofCount];
-            var startValue = new double[DofCount];
-            var endValue = new double[DofCount];
-            int ret = _model.FrameObj.GetReleases(name, ref iEnd, ref jEnd, ref startValue, ref endValue);
-            if (ret != 0 || iEnd.Length != DofCount || jEnd.Length != DofCount ||
-                startValue.Length != DofCount || endValue.Length != DofCount)
-                return $"FAIL: could not read current releases (code {ret}).";
-
-            var expectedI = (bool[])iEnd.Clone();
-            var expectedJ = (bool[])jEnd.Clone();
-            var expectedStart = (double[])startValue.Clone();
-            var expectedEnd = (double[])endValue.Clone();
-
-            if (edit == ReleaseEdit.Clear)
-            {
-                Array.Clear(expectedI); Array.Clear(expectedJ);
-                Array.Clear(expectedStart); Array.Clear(expectedEnd);
-            }
-            else
-            {
-                if (edit == ReleaseEdit.Replace)
-                {
-                    Array.Clear(expectedI); Array.Clear(expectedJ);
-                    Array.Clear(expectedStart); Array.Clear(expectedEnd);
-                }
-                for (int i = 0; i < DofCount; i++)
-                {
-                    if (iPattern[i]) { expectedI[i] = true; expectedStart[i] = 0; }
-                    if (jPattern[i]) { expectedJ[i] = true; expectedEnd[i] = 0; }
-                }
-            }
-
-            ret = _model.FrameObj.SetReleases(name, ref expectedI, ref expectedJ,
-                ref expectedStart, ref expectedEnd, eItemType.Objects);
-            if (ret != 0) return $"FAIL: ETABS rejected the assignment (code {ret}).";
-
-            var actualI = new bool[DofCount];
-            var actualJ = new bool[DofCount];
-            var actualStart = new double[DofCount];
-            var actualEnd = new double[DofCount];
-            ret = _model.FrameObj.GetReleases(name, ref actualI, ref actualJ, ref actualStart, ref actualEnd);
-            if (ret != 0 || !actualI.SequenceEqual(expectedI) || !actualJ.SequenceEqual(expectedJ) ||
-                !actualStart.SequenceEqual(expectedStart) || !actualEnd.SequenceEqual(expectedEnd))
-                return "FAIL: ETABS readback did not match the requested release assignment.";
-
-            return "OK: assigned and verified.";
-        }
     }
 }

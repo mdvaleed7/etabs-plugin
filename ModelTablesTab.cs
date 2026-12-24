@@ -157,6 +157,7 @@ namespace CSiNET8PluginExample1
 
         internal static DataTable Read(cSapModel model, string key)
         {
+            var sourceBefore = ReportSource.Read(model);
             var tables = model.DatabaseTables;
             int version = 0, rows = 0;
             string[] requested = [], fields = [], values = [];
@@ -193,6 +194,7 @@ namespace CSiNET8PluginExample1
                     row[c] = values[r * fields.Length + c] ?? "";
                 data.Rows.Add(row);
             }
+            ReportSource.Stamp(data, sourceBefore, ReportSource.Read(model), DateTimeOffset.UtcNow, $"Native display table {key}; current display filters; case/step only as returned in rows, not independently verified.");
             return data;
         }
     }

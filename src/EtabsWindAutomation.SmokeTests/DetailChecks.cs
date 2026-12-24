@@ -9,6 +9,35 @@ internal static class DetailChecks
             if (!ok) throw new InvalidOperationException(message);
         }
 
+        // Independent geometric order oracle in metres. The 300-mm band is anchored, not transitive.
+        var slots = new CSiNET8PluginExample1.BeamPlanNumbering.Item[]
+        {
+            new("Xlow",0,5,0),new("Xnear",0,1,.2),new("Xnext",0,0,.4),
+            new("Yleft",1,0,5),new("Ynear",1,.2,1),new("Yright",1,3,0),
+            new("Angled",2,-4,-5)
+        };
+        var columns = CSiNET8PluginExample1.BeamPlanNumbering.Order(slots,new(300,false));
+        Check(columns.SequenceEqual(["Xnear","Xlow","Xnext","Ynear","Yleft","Yright","Angled"]),"Anchored row and vertical column numbering");
+        var rows = CSiNET8PluginExample1.BeamPlanNumbering.Order(slots,new(300,true));
+        Check(rows.SequenceEqual(["Xnear","Xlow","Xnext","Yright","Ynear","Yleft","Angled"]),"Alternate vertical row numbering");
+        Check(CSiNET8PluginExample1.BeamPlanNumbering.Order(slots.Reverse(),new(300,true)).SequenceEqual(rows),"Numbering independent of API roster order");
+        Check(CSiNET8PluginExample1.BeamPlanNumbering.Order(slots,new(0,false)).SequenceEqual(["Xlow","Xnear","Xnext","Yleft","Ynear","Yright","Angled"]),"Zero tolerance is exact line order");
+        var bandEdges = new CSiNET8PluginExample1.BeamPlanNumbering.Item[]
+        {
+            new("Anchor",0,3,0),new("Edge",0,2,.3),new("Beyond",0,1,.300001),
+            new("TieB",0,4,0),new("TieA",0,4,0)
+        };
+        Check(CSiNET8PluginExample1.BeamPlanNumbering.Order(bandEdges,new(300,false)).SequenceEqual(["Edge","Anchor","TieA","TieB","Beyond"]),"Tolerance boundary and stable ID tie break");
+        static void MustReject(Action work)
+        {
+            try { work(); throw new InvalidOperationException("Invalid numbering accepted."); }
+            catch(ArgumentOutOfRangeException){} catch(InvalidDataException){}
+        }
+        MustReject(()=>CSiNET8PluginExample1.BeamPlanNumbering.Order(slots,new(-1,false)));
+        MustReject(()=>CSiNET8PluginExample1.BeamPlanNumbering.Order(slots,new(double.NaN,false)));
+        MustReject(()=>CSiNET8PluginExample1.BeamPlanNumbering.Order([..slots,new("xLOW",1,0,0)],new(300,false)));
+        MustReject(()=>CSiNET8PluginExample1.BeamPlanNumbering.Order([new("Bad",0,double.PositiveInfinity,0)],new(300,false)));
+        Console.WriteLine("PASS beam draft numbering: anchored 300mm bands, two Y orders, permutation, boundary, zero tolerance, ties and invalid roster");
         var beam = new BeamInput("B1", 300, 500, 6000,
             [new(1500, 600, 300, 900), new(2100, 310, 355, 150), new(4500, 340, 360, 800)]);
         var options = new Options { MinThrough = 16, MaxThrough = 16, LayerLimit = 2, MinExtra = 16, MaxExtra = 16 };

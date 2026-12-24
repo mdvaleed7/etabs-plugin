@@ -7,7 +7,11 @@ internal static class DesignChecks
         SeismicReviewChecks.Run();
         SetupReviewChecks.Run();
         TallBuildingChecks.Run();
+        TallBoundStudyChecks.Run();
+        TallAuditMathChecks.Run();
+        Issued2025ReviewChecks.Run();
         WindStudioChecks.Run();
+        DiaphragmEvidenceChecks.Run();
         ConfinementShorteningChecks.Run();
         DetailChecks.Run();
         var errors = new List<string>();
@@ -39,13 +43,7 @@ internal static class DesignChecks
             catch (InvalidDataException) { }
         }
 
-        GeometricTopologyAnalyzer.Point middle = new("M", 0, 0, 3);
-        (string, GeometricTopologyAnalyzer.Point, GeometricTopologyAnalyzer.Point)[] junction =
-            [("Left", new("L", -2, 0, 3), middle), ("Right", middle, new("R", 2, 0, 3)),
-             ("Branch", middle, new("B", 0, 3, 3)), ("Detached", new("D", 0, 0, 3), new("Q", 0, -3, 3))];
-        Check(GeometricTopologyAnalyzer.SecondaryEnds(junction, new HashSet<string>()).SetEquals([("Branch", "I")]) &&
-            GeometricTopologyAnalyzer.SecondaryEnds(junction, new HashSet<string> { "M" }).Count == 0,
-            "Shared T junction, disconnected coincident point and column exclusion");
+        SecondaryBeamChecks.Run();
         var staticWind = LoadStudies.StaticWind([new("Roof", 4, 4, 20, 10, 50)], .8, .8, 1, 1, 1);
         Check(Math.Abs((double)staticWind.Rows[0]["Fx kN"] - 21) < 1e-9 &&
             Math.Abs((double)staticWind.Rows[0]["Fy kN"] - 42) < 1e-9, "Static wind areas and pressure floor");
@@ -150,15 +148,15 @@ internal static class DesignChecks
         material.Rows.Add("L1", "Wall", "400000000");
         Check(GravityInventory.ReadAreas(material)["L1"] == 100, "Use maximum reported floor area per storey in m².");
         GravityInventory.Floor[] levels = [new("L1", 3, 100, ""), new("Roof", 6, 300, "")];
-        GravityInventory.Case[] gravityCases = [new("D", "Dead", "", "D"), new("DL", "Mixed", "", "D", "L")];
-        Check(GravityInventory.DefaultCases([gravityCases[1], gravityCases[0], new("L", "Live", "", "L")])
+        GravityInventory.Case[] gravityCases = [new("D", "Dead", "", "D"), new("DL", "Mixed", "", "D2", "L2")];
+        Check(GravityInventory.DefaultCases([new("DL","Mixed","","D","L"), gravityCases[0], new("L", "Live", "", "L")])
             .SetEquals(["D", "L"]), "Default gravity selection must avoid overlapping patterns.");
         Check(!GravityInventory.CompareBase(995, 1000).StartsWith("Review") &&
             GravityInventory.CompareBase(994, 1000).StartsWith("Review") &&
             !GravityInventory.CompareBase(9, 10).StartsWith("Review"), "Base discrepancy tolerance.");
         var cuts = new Dictionary<(string, string), double>
         {
-            [("D", "L1")] = -1400, [("D", "Roof")] = -900, [("DL", "L1")] = 150, [("DL", "Roof")] = 50
+            [("D", "L1")] = -1400, [("D", "Roof")] = -900, [("DL", "L1")] = -150, [("DL", "Roof")] = -50
         };
         var gravityRows = GravityInventory.Calculate(levels, gravityCases, cuts, 25, false).Rows;
         using (var xlsx = new MemoryStream())
@@ -185,6 +183,29 @@ internal static class DesignChecks
         Check((double)gravityRows[1]["Dead (mm)"] == 200 && (double)gravityRows[1]["Total (mm)"] == 240 &&
             (double)gravityRows[2]["Dead (mm)"] == 140 && gravityRows[2].IsNull("Live (mm)"),
             "Cumulative bottom forces, mixed-case totals and area-weighted averages.");
+        // Signed diagnostic, area-weighted arithmetic and strict native pattern/self-weight evidence.
+        GravityInventory.Case[] reviewedCases=[
+            new GravityInventory.Case("D","Dead","D","D"){ReviewedTerms=[new("D","Dead",1,1)]},
+            new GravityInventory.Case("L","Live","L","L"){ReviewedTerms=[new("L","Live",1,0)]}];
+        GravityInventory.ValidateReviewedSelection(reviewedCases);
+        var signedCuts=new Dictionary<(string Case,string Story),double>{[("D","L1")]=-100,[("D","Roof")]=50};
+        var signedTable=GravityInventory.Calculate(levels,[reviewedCases[0]],signedCuts,25,true);
+        Check((double)signedTable.Rows[0]["Total (kN)"]==-50&&(double)signedTable.Rows[1]["Total (kN)"]==150&&
+            (double)signedTable.ExtendedProperties["loadKN"]! == 100&&signedTable.Rows[0]["Status"].ToString()!.Contains("REVIEW"),
+            "Signed reversal/negative increment preserved, not abs(P).");
+        GravityInventory.RequireSignedBaseBalance(levels,[reviewedCases[0]],signedCuts,new Dictionary<string,double>{{"D",100}});
+        static bool ReviewReject(Action a){try{a();return false;}catch(ArgumentException){return true;}catch(InvalidDataException){return true;}}
+        Check(ReviewReject(()=>GravityInventory.RequireSignedBaseBalance(levels,[reviewedCases[0]],signedCuts,new Dictionary<string,double>{{"D",-100}})),
+            "Contradictory base reaction sign not accepted.");
+        Check(ReviewReject(()=>GravityInventory.ValidateReviewedSelection([reviewedCases[0],reviewedCases[1] with{ReviewedTerms=[new("L","Live",1,1)]}])),
+            "Duplicate self-weight rejected.");
+        Check(ReviewReject(()=>GravityInventory.ValidateReviewedSelection([reviewedCases[0],reviewedCases[1] with{ReviewedTerms=[new("L","Live",1.2,0)]}])),
+            "Factored gravity not treated as an unscaled load.");
+        Check(ReviewReject(()=>GravityInventory.Calculate(levels,[new("D","Dead","","D"),new("DL","Mixed","","D","L")],cuts,25,false)),
+            "Overlapping patterns rejected rather than warned.");
+        LoadStudies.ValidateDraftGravityRoles(new(){["D"]="Dead",["L"]="Live"},reviewedCases);
+        Check(ReviewReject(()=>LoadStudies.ValidateDraftGravityRoles(new(){["D"]="Live",["L"]="Dead"},reviewedCases)),"Mismatch of manual role and native case held.");
+        Check(ReviewReject(()=>LoadStudies.Generate(new(){["D"]="Dead",["X"]="Unknown"},true,true,true,1,"T",1,100,200,null)),"Unknown draft role held.");
         levels[0] = levels[0] with { AreaM2 = 0 };
         gravityRows = GravityInventory.Calculate(levels, gravityCases, cuts, 25, false).Rows;
         Check(gravityRows.Count == 3 && (double)gravityRows[1]["Dead (mm)"] == 120 &&
@@ -272,6 +293,39 @@ internal static class DesignChecks
             selectedDxf.Contains("Selected pattern | Office") && selectedDxf.Contains("Office: 3 kPa") &&
             !new[] { "Crane", "SELF_FINISH", "4 to 8 kN/m" }.Any(s => filtered.Contains(s) || selectedDxf.Contains(s)),
             "Load pattern filter did not cover all assignment types");
+        fixture.LoadSetAssignments.Add(("Roof","Roof <set>"));
+        fixture.LoadSetDefinitions.Add(("Roof <set>","Office","0.125"));
+        fixture.LoadSetDefinitions.Add(("Roof <set>","Uplift & special","-0.25"));
+        string setDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _);
+        string setHtml=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _);
+        Check(setDxf.Contains("Roof | Office: 3 kPa")&&setDxf.Contains("Roof | Load set Roof <set> | Office: 0.125 N/mm2")&&
+            setDxf.Contains("Uplift & special: -0.25 N/mm2")&&setHtml.Contains("Roof &lt;set&gt;")&&
+            setHtml.Contains("Uplift &amp; special: -0.25 N/mm2")&&setHtml.Contains("direction NOT CHECKED"),
+            "Separate direct and named-set rows, signed native values, escaping and limits");
+        string setFiltered=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _,onlyOffice);
+        Check(setFiltered.Contains("Roof &lt;set&gt; | Office: 0.125 N/mm2")&&!setFiltered.Contains("Uplift"),"Named-set pattern filtering");
+        fixture.LoadSetAssignments.Add(("Wall","Missing"));
+        setDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _);
+        Check(setDxf.Contains("Load set Missing | NOT CHECKED (definition not returned)"),"Unreturned set definition stays unresolved");
+        fixture.LoadSetDefinitions.Add(("Roof <set>","Office","1"));
+        setHtml=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _);
+        Check(setHtml.Contains("duplicate definition patterns")&&!setHtml.Contains("Office: 0.125 N/mm2"),"Ambiguous duplicate set rows not summed");
+        fixture.LoadSetDefinitions.RemoveAt(fixture.LoadSetDefinitions.Count-1);
+        fixture.LoadSetUnit="";
+        setDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _);
+        Check(setDxf.Contains("invalid pattern, value or native unit")&&!setDxf.Contains("Office: 0.125"),"Missing native units cannot become a numeric load");
+        fixture.LoadSetUnit="N/mm2";
+        fixture.LoadSetAssignments.Add(("OtherArea","Roof <set>"));
+        setDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _);
+        Check(setDxf.Contains("Named load sets NOT CHECKED")&&setDxf.Contains("Office: 3 kPa")&&!setDxf.Contains("Office: 0.125"),"Unknown area roster held; known direct rows preserved");
+        fixture.LoadSetAssignments.RemoveAt(fixture.LoadSetAssignments.Count-1);
+        fixture.LoadSetTablesFail=true;
+        setHtml=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _);
+        Check(setHtml.Contains("Named load sets NOT CHECKED")&&setHtml.Contains("Office: 3 kPa"),"Failed native table adapter explicitly held");
+        fixture.LoadSetTablesFail=false;
+        fixture.LoadSetAssignments.Clear();
+        fixture.LoadSetDefinitions.Clear();
+        Console.WriteLine("PASS named-set loading diagrams: signed table rows, source separation, filter, missing set, duplicates, units, unknown area and table failure");
         var equivalent = ReviewSheets.Calculate(0, [["L1", "100", "500", "200", "25"],
             ["L2", "300", "900", "300", "25"]]);
         Check((string)equivalent.Rows[0][7] == "200" && (string)equivalent.Rows[2][7] == "140" &&
@@ -322,6 +376,19 @@ internal static class DesignChecks
         // D = 150, d = 125, Leff = 2925, wu = 12.375. Mu = 13.234 kNm/m.
         Check(roof.DesignStatus == "CANDIDATE" && roof.Thickness == 150 && !roof.CanPush &&
             Math.Abs(roof.Ast_x_bot - 253.8226) < 0.01, $"Unexpected strip design: {roof.Notes}, {roof.Ast_x_bot}");
+        // Independent equilibrium fixture, identical across both plugins.
+        // 1 m wide simply-supported strip with kPa numerically equal to kN/m and N-mm solver.
+        double factoredLineLoad = 1.5 * (0.150 * 25 + 1.5 + 3);
+        double spanM = Math.Min(3.0, 3.0 - 0.20 + 0.125);
+        double momentNmm = factoredLineLoad * Math.Pow(spanM, 2) / 8 * 1e6;
+        double forcePerSteelArea = 0.87 * 500;
+        double a = 0.42 * Math.Pow(forcePerSteelArea, 2) / (0.36 * 25 * 1000);
+        double b = forcePerSteelArea * 125;
+        double referenceSteel = 2 * momentNmm / (b + Math.Sqrt(b * b - 4 * a * momentNmm));
+        // Full-precision stress-block equilibrium vs implementation's Annex G constants.
+        Check(Math.Abs(momentNmm / 1e6 - 13.234482421875) < 1e-9 &&
+            Math.Abs(roof.Ast_x_bot - referenceSteel) < 0.05,
+            $"Shared independent strip equilibrium mismatch: expected close to {referenceSteel:F6} mm²/m");
         reader.UserBarDiaMain = 20;
         var increase = reader.ExtractSlabs().Single();
         SlabDesignEngine.DesignSlab(increase);

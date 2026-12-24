@@ -1,12 +1,12 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using Button = System.Windows.Controls.Button;
+using Control = System.Windows.Controls.Control;
 using System.Windows.Input;
 using System.Windows.Media;
 using CSiNET8PluginExample1;
 using Microsoft.Win32;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
 using Color = System.Windows.Media.Color;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxButton = System.Windows.MessageBoxButton;
@@ -15,7 +15,7 @@ using MessageBoxResult = System.Windows.MessageBoxResult;
 
 namespace EtabsHelperApp;
 
-public partial class FluentLauncherWindow : FluentWindow
+public partial class FluentLauncherWindow : Window
 {
     private bool _initializing = true;
 

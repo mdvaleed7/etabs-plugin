@@ -10,6 +10,14 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args is ["--typed-offline"]) return TallTypedChecks.Run();
+        if(args is ["--hub-offline"]) return HubNavigationChecks.Run();
+        if(args is ["--hub-offline", var renderOutput]) return HubNavigationChecks.Run(renderOutput);
+        if(args is ["--detail-report-offline"]) return DetailReportChecks.Run();
+        if(args is ["--mesh-offline"]) return MeshDesignerChecks.Run();
+        if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
+        if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
+        if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);
         if (args.Length is < 1 or > 2 || !int.TryParse(args[0], out var pid) ||
             args.Length == 2 && args[1] != "--results")
         {

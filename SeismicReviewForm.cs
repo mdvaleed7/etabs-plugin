@@ -66,7 +66,7 @@ internal sealed partial class SeismicReviewForm : Form
             if (control is CheckBox b) b.CheckedChanged += (_, _) => ResetResults();
         }
         _zone.SelectedIndex = 1;
-        if (step is 4 or 5 or 8) Field("Modal case", _modal);
+        if (step is 4 or 5) Field("Modal case", _modal);
         if (step is 8 or 9 or 10) { Field("Output case", _load); Field("Axis", _direction); }
         if (step is 5 or 9 or 10 or 11) Field(step == 10 ? "Storey" : "Base", _floor);
         if (step is 0 or 4 or 8) Field(step == 4 ? "Shape plan" : "Storey", _scope);
@@ -81,12 +81,12 @@ internal sealed partial class SeismicReviewForm : Form
             bar.Controls.Add(show);
         }
         if (step == 5) { Field("System X", _sx); Field("System Y", _sy); }
-        if (step is 0 or 5)
+        if (step==5)
         {
             Field("X span (m) • 0 auto", _dx);
             Field("Y span (m) • 0 auto", _dy);
         }
-        if (step == 8) { Field("Max/min", _limit); Field("", _pair); }
+        // Torsion tool uses exact concurrent typed diaphragm edge drift, without unreviewed code thresholds.
         if (step == 9) { Field("Drift h /", _drift); Field("Movement H /", _displacement); }
         if (step == 10) Field("", _classify);
         if (step is 10 or 11) Field("L/t", _ratio);
@@ -177,7 +177,7 @@ internal sealed partial class SeismicReviewForm : Form
             catch (InvalidOperationException) when (optional) { }
             box.SelectedIndex = optional && box.Items.Count > 1 ? 1 : 0;
         }
-        if (_step is 4 or 5 or 8) SetCases(_modal, "Modal Participating Mass Ratios", "Case", _step != 4);
+        if (_step is 4 or 5) SetCases(_modal, "Modal Participating Mass Ratios", "Case", _step != 4);
         if (_step is 8 or 9 or 10) SetCases(_load, _step == 10 ? "Story Forces" : "Joint Displacements", "OutputCase", false);
         _compute.Enabled = true;
         _status.Text = $"{Path.GetFileName(_file)} • {_stories.Length} storeys. Verify inputs and ETABS output filters before review. " +

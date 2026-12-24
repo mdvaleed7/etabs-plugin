@@ -27,11 +27,13 @@ public sealed record ShorteningSegmentInput(
     double SteelRatioRho,
     double CumulativeDeadKN,
     double CumulativeSdlKN,
-    double CumulativeLiveKN);
+    double CumulativeLiveKN,
+    double? CastDay = null, double? SlabDay = null, double? SdlDay = null, double? LiveDay = null);
 
 public sealed record ShorteningSettings
 {
     public string ProjectTitle { get; init; } = "Tall Building Axial Shortening Study";
+    public string InputProvenance { get; init; } = "UNVERIFIED SYNTHETIC OR MANUAL STUDY";
     public ConcreteCreepModel CreepModel { get; init; } = ConcreteCreepModel.FibModelCode2010;
     public CementStrengthClass CementClass { get; init; } = CementStrengthClass.ClassN;
     public double RelativeHumidityPct { get; init; } = 65.0;
@@ -66,6 +68,8 @@ public sealed record ShorteningStoryRow(
     double PresetCamberWallMm,
     double ResidualDiffMm);
 
+public sealed record ShorteningStageRow(string Story, string Stack, double CastDay, double SlabDay, double SdlDay, double LiveDay, double DeadIncrementKN, double SdlIncrementKN, double SustainedLiveIncrementKN);
+
 public sealed record ShorteningAuditReport(
     ShorteningSettings Settings,
     DateTimeOffset GeneratedAtUtc,
@@ -75,7 +79,8 @@ public sealed record ShorteningAuditReport(
     double MaxTilt,
     bool AllTiltPassed,
     double MaxResidualDiffMm,
-    IReadOnlyList<ShorteningStoryRow> Rows);
+    IReadOnlyList<ShorteningStoryRow> Rows,
+    IReadOnlyList<ShorteningStageRow> StageLedger, string ScopeStatus);
 
 /// <summary>
 /// Clean-room time-dependent axial shortening, differential column-wall tilt, and presetting camber engine.
@@ -149,24 +154,76 @@ public static class AxialShorteningEngine
         return epsCbs + epsCds0 * betaRh * betaDs;
     }
 
+    private static (double[] Cast,double[] Slab,double[] Sdl,double[] Live) Stages(IReadOnlyList<ShorteningSegmentInput> segs,ShorteningSettings set)
+    {
+        bool explicitStages=segs.All(x=>x.CastDay.HasValue&&x.SlabDay.HasValue&&x.SdlDay.HasValue&&x.LiveDay.HasValue);
+        if(explicitStages)return(segs.Select(x=>x.CastDay!.Value).ToArray(),segs.Select(x=>x.SlabDay!.Value).ToArray(),
+            segs.Select(x=>x.SdlDay!.Value).ToArray(),segs.Select(x=>x.LiveDay!.Value).ToArray());
+        if(segs.Any(x=>x.CastDay.HasValue||x.SlabDay.HasValue||x.SdlDay.HasValue||x.LiveDay.HasValue))
+            throw new ArgumentException("Supply all four construction days per story, or leave all blank for explicitly assumed uniform sequence.");
+        var cast=Enumerable.Range(0,segs.Count).Select(i=>i*set.FloorCycleDays).ToArray();
+        var slab=cast.Select(x=>x+set.SlabCastLagDays).ToArray();
+        return(cast,slab,slab.Select(x=>x+set.SdlLagDaysAfterSlab).ToArray(),Enumerable.Repeat(slab[^1]+set.OccupancyLagDaysAfterTop,segs.Count).ToArray());
+    }
+    private static ShorteningStageRow[] Ledger(IReadOnlyList<ShorteningSegmentInput> segs,ShorteningSettings set,string stack)
+    {
+        var a=Stages(segs,set);var result=new List<ShorteningStageRow>();
+        for(int i=0;i<segs.Count;i++){
+            var x=segs[i];var next=i+1<segs.Count?segs[i+1]:null;
+            result.Add(new(x.StoryName,stack,a.Cast[i],a.Slab[i],a.Sdl[i],a.Live[i],x.CumulativeDeadKN-(next?.CumulativeDeadKN??0),
+                x.CumulativeSdlKN-(next?.CumulativeSdlKN??0),(x.CumulativeLiveKN-(next?.CumulativeLiveKN??0))*set.SustainedLiveFraction));
+        }
+        return result.ToArray();
+    }
+    private static void Validate(ShorteningSettings set,IReadOnlyList<ShorteningSegmentInput> col,IReadOnlyList<ShorteningSegmentInput> wall)
+    {
+        static bool F(params double[] v)=>v.All(double.IsFinite);
+        if(set is null||col is null||wall is null||col.Count==0||col.Count!=wall.Count||string.IsNullOrWhiteSpace(set.InputProvenance)||
+            !Enum.IsDefined(set.CreepModel)||!Enum.IsDefined(set.CementClass)||
+            !F(set.RelativeHumidityPct,set.AgingCoefficientChi,set.SteelModulusEsMPa,set.SustainedLiveFraction,set.FloorCycleDays,set.SlabCastLagDays,
+               set.SdlLagDaysAfterSlab,set.OccupancyLagDaysAfterTop,set.TargetTimeDays,set.BaySpanBetweenStacksM,set.MaxAllowedTilt,set.CamberRoundingMm)||
+            set.RelativeHumidityPct<20||set.RelativeHumidityPct>99||set.AgingCoefficientChi<0||set.AgingCoefficientChi>1||set.SteelModulusEsMPa<=0||
+            set.SustainedLiveFraction<0||set.SustainedLiveFraction>1||set.FloorCycleDays<=0||set.SlabCastLagDays<1||set.SdlLagDaysAfterSlab<0||
+            set.OccupancyLagDaysAfterTop<0||set.TargetTimeDays<=0||set.BaySpanBetweenStacksM<=0||set.MaxAllowedTilt<=0||
+            set.CamberGroupSizeStoreys<1||set.CamberRoundingMm<=0)
+            throw new ArgumentException("Supply finite reviewed settings and matching nonempty continuous column/wall stacks.");
+        void Stack(IReadOnlyList<ShorteningSegmentInput> a){
+            if(a.Any(x=>x is null||string.IsNullOrWhiteSpace(x.StoryName)||!F(x.StoryHeightM,x.FckCubeMPa,x.AreaM2,x.NotionalThicknessH0Mm,
+                x.SteelRatioRho,x.CumulativeDeadKN,x.CumulativeSdlKN,x.CumulativeLiveKN)||x.StoryHeightM<=0||x.FckCubeMPa<15||x.FckCubeMPa>80||
+                x.AreaM2<=0||x.NotionalThicknessH0Mm<50||x.SteelRatioRho<0||x.SteelRatioRho>.08||x.CumulativeDeadKN<0||x.CumulativeSdlKN<0||x.CumulativeLiveKN<0)||
+                a.Select(x=>x.StoryName.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=a.Count)
+                throw new ArgumentException("Incomplete, duplicate or invalid stack geometry/material/cumulative compression input.");
+            for(int i=1;i<a.Count;i++)if(a[i].CumulativeDeadKN>a[i-1].CumulativeDeadKN||a[i].CumulativeSdlKN>a[i-1].CumulativeSdlKN||
+                a[i].CumulativeLiveKN>a[i-1].CumulativeLiveKN)throw new ArgumentException("Cumulative compression must decrease bottom to top in this continuous untransferred free-stack model; redistribution or negative increment unsupported.");
+            var q=Stages(a,set);
+            for(int i=0;i<a.Count;i++)if(!F(q.Cast[i],q.Slab[i],q.Sdl[i],q.Live[i])||q.Cast[i]<0||q.Slab[i]<q.Cast[i]+1||
+                q.Sdl[i]<q.Slab[i]||q.Live[i]<q.Slab[i]||set.TargetTimeDays<Math.Max(q.Sdl[i],q.Live[i])||
+                (i>0&&(q.Cast[i]<=q.Cast[i-1]||q.Slab[i]<=q.Slab[i-1])))
+                throw new ArgumentException("Invalid stage day order or target before a specified load activation; no automatic extension of target date.");
+        }
+        Stack(col);Stack(wall);
+        var cs=Stages(col,set);var ws=Stages(wall,set);
+        for(int i=0;i<col.Count;i++)if(col[i].StoryName.Trim()!=wall[i].StoryName.Trim()||
+            Math.Abs(col[i].StoryHeightM-wall[i].StoryHeightM)>1e-6||Math.Abs(cs.Slab[i]-ws.Slab[i])>1e-6)
+            throw new ArgumentException("Column/wall floors must share story identity, elevation and slab-level reference day.");
+    }
+
     private sealed record StackShortening(double[] TotalMm, double[] PostElMm, double[] PostCrMm, double[] PostShMm, double[] PostTotalMm, double[] SlabDays);
 
     private static StackShortening EvaluateStack(IReadOnlyList<ShorteningSegmentInput> segs, ShorteningSettings set)
     {
         int n = segs.Count;
-        double[] castDay = Enumerable.Range(0, n).Select(i => i * set.FloorCycleDays).ToArray();
-        double[] slabDay = Enumerable.Range(0, n).Select(i => castDay[i] + set.SlabCastLagDays).ToArray();
-        double[] sdlDay = Enumerable.Range(0, n).Select(i => slabDay[i] + set.SdlLagDaysAfterSlab).ToArray();
-        double liveDay = slabDay[^1] + set.OccupancyLagDaysAfterTop;
-        double targetT = Math.Max(liveDay + 1.0, set.TargetTimeDays);
+        var stages = Stages(segs,set);
+        double[] castDay=stages.Cast, slabDay=stages.Slab, sdlDay=stages.Sdl, liveDay=stages.Live;
+        double targetT = set.TargetTimeDays;
 
         // Incremental storey loads added at each level
         double[] incDead = new double[n], incSdl = new double[n], incLive = new double[n];
         for (int i = 0; i < n; i++)
         {
-            incDead[i] = Math.Max(0, segs[i].CumulativeDeadKN - (i + 1 < n ? segs[i + 1].CumulativeDeadKN : 0));
-            incSdl[i] = Math.Max(0, segs[i].CumulativeSdlKN - (i + 1 < n ? segs[i + 1].CumulativeSdlKN : 0));
-            incLive[i] = Math.Max(0, segs[i].CumulativeLiveKN - (i + 1 < n ? segs[i + 1].CumulativeLiveKN : 0));
+            incDead[i] = segs[i].CumulativeDeadKN - (i + 1 < n ? segs[i + 1].CumulativeDeadKN : 0);
+            incSdl[i] = segs[i].CumulativeSdlKN - (i + 1 < n ? segs[i + 1].CumulativeSdlKN : 0);
+            incLive[i] = segs[i].CumulativeLiveKN - (i + 1 < n ? segs[i + 1].CumulativeLiveKN : 0);
         }
 
         (double El, double Cr, double Sh)[] CumulativeAtTime(double evalTime)
@@ -180,7 +237,7 @@ public static class AxialShorteningEngine
                 if (evalTime >= castDay[i] && seg.AreaM2 > 1e-6)
                 {
                     double agMm2 = seg.AreaM2 * 1e6;
-                    double rho = Math.Clamp(seg.SteelRatioRho, 0.0, 0.08);
+                    double rho = seg.SteelRatioRho;
                     double asMm2 = rho * agMm2;
                     double acMm2 = (1.0 - rho) * agMm2;
                     double ec28 = Ec28MPa(seg.FckCubeMPa);
@@ -203,7 +260,7 @@ public static class AxialShorteningEngine
                     {
                         AddIncrement(incDead[k], slabDay[k]);
                         AddIncrement(incSdl[k], sdlDay[k]);
-                        AddIncrement(incLive[k] * set.SustainedLiveFraction, liveDay);
+                        AddIncrement(incLive[k] * set.SustainedLiveFraction, liveDay[k]);
                     }
 
                     double ageEval = evalTime - castDay[i];
@@ -231,9 +288,9 @@ public static class AxialShorteningEngine
         for (int m = 0; m < n; m++)
         {
             tot[m] = atTarget[m].El + atTarget[m].Cr + atTarget[m].Sh;
-            pEl[m] = Math.Max(0, atTarget[m].El - atCast[m].El);
-            pCr[m] = Math.Max(0, atTarget[m].Cr - atCast[m].Cr);
-            pSh[m] = Math.Max(0, atTarget[m].Sh - atCast[m].Sh);
+            pEl[m] = atTarget[m].El - atCast[m].El;
+            pCr[m] = atTarget[m].Cr - atCast[m].Cr;
+            pSh[m] = atTarget[m].Sh - atCast[m].Sh;
             pTot[m] = pEl[m] + pCr[m] + pSh[m];
         }
         return new(tot, pEl, pCr, pSh, pTot, slabDay);
@@ -244,16 +301,15 @@ public static class AxialShorteningEngine
         IReadOnlyList<ShorteningSegmentInput> columnStack,
         IReadOnlyList<ShorteningSegmentInput> wallStack)
     {
-        if (columnStack.Count == 0 || columnStack.Count != wallStack.Count)
-            throw new ArgumentException("Column and wall stacks must have the same non-zero number of storeys (bottom to top).");
+        Validate(settings,columnStack,wallStack);
 
         var col = EvaluateStack(columnStack, settings);
         var wall = EvaluateStack(wallStack, settings);
         int n = columnStack.Count;
 
         // Grouped camber presetting (block averages rounded to CamberRoundingMm)
-        int block = Math.Max(1, settings.CamberGroupSizeStoreys);
-        double inc = Math.Max(1.0, settings.CamberRoundingMm);
+        int block = settings.CamberGroupSizeStoreys;
+        double inc = settings.CamberRoundingMm;
         double[] camCol = new double[n], camWall = new double[n];
         for (int start = 0; start < n; start += block)
         {
@@ -267,7 +323,7 @@ public static class AxialShorteningEngine
 
         var rows = new List<ShorteningStoryRow>(n);
         double elev = 0;
-        double spanMm = Math.Max(100.0, settings.BaySpanBetweenStacksM * 1000.0);
+        double spanMm = settings.BaySpanBetweenStacksM * 1000.0;
         for (int i = 0; i < n; i++)
         {
             elev += columnStack[i].StoryHeightM;
@@ -281,6 +337,12 @@ public static class AxialShorteningEngine
                 camCol[i], camWall[i], resDiff));
         }
 
+        var stageLedger=Ledger(columnStack,settings,"Column").Concat(Ledger(wallStack,settings,"Wall")).ToArray();
+        bool creepApplicabilityHold=columnStack.Concat(wallStack).Any(s=>(s.CumulativeDeadKN+s.CumulativeSdlKN+s.CumulativeLiveKN*settings.SustainedLiveFraction)*1000/(s.AreaM2*1e6)>s.FckCubeMPa/3);
+        double freeShrinkMax=new[]{columnStack,wallStack}.SelectMany(stack=>{var dates=Stages(stack,settings);return stack.Select((s,i)=>ShrinkageStrain(settings.TargetTimeDays-dates.Cast[i],s.FckCubeMPa,s.NotionalThicknessH0Mm,settings));}).Max();
+        var scope="PRELIMINARY FREE-STACK SCREEN ONLY — NOT VERIFIED CONSTRUCTION-SEQUENCE FE OR CODE APPROVAL";
+        if(creepApplicabilityHold)scope+="; HIGH GROSS SUSTAINED STRESS: LINEAR CREEP APPLICABILITY NOT VERIFIED";
+        if(freeShrinkMax>.0004)scope+="; FREE SHRINKAGE EXCEEDS 400 microstrain base IS 16700 screen — REVIEW PROJECT APPLICABILITY";
         return new ShorteningAuditReport(
             settings, DateTimeOffset.UtcNow,
             rows.Max(r => r.ColPostTotalMm),
@@ -289,17 +351,17 @@ public static class AxialShorteningEngine
             rows.Max(r => r.FloorTilt),
             rows.All(r => r.TiltPassed),
             rows.Max(r => Math.Abs(r.ResidualDiffMm)),
-            rows);
+            rows,stageLedger,scope);
     }
 
     public static DataTable ToDataTable(ShorteningAuditReport report)
     {
-        var t = new DataTable($"Axial Shortening • {report.Settings.CreepModel} • T={report.Settings.TargetTimeDays:F0}d");
+        var t = new DataTable($"PRELIMINARY {report.Settings.InputProvenance} Axial Shortening • {report.Settings.CreepModel} • T={report.Settings.TargetTimeDays:F0}d");
         foreach (string col in new[]
         {
             "Story", "Elev (m)", "Slab Day", "Col Total (mm)", "Col Post-El (mm)", "Col Post-Cr (mm)",
             "Col Post-Sh (mm)", "Col Post (mm)", "Wall Post (mm)", "Diff (mm)", "Tilt", "Status",
-            "Preset Col (mm)", "Preset Wall (mm)", "Residual Diff (mm)"
+            "Preset Col (mm)", "Preset Wall (mm)", "Residual Diff (mm)", "Scope", "Input source"
         })
             t.Columns.Add(col);
         foreach (var r in report.Rows.Reverse())
@@ -309,9 +371,9 @@ public static class AxialShorteningEngine
                 r.ColPostCreepMm.ToString("F2", CultureInfo.InvariantCulture), r.ColPostShrinkMm.ToString("F2", CultureInfo.InvariantCulture),
                 r.ColPostTotalMm.ToString("F2", CultureInfo.InvariantCulture), r.WallPostTotalMm.ToString("F2", CultureInfo.InvariantCulture),
                 r.DifferentialMm.ToString("F2", CultureInfo.InvariantCulture), r.FloorTilt.ToString("F5", CultureInfo.InvariantCulture),
-                r.TiltPassed ? "PASS" : "REVIEW_PRESET",
+                r.TiltPassed ? "WITHIN_ASSUMED_TILT_SCREEN" : "REVIEW_PRESET_SCREEN",
                 r.PresetCamberColMm.ToString("F0", CultureInfo.InvariantCulture), r.PresetCamberWallMm.ToString("F0", CultureInfo.InvariantCulture),
-                r.ResidualDiffMm.ToString("F2", CultureInfo.InvariantCulture));
+                r.ResidualDiffMm.ToString("F2", CultureInfo.InvariantCulture), report.ScopeStatus, report.Settings.InputProvenance);
         }
         return t;
     }
@@ -328,6 +390,7 @@ public static class AxialShorteningEngine
         sb.AppendLine($"<h1>Time-Dependent Axial Shortening &amp; Camber Report — {E(report.Settings.ProjectTitle)}</h1>");
         sb.AppendLine($"<div class='box'><b>Model:</b> {report.Settings.CreepModel} | <b>RH:</b> {report.Settings.RelativeHumidityPct:F0}% | <b>Target Day:</b> {report.Settings.TargetTimeDays:F0} d | <b>Max Col Post:</b> {report.MaxColPostShorteningMm:F1} mm | <b>Max Wall Post:</b> {report.MaxWallPostShorteningMm:F1} mm | <b>Max Uncompensated Diff:</b> {report.MaxDifferentialMm:F1} mm (Residual after preset: {report.MaxResidualDiffMm:F1} mm) | <b>Generated UTC:</b> {DateTime.UtcNow:O}</div>");
         var dt = ToDataTable(report);
+        sb.AppendLine($"<p><b>{E(report.ScopeStatus)}</b><br/>Input provenance: {E(report.Settings.InputProvenance)}</p>");
         sb.AppendLine("<table><thead><tr>");
         foreach (DataColumn c in dt.Columns) sb.Append($"<th>{E(c.ColumnName)}</th>");
         sb.AppendLine("</tr></thead><tbody>");
@@ -338,7 +401,11 @@ public static class AxialShorteningEngine
             sb.AppendLine("</tr>");
         }
         sb.AppendLine("</tbody></table>");
-        sb.AppendLine("<p><i>Disclaimer: Automated axial shortening and presetting aid (fib MC2010 / IS 456:2000). Verify pour schedule, concrete mix creep/shrinkage tests, and camber tolerances independently with the Engineer of Record.</i></p>");
+        sb.AppendLine("<h2>Construction-stage load ledger (increments, not cumulative)</h2><table><thead><tr><th>Story</th><th>Stack</th><th>Cast</th><th>Slab</th><th>SDL</th><th>Live</th><th>Dead (kN)</th><th>SDL (kN)</th><th>Sustained live (kN)</th></tr></thead><tbody>");
+        foreach(var k in report.StageLedger)
+            sb.AppendLine($"<tr><td>{E(k.Story)}</td><td>{E(k.Stack)}</td><td>{k.CastDay:F1}</td><td>{k.SlabDay:F1}</td><td>{k.SdlDay:F1}</td><td>{k.LiveDay:F1}</td><td>{k.DeadIncrementKN:F2}</td><td>{k.SdlIncrementKN:F2}</td><td>{k.SustainedLiveIncrementKN:F2}</td></tr>");
+        sb.AppendLine("</tbody></table>");
+        sb.AppendLine("<p><i>Preliminary unrestrained two-stack calculation; assumed sequential compression, approximate creep/shrinkage models (not certified code time functions), no frame interaction, differential settlement, temperature, outrigger/transfer redistribution or construction compensation verification. Verify actual mix, sustained combinations, stage and datum, and long-term movement criteria independently with the Engineer of Record. IS 16700:2023 7.3.13/7.4 applicability and issued amendment must be reviewed.</i></p>");
         sb.AppendLine("</body></html>");
         return sb.ToString();
     }

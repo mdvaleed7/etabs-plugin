@@ -62,10 +62,11 @@ internal static partial class AnalysisTables
         return (table, units.Kilonewtons);
     }
 
-    internal static double BaseForce(cSapModel model, string[] selected)
+    internal static double BaseForce(cSapModel model,string[] selected)=>BaseForces(model,selected).Values.Sum();
+    internal static Dictionary<string,double> BaseForces(cSapModel model,string[] selected)
     {
         var (table, scale) = ForceTable(model, "Base Reactions", "FZ");
-        double sum = 0;
+        var signed=new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in selected)
         {
             var rows = table.AsEnumerable().Where(r =>
@@ -73,9 +74,9 @@ internal static partial class AnalysisTables
             if (rows.Length != 1 || (table.Columns.Contains("StepType") &&
                 !string.IsNullOrWhiteSpace(rows[0]["StepType"].ToString())))
                 throw new InvalidDataException($"Expected one static FZ for {name}.");
-            sum += Math.Abs(Value(rows[0], "FZ")) * scale;
+            signed.Add(name,Value(rows[0], "FZ")*scale);
         }
-        return sum;
+        return signed;
     }
 
     internal static Dictionary<(string Case, string Story), double> VerticalForces(cSapModel model, string[] selected)

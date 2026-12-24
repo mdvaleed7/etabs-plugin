@@ -205,13 +205,14 @@ internal sealed class ConfinementWallStudioForm : Form
             {
                 _banner.Text = _last.BoundaryElementRequired
                     ? $"WALL {_last.Input.MemberMark} ({_last.Input.DepthDMm:F0}×{_last.Input.WidthBMm:F0}) • BE REQUIRED ({_last.WallExtremeStressMPa:F2} >= {_last.WallTriggerStressMPa:F2} MPa)  |  Lb={_last.BoundaryLengthLbMm:F0} mm, T{_last.HoopDiaMm} @ {_last.SpacingInLoMm:F0} mm  |  {_last.SteelWeightKgPerStorey:F1} kg/storey (both ends)"
-                    : $"WALL {_last.Input.MemberMark} ({_last.Input.DepthDMm:F0}×{_last.Input.WidthBMm:F0}) • NO BOUNDARY ELEMENT NEEDED ({_last.WallExtremeStressMPa:F2} < {_last.WallTriggerStressMPa:F2} MPa)";
+                    : $"WALL {_last.Input.MemberMark} ({_last.Input.DepthDMm:F0}×{_last.Input.WidthBMm:F0}) • NO TRIGGER IN THIS PRELIMINARY SCREEN ({_last.WallExtremeStressMPa:F2} < {_last.WallTriggerStressMPa:F2} MPa)";
             }
             else
             {
-                _banner.Text = $"{(_last.Passed ? "PASS" : "FAIL")}  •  {_last.Input.MemberMark}  |  Hoops: T{_last.HoopDiaMm} @ {_last.SpacingInLoMm:F0} mm in l0={_last.ConfiningZoneLengthLoMm:F0} mm (outside: {_last.SpacingOutsideLoMm:F0} mm)  |  " +
+                _banner.Text = $"{(_last.Passed ? "SCREEN ONLY" : "REVISE SCREEN")}  •  {_last.Input.MemberMark}  |  Hoops: T{_last.HoopDiaMm} @ {_last.SpacingInLoMm:F0} mm in l0={_last.ConfiningZoneLengthLoMm:F0} mm (outside: {_last.SpacingOutsideLoMm:F0} mm)  |  " +
                     $"h_max={_last.MaxPanelWidthHMm:F0} mm, ρs={_last.VolumetricRatioPct:F2}%, {_last.SteelWeightKgPerStorey:F1} kg/storey";
             }
+            _banner.Text="PRELIMINARY — NO DESIGN APPROVAL | "+_banner.Text;
             _canvas.Invalidate();
             _export.Enabled = _report.Enabled = true;
         }

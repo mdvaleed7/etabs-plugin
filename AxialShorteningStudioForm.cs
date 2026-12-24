@@ -24,6 +24,14 @@ internal sealed class AxialShorteningStudioForm : Form
     private readonly DataTable _inputTable = CreateStackSchema();
     private readonly DataGridView _inputGrid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = true, AllowUserToDeleteRows = true, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
 
+    private readonly CheckBox _reviewed = new() { AutoSize = true, Text = "Manual inputs reviewed (not design approval)", Margin = new Padding(7, 8, 0, 0) };
+    private readonly Button _exportTable = MakeBtn("Export preliminary schedule", Color.White, Color.FromArgb(24, 58, 93));
+    private readonly Button _exportReport = MakeBtn("Export preliminary report", Color.White, Color.FromArgb(24, 58, 93));
+    private readonly NumericUpDown _numSlabLag = Num(3, 1, 120, 0), _numSdlLag = Num(45, 0, 2000, 0),
+        _numLiveLag = Num(90, 0, 2000, 0), _numLiveFraction = Num(.25m, 0, 1, 2),
+        _numChi = Num(.80m, 0, 1, 2), _numEs = Num(200000, 100000, 300000, 0),
+        _numTilt = Num(.002m, .0001m, .02m, 4), _numRound = Num(5, 1, 50, 0);
+    private bool _demo, _seeding, _invalidCell;
     private ShorteningAuditReport? _last;
     private DataTable? _lastTable;
 
@@ -49,14 +57,20 @@ internal sealed class AxialShorteningStudioForm : Form
 
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 2, 0, 8) };
         var btnCalc = MakeBtn("▶ Calculate Shortening", Color.FromArgb(15, 76, 129), Color.White);
-        var btnSample = MakeBtn("30-Storey Tall Sample", Color.White, Color.FromArgb(24, 58, 93));
-        var btnExpTable = MakeBtn("Export Schedule / Add to Report…", Color.White, Color.FromArgb(24, 58, 93));
-        var btnExpReport = MakeBtn("Export Report (HTML/DOCX/PDF)…", Color.White, Color.FromArgb(24, 58, 93));
+        var btnSample = MakeBtn("Load 30-storey synthetic demo", Color.White, Color.FromArgb(24, 58, 93));
 
         btnCalc.Click += (_, _) => Calculate();
-        btnSample.Click += (_, _) => { SeedSample(); Calculate(); };
-        btnExpTable.Click += (_, _) => { if (_lastTable != null) ScheduleExport.Save(this, _lastTable); };
-        btnExpReport.Click += (_, _) => ExportReport();
+        btnSample.Click += (_, _) => SeedSample();
+        _exportTable.Click += (_, _) => { if (_lastTable != null) ScheduleExport.Save(this, _lastTable); };
+        _exportReport.Click += (_, _) => ExportReport();
+        _reviewed.CheckedChanged += (_, _) => InvalidateResults();
+        foreach(var combo in new[]{_cmbModel,_cmbCement}) combo.SelectedIndexChanged += (_,_)=>SettingsChanged();
+        foreach(var num in new[]{_numRh,_numTargetDays,_numCycle,_numBay,_numGroup,_numSlabLag,_numSdlLag,_numLiveLag,_numLiveFraction,_numChi,_numEs,_numTilt,_numRound})
+        { num.ValueChanged += (_,_)=>SettingsChanged(); num.TextChanged += (_,_)=>SettingsChanged(); }
+        _inputGrid.CellBeginEdit += (_,_)=>InvalidateResults();
+        _inputGrid.DataError += (_,e)=>{_invalidCell=true;e.ThrowException=false;InvalidateResults();_banner.Text="NOT CHECKED: correct the invalid cell before calculating.";};
+        _inputTable.RowChanged += (_,_)=>InputsChanged();
+        _inputTable.RowDeleted += (_,_)=>InputsChanged();
 
         bar.Controls.Add(btnCalc);
         bar.Controls.Add(new Label { Text = "Model:", AutoSize = true, Margin = new Padding(8, 7, 2, 0) }); bar.Controls.Add(_cmbModel);
@@ -67,7 +81,11 @@ internal sealed class AxialShorteningStudioForm : Form
         bar.Controls.Add(new Label { Text = "Bay(m):", AutoSize = true, Margin = new Padding(6, 7, 2, 0) }); bar.Controls.Add(_numBay);
         bar.Controls.Add(new Label { Text = "Preset grp:", AutoSize = true, Margin = new Padding(6, 7, 2, 0) }); bar.Controls.Add(_numGroup);
         bar.SetFlowBreak(_numGroup, true);
-        bar.Controls.AddRange([btnSample, btnExpTable, btnExpReport, new Label { Text = "Chart:", AutoSize = true, Margin = new Padding(12, 7, 2, 0) }, _cmbChart]);
+        void Add(string label, Control input){bar.Controls.Add(new Label {Text=label,AutoSize=true,Margin=new Padding(6,7,2,0)});bar.Controls.Add(input);}
+        Add("Slab lag(d)",_numSlabLag); Add("SDL lag(d)",_numSdlLag); Add("Occupancy lag(d)",_numLiveLag);
+        Add("Sustained LL",_numLiveFraction); Add("AAEM chi",_numChi); Add("Es(MPa)",_numEs); Add("Tilt limit",_numTilt); Add("Preset round(mm)",_numRound);
+        bar.SetFlowBreak(_numRound,true);
+        bar.Controls.AddRange([btnSample, _reviewed, _exportTable, _exportReport, new Label { Text = "Chart:", AutoSize = true, Margin = new Padding(12, 7, 2, 0) }, _cmbChart]);
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var tabRes = new TabPage("1. Shortening Results & Charts");
@@ -86,8 +104,7 @@ internal sealed class AxialShorteningStudioForm : Form
         Controls.Add(bar);
         UiTheme.Apply(this);
 
-        SeedSample();
-        Calculate();
+        InvalidateResults();
     }
 
     private static NumericUpDown Num(decimal val, decimal min, decimal max, int d) =>
@@ -105,7 +122,8 @@ internal sealed class AxialShorteningStudioForm : Form
         var t = new DataTable("Stacks");
         t.Columns.Add("Story", typeof(string));
         t.Columns.Add("Height (m)", typeof(double));
-        t.Columns.Add("fck (MPa)", typeof(double));
+        t.Columns.Add("Col fck (MPa)", typeof(double));
+        t.Columns.Add("Wall fck (MPa)", typeof(double));
         t.Columns.Add("Col Area (m²)", typeof(double));
         t.Columns.Add("Col h0 (mm)", typeof(double));
         t.Columns.Add("Col Rho", typeof(double));
@@ -118,11 +136,14 @@ internal sealed class AxialShorteningStudioForm : Form
         t.Columns.Add("Wall Dead (kN)", typeof(double));
         t.Columns.Add("Wall SDL (kN)", typeof(double));
         t.Columns.Add("Wall Live (kN)", typeof(double));
+        foreach(string stage in new[]{"Cast day","Slab day","SDL day","Live day"})t.Columns.Add(stage,typeof(double));
         return t;
     }
 
     private void SeedSample()
     {
+        _seeding=true;
+        try {
         _inputTable.Rows.Clear();
         const int n = 30;
         for (int i = 1; i <= n; i++)
@@ -134,55 +155,82 @@ internal sealed class AxialShorteningStudioForm : Form
             double colH0 = 2.0 * colA * 1e6 / (4.0 * Math.Sqrt(colA) * 1000.0);
             double wallA = 2.10; // 6.0m x 0.35m core wall segment
             double wallH0 = 350.0;
-            _inputTable.Rows.Add($"L{i:00}", h, fck,
+            _inputTable.Rows.Add($"L{i:00}", h, fck, fck,
                 colA, Math.Round(colH0, 0), 0.025, rem * 380.0, rem * 110.0, rem * 140.0,
                 wallA, wallH0, 0.010, rem * 520.0, rem * 150.0, rem * 180.0);
         }
+        } finally {_seeding=false;}
+        _demo=true;_invalidCell=false;_reviewed.Checked=false;InvalidateResults();
+    }
+
+    private void InputsChanged()
+    {
+        if(_seeding)return;
+        _demo=false;_invalidCell=false;_reviewed.Checked=false;InvalidateResults();
+    }
+    private void SettingsChanged()
+    {
+        if(_seeding)return;
+        _reviewed.Checked=false;InvalidateResults();
+    }
+    private void InvalidateResults()
+    {
+        _last=null;_lastTable=null;_resGrid.DataSource=null;
+        _exportTable.Enabled=_exportReport.Enabled=false;
+        _chart.SetData("No current shortening result","Shortening (mm)",[]);
+        _banner.Text=_demo?"SYNTHETIC DEMO loaded — calculate explicitly; not project data.":"NOT CHECKED — enter/review complete bottom-to-top inputs; optional all four stage days per story, otherwise assumed sequence.";
     }
 
     private void Calculate()
     {
+        InvalidateResults();
         try
         {
-            _inputGrid.EndEdit();
-            var colStack = new List<ShorteningSegmentInput>();
-            var wallStack = new List<ShorteningSegmentInput>();
-            static double D(DataRow r, string k, double fb) =>
-                r[k] != DBNull.Value && double.TryParse(Convert.ToString(r[k], CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : fb;
-
-            foreach (DataRow r in _inputTable.Rows)
+            if(!_inputGrid.EndEdit()||_invalidCell)throw new InvalidDataException("Correct malformed input cells before calculating.");
+            if(!_demo&&!_reviewed.Checked)throw new InvalidDataException("Review all current manual inputs before calculating. Synthetic sample is clearly labelled.");
+            if(_cmbModel.SelectedIndex<0||_cmbCement.SelectedIndex<0)throw new InvalidDataException("Select concrete model and cement class.");
+            static decimal N(NumericUpDown n)
             {
-                if (r.RowState == DataRowState.Deleted) continue;
-                string name = Convert.ToString(r["Story"])?.Trim() ?? "";
-                if (string.IsNullOrEmpty(name)) continue;
-                double h = D(r, "Height (m)", 3.2), fck = D(r, "fck (MPa)", 40);
-                colStack.Add(new(name, h, fck, D(r, "Col Area (m²)", 0.5), D(r, "Col h0 (mm)", 350), D(r, "Col Rho", 0.02),
-                    D(r, "Col Dead (kN)", 0), D(r, "Col SDL (kN)", 0), D(r, "Col Live (kN)", 0)));
-                wallStack.Add(new(name, h, fck, D(r, "Wall Area (m²)", 2.0), D(r, "Wall h0 (mm)", 350), D(r, "Wall Rho", 0.01),
-                    D(r, "Wall Dead (kN)", 0), D(r, "Wall SDL (kN)", 0), D(r, "Wall Live (kN)", 0)));
+                if(!decimal.TryParse(n.Text, NumberStyles.Number, CultureInfo.CurrentCulture, out var value)||value<n.Minimum||value>n.Maximum||
+                    (n.DecimalPlaces==0&&value!=decimal.Truncate(value)))
+                    throw new InvalidDataException("Invalid or out-of-range numeric study setting; no default substitution.");
+                return value;
             }
-
-            var set = new ShorteningSettings
+            static double D(DataRow r,string k)
             {
-                CreepModel = _cmbModel.SelectedIndex == 1 ? ConcreteCreepModel.Is456_2000 : ConcreteCreepModel.FibModelCode2010,
-                CementClass = (CementStrengthClass)Math.Max(0, _cmbCement.SelectedIndex),
-                RelativeHumidityPct = (double)_numRh.Value,
-                TargetTimeDays = (double)_numTargetDays.Value,
-                FloorCycleDays = (double)_numCycle.Value,
-                BaySpanBetweenStacksM = (double)_numBay.Value,
-                CamberGroupSizeStoreys = (int)_numGroup.Value
+                if(r[k] is not double v||!double.IsFinite(v))throw new InvalidDataException($"Missing or invalid numeric input: {k}. Enter explicit 0 only where intended.");
+                return v;
+            }
+            static double? O(DataRow r,string k)=>r[k]==DBNull.Value?null:D(r,k);
+            var colStack=new List<ShorteningSegmentInput>();var wallStack=new List<ShorteningSegmentInput>();
+            foreach(DataRow r in _inputTable.Rows)
+            {
+                if(r.RowState==DataRowState.Deleted)continue;
+                string name=Convert.ToString(r["Story"])?.Trim()??"";
+                if(name.Length==0)throw new InvalidDataException("Every input row requires a unique story name.");
+                double h=D(r,"Height (m)");
+                double? c=O(r,"Cast day"),sl=O(r,"Slab day"),sd=O(r,"SDL day"),l=O(r,"Live day");
+                colStack.Add(new(name,h,D(r,"Col fck (MPa)"),D(r,"Col Area (m²)"),D(r,"Col h0 (mm)"),D(r,"Col Rho"),D(r,"Col Dead (kN)"),D(r,"Col SDL (kN)"),D(r,"Col Live (kN)"),c,sl,sd,l));
+                wallStack.Add(new(name,h,D(r,"Wall fck (MPa)"),D(r,"Wall Area (m²)"),D(r,"Wall h0 (mm)"),D(r,"Wall Rho"),D(r,"Wall Dead (kN)"),D(r,"Wall SDL (kN)"),D(r,"Wall Live (kN)"),c,sl,sd,l));
+            }
+            var set=new ShorteningSettings
+            {
+                InputProvenance=_demo?"SYNTHETIC DEMO — NOT A PROJECT":"MANUAL USER-REVIEWED INPUTS — NOT NATIVE OR ENGINEERING-APPROVED",
+                CreepModel=_cmbModel.SelectedIndex==1?ConcreteCreepModel.Is456_2000:ConcreteCreepModel.FibModelCode2010,
+                CementClass=(CementStrengthClass)_cmbCement.SelectedIndex,
+                RelativeHumidityPct=(double)N(_numRh),TargetTimeDays=(double)N(_numTargetDays),FloorCycleDays=(double)N(_numCycle),
+                BaySpanBetweenStacksM=(double)N(_numBay),CamberGroupSizeStoreys=(int)N(_numGroup),
+                SlabCastLagDays=(double)N(_numSlabLag),SdlLagDaysAfterSlab=(double)N(_numSdlLag),OccupancyLagDaysAfterTop=(double)N(_numLiveLag),
+                SustainedLiveFraction=(double)N(_numLiveFraction),AgingCoefficientChi=(double)N(_numChi),SteelModulusEsMPa=(double)N(_numEs),
+                MaxAllowedTilt=(double)N(_numTilt),CamberRoundingMm=(double)N(_numRound)
             };
-
-            _last = AxialShorteningEngine.Evaluate(set, colStack, wallStack);
-            _lastTable = AxialShorteningEngine.ToDataTable(_last);
-            _resGrid.DataSource = _lastTable;
-
-            _banner.Text = $"{set.CreepModel} (T={set.TargetTimeDays:F0}d, RH={set.RelativeHumidityPct:F0}%)  |  " +
-                $"Max Col Post: {_last.MaxColPostShorteningMm:F1} mm  •  Max Wall Post: {_last.MaxWallPostShorteningMm:F1} mm  •  " +
-                $"Max Diff: {_last.MaxDifferentialMm:F1} mm (Tilt 1/{(1.0 / Math.Max(_last.MaxTilt, 1e-9)):F0} -> {(_last.AllTiltPassed ? "PASS" : "PRESET REQUIRED")})  •  Residual after Preset: {_last.MaxResidualDiffMm:F1} mm";
+            _last=AxialShorteningEngine.Evaluate(set,colStack,wallStack);
+            _lastTable=AxialShorteningEngine.ToDataTable(_last);_resGrid.DataSource=_lastTable;
+            _banner.Text=$"{set.InputProvenance} | PRELIMINARY ONLY | Max diff {_last.MaxDifferentialMm:F1} mm | Tilt screen {(_last.AllTiltPassed?"within assumed limit":"review required")} | Residual {_last.MaxResidualDiffMm:F1} mm";
+            _exportTable.Enabled=_exportReport.Enabled=true;
             UpdateChart();
         }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        catch(Exception ex){InvalidateResults();_banner.Text="NOT CHECKED — "+ex.Message;MessageBox.Show(this,ex.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
 
     private void UpdateChart()

@@ -21,7 +21,7 @@ namespace CSiNET8PluginExample1
     public class EtabsModelUpdater
     {
         private readonly cSapModel _sapModel;
-        private readonly Dictionary<(string Material, double Mm), string> _created = new();
+        private readonly Dictionary<(string Source, string Material, double Mm), string> _created = new();
 
         public EtabsModelUpdater(cSapModel sapModel)
         {
@@ -75,7 +75,12 @@ namespace CSiNET8PluginExample1
                     source != slab.SourceProperty || !Matches(source, matProp, slab.ModelThickness / scale))
                     return (false, $"Source section for '{slab.Name}' changed or unavailable. Extract again.");
                 double thickness = slab.Thickness / scale;
-                var key = (matProp, slab.Thickness);
+                double[] sourceModifiers = Array.Empty<double>();
+                if (_sapModel.PropArea.GetModifiers(source, ref sourceModifiers) != 0 ||
+                    sourceModifiers is null || sourceModifiers.Length != 10 ||
+                    Array.Exists(sourceModifiers, x => !double.IsFinite(x) || x < 0))
+                    return (false, $"Cannot verify the 10 source section modifiers for '{source}'. No change made.");
+                var key = (source, matProp, slab.Thickness);
                 if (!_created.TryGetValue(key, out var newPropName))
                 {
                     // SetSlab modifies an existing name. Reserve fresh names across ALL area types.
@@ -96,10 +101,30 @@ namespace CSiNET8PluginExample1
                         eShellType.ShellThin, matProp, thickness);
                     if (ret != 0)
                         return (false, $"SetSlab failed for '{newPropName}' (ret={ret}).");
+
+                    var modifiersToWrite = (double[])sourceModifiers.Clone();
+                    if (_sapModel.PropArea.SetModifiers(newPropName, ref modifiersToWrite) != 0)
+                        return (false, $"Cannot copy modifiers to '{newPropName}'. A new section may exist; panel not assigned.");
                 }
+
+                double[] targetModifiers = Array.Empty<double>();
+                if (_sapModel.PropArea.GetModifiers(newPropName, ref targetModifiers) != 0 ||
+                    targetModifiers is null || targetModifiers.Length != sourceModifiers.Length ||
+                    !System.Linq.Enumerable.SequenceEqual(sourceModifiers, targetModifiers))
+                    return (false, $"Cannot verify matching modifiers on '{newPropName}'. Panel not assigned.");
 
                 if (!Matches(newPropName, matProp, thickness))
                     return (false, $"Section '{newPropName}' could not be verified. Panel not assigned.");
+                string currentSource = "";
+                double[] currentModifiers = Array.Empty<double>();
+                if (_sapModel.GetModelIsLocked() ||
+                    _sapModel.AreaObj.GetProperty(slab.Name, ref currentSource) != 0 ||
+                    currentSource != source ||
+                    _sapModel.PropArea.GetModifiers(source, ref currentModifiers) != 0 ||
+                    currentModifiers is null ||
+                    !System.Linq.Enumerable.SequenceEqual(sourceModifiers, currentModifiers))
+                    return (false, "Model lock, source assignment or modifiers changed. Panel not assigned.");
+
                 _created[key] = newPropName;
 
                 // A failed or interrupted assignment may still have changed the live model.

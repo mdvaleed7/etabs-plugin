@@ -1,3 +1,15 @@
+# Current preview verification summary
+
+| ID | Test scope | Current status |
+|---|---|---|
+| PRE-01 | Full COM-independent engineering smoke suite; signed loads, mesh planning, design review arithmetic, secondary per-end classification | Offline only |
+| PRE-02 | Typed result, report, hub and mesh guards against the local ETABS24 API build | Compile/offscreen only |
+| PRE-03 | Report input/source digests, named shell set projection, anchored beam numbering and stale-state invalidation | Offline fixture; native rendering and reads remain NOT CHECKED |
+
+No test row constitutes production qualification. Earlier matrix below is historical and may describe narrower or superseded checks.
+
+---
+
 # Engineering Verification Matrix — `etabs-plugin` (`EtabsHelper`)
 
 **Last Verified:** 2026-12-21 (`audit/optistruct-master-qa`)  

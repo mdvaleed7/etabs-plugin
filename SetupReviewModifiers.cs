@@ -13,21 +13,24 @@ internal sealed partial class SetupReviewForm
             ? Array.IndexOf(SetupReviewMath.ModifierBases, _initialModifierBasis)
             : 0;
         if (initialBasisIdx < 0) initialBasisIdx = 0;
-        var category = Choice("Object", ["All Concrete", "Beam", "Column", "Wall", "Slab"],
+        var category = Choice("1  Member type", ["All Concrete", "Beam", "Column", "Wall", "Slab"],
             !string.IsNullOrWhiteSpace(_initialModifierBasis) ? 0 : 1);
-        var basis = Choice("Reference", SetupReviewMath.ModifierBases, initialBasisIdx);
+        var basis = Choice("Code / stiffness basis", SetupReviewMath.ModifierBases, initialBasisIdx);
         basis.Width = 225;
-        var target = Choice("Target", ["Object assignments", "Section properties"], 0);
-        var selected = Toggle("Only ETABS selection", true);
-        var story = Field("Storey (blank for all)", new TextBox { Width = 125 });
         NextLine();
-        var bend = Number("Bending", .35m, .001m, 10, 3);
+        var target = Choice("2  Assignment level", ["Object assignments", "Section properties"], 0);
+        target.Width = 170; var selected = Toggle("Selected objects only", true);
+        var story = Field("Storey filter (blank = all)", new TextBox { Width = 110 });
+        NextLine();
+        var bend = Number("3  Bending", .35m, .001m, 10, 3);
         var axial = Number("Axial / slab plane", 1, .001m, 10, 3);
         var shear = Number("Shear / wall F12", 1, .001m, 10, 3);
         var torsion = Number("Torsion J", 1, .001m, 10, 3);
         var slab = Toggle("Slab in-plane = bending");
         void Preset()
         {
+            if(TallBoundStudy.IsGenericBoundBasis(basis.Text)){bend.Enabled=axial.Enabled=shear.Enabled=torsion.Enabled=slab.Enabled=false;_note.Text="Upper/Lower bound: region-specific reviewed variant manifest only. Generic factors shown are not used or assignable. Open Upper/Lower reviewed variants below; separate soil SSI scope.";return;}
+            _note.Text="ULS/SLS modifier review: effective ETABS stiffness is Section × Object. Verify material, local axes, shared properties and reviewed code edition; no blanket upper/lower assignments.";
             bool allConcrete = category.Text == "All Concrete";
             bool adjust = basis.Text != "Reset" && !allConcrete;
             bool frame = category.Text is "Beam" or "Column";
@@ -59,8 +62,14 @@ internal sealed partial class SetupReviewForm
         category.SelectedIndexChanged += (_, _) => Preset();
         Preset();
         NextLine();
+        Command("4  Upper/Lower reviewed variants", () =>
+        {
+            var jurisdiction=basis.Text.StartsWith("ACI",StringComparison.OrdinalIgnoreCase)?TallCodeJurisdiction.US_ACI318_ASCE7:basis.Text.StartsWith("EC",StringComparison.OrdinalIgnoreCase)||basis.Text.StartsWith("Euro",StringComparison.OrdinalIgnoreCase)?TallCodeJurisdiction.Eurocode_EC2_EC8:TallCodeJurisdiction.Indian_IS16700;
+            using var review=new TallBoundStudyForm(jurisdiction);LegacyDialogPresentation.Show(review,Handle,LegacyDialogPresentation.IsDark(this));
+        }, preserveReadOnly: true);
         Command("Save settings…", () =>
         {
+            Require(!TallBoundStudy.IsGenericBoundBasis(basis.Text), "Upper/Lower factors require the reviewed scoped variant manifest; generic settings export is held.");
             Require(category.Text != "All Concrete", "Choose a single category (Beam, Column, Wall, or Slab) to save a profile file.");
             var profile = new SetupReviewMath.ModifierProfile(category.Text, basis.Text, bend.Value,
                 axial.Value, shear.Value, torsion.Value, slab.Checked && slab.Enabled);
@@ -89,16 +98,20 @@ internal sealed partial class SetupReviewForm
             story.Clear();
             _status.Text = "Loaded factors. Review target mode, selection and storey before applying.";
         });
-        Command("Read all object and section factors", () => Present(ModelAssignmentReview.Modifiers(_model),
+        NextLine();
+        Command("5  Read current factors", () => Present(ModelAssignmentReview.Modifiers(_model),
             "Section and object factors are shown separately. Effective ETABS stiffness = Section × Object."));
-        Command("Preview assignments", () =>
+        Command("6  Preview current / proposed", () =>
         {
+            Require(!TallBoundStudy.IsGenericBoundBasis(basis.Text), "Generic upper/lower-bound assignments are blocked. Review separately identified backstay and foundation sensitivity variants in the Tall Building studio; do not modify all members.");
             Snapshot();
             bool allConcrete = category.Text == "All Concrete";
             bool writeSection = target.SelectedIndex == 1;
             string[] kinds = allConcrete ? ["Beam", "Column", "Wall", "Slab"] : [category.Text];
             string Format(double[] values) => string.Join(" / ", values.Select(v => v.ToString("G6")));
 
+            bool? frameEmptyEvidence = null;
+            bool usedMaterialFallback = false;
             var frames = _model.FrameObj;
             var shells = _model.AreaObj;
 
@@ -146,7 +159,13 @@ internal sealed partial class SetupReviewForm
                     : kind == "Wall" ? _model.PropArea.GetWall(prop, ref wallType, ref shellType, ref material, ref thickness, ref color, ref notes, ref guid)
                     : _model.PropArea.GetSlab(prop, ref slabType, ref shellType, ref material, ref thickness, ref color, ref notes, ref guid);
                 if (code != 0 || !isFrame && shellType is not (eShellType.ShellThin or eShellType.ShellThick or eShellType.Membrane)) return "";
-                Check(isFrame ? frames.GetMaterialOverwrite(id, ref overwrite) : shells.GetMaterialOverwrite(id, ref overwrite), $"Read material override of {id}");
+                                overwrite = MaterialOverrideEvidence.Sentinel;
+                int overrideRc = isFrame ? frames.GetMaterialOverwrite(id, ref overwrite) : shells.GetMaterialOverwrite(id, ref overwrite);
+                if (isFrame && overrideRc == 1 && overwrite == MaterialOverrideEvidence.Sentinel && frameEmptyEvidence == null)
+                    frameEmptyEvidence = MaterialOverrideEvidence.NativeEmptyFrameTable(_model);
+                Require(MaterialOverrideEvidence.Resolve(overrideRc,overwrite,isFrame,frameEmptyEvidence==true,out overwrite,out bool reviewOnly),
+                    $"Read material override of {id} failed (ETABS {overrideRc}); no verified default-material evidence.");
+                usedMaterialFallback |= reviewOnly;
                 if (!string.IsNullOrWhiteSpace(overwrite) && !overwrite.Equals("None", StringComparison.OrdinalIgnoreCase)) material = overwrite;
                 eMatType type = default;
                 int symmetry = 0;
@@ -220,9 +239,10 @@ internal sealed partial class SetupReviewForm
                 string warn = doubleCracked > 0
                     ? $" WARNING: {doubleCracked} object(s) have BOTH section and object modifiers < 1.0 (double-cracking)! Switch Target to 'Section properties' or reset section modifiers."
                     : "";
+                if(usedMaterialFallback) warn += " ETABS 24.0.0 empty frame-material table independently corroborated; review-only preview, Apply held until positive overwrite/native qualification.";
                 string order = "Frames: A/As2/As3/J/I22/I33/m/w | Shells: F11/F22/F12/M11/M22/M12/V13/V23/m/w";
-                Present(table, $"Object mode: update {edits.Count} concrete object(s); skipped {skipped}.{warn}\nOrder • {order}",
-                    edits.Count == 0 ? null : () =>
+                Present(table, $"Object mode: {edits.Count} proposed concrete object changes; skipped {skipped}.{warn}\nOrder • {order}",
+                    edits.Count == 0 || usedMaterialFallback ? null : () =>
                     {
                         foreach (var e in edits)
                         {
@@ -308,9 +328,10 @@ internal sealed partial class SetupReviewForm
 
                 string warn = (doubleCracked > 0 ? $" WARNING: {doubleCracked} section(s) have objects with Object modifiers < 1.0 (reset object modifiers to avoid double-cracking)." : "")
                             + (conflicts > 0 ? $" Skipped {conflicts} shared section(s) used by multiple categories." : "");
+                if(usedMaterialFallback) warn += " ETABS 24.0.0 empty frame-material table independently corroborated; review-only preview, Apply held until positive overwrite/native qualification.";
                 string order = "Frames: A/As2/As3/J/I22/I33/m/w | Shells: F11/F22/F12/M11/M22/M12/V13/V23/m/w";
-                Present(table, $"Section mode: update {secEdits.Count} concrete section property(ies); skipped {skipped} objects.{warn}\nOrder • {order}",
-                    secEdits.Count == 0 ? null : () =>
+                Present(table, $"Section mode: {secEdits.Count} proposed concrete section property changes; skipped {skipped} objects.{warn} Filtered section writes are held because shared properties can affect unselected objects.\nOrder • {order}",
+                    secEdits.Count == 0 || usedMaterialFallback || selected.Checked || !string.IsNullOrWhiteSpace(story.Text) ? null : () =>
                     {
                         foreach (var e in secEdits)
                             Require(Same(ReadMod(e.Prop, e.IsFrame, true), e.Before), $"Section {e.Prop} changed after preview. No assignments made.");

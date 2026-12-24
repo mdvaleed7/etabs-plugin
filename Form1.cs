@@ -355,8 +355,8 @@ namespace CSiNET8PluginExample1
                 return b;
             }
             var appBanner = UiTheme.CreateHeaderBanner(
-                "EtabsHelper  v2.1",
-                "Open-Source Structural Engineering Suite  •  IS 16700:2023  |  IS 875:2015  |  IS 13920:2016  |  ACI 318-19  |  Eurocode 2 & 8",
+                "OptiStruct EtabsHelper",
+                "Engineering Review Workspace  •  IS 16700:2023  |  IS 875:2015  |  IS 13920:2016  |  ACI 318-19  |  Eurocode 2 & 8",
                 out _headerStatusPill,
                 Quick("Shortening", () => { using var f = new AxialShorteningStudioForm(); f.ShowDialog(this); }),
                 Quick("Confinement / Wall", () => { using var f = new ConfinementWallStudioForm(_sapModel); f.ShowDialog(this); }),
@@ -389,7 +389,7 @@ namespace CSiNET8PluginExample1
                 cards.ResumeLayout();
             }
             filterBar.Controls.Add(search);
-            foreach (string cat in new[] { "All", "Tall Building", "Seismic & Wind", "RC Detailing", "Loads & Slabs", "Reports & Model" })
+            foreach (string cat in new[] { "All", "Seismic", "Loads", "Model Tools", "Detailing", "Advanced", "Reports" })
             {
                 var cb = new Button
                 {
@@ -421,24 +421,20 @@ namespace CSiNET8PluginExample1
             }
             void Tool(string name, string scope, Action open)
             {
-                string cat = name.Contains("Tall") || name.Contains("Stiffness") || name.Contains("shortening", StringComparison.OrdinalIgnoreCase) || name.Contains("Construction")
-                    ? "Tall Building"
-                    : name.Contains("Wind") || name.Contains("Modal") || name.Contains("period") || name.Contains("Principal") || name.Contains("spectrum") || name.Contains("Torsion") || name.Contains("Drift") || name.Contains("Base shear") || name.Contains("Wall plan") || name.Contains("Diaphragm")
-                        ? "Seismic & Wind"
-                        : name.Contains("beam") || name.Contains("Column") || name.Contains("Confinement") || name.Contains("Member")
-                            ? "RC Detailing"
-                            : name.Contains("Report")
-                                ? "Reports & Model"
-                                : "Loads & Slabs";
+                string cat = name.StartsWith("00") || name.Contains("shortening", StringComparison.OrdinalIgnoreCase) || name.Contains("Construction")
+                    ? "Advanced"
+                    : name.StartsWith("01") || name.StartsWith("02") || name.StartsWith("03") || name.StartsWith("04") || name.StartsWith("05") || name.StartsWith("06") || name.StartsWith("07") || name.StartsWith("08") || name.StartsWith("09") || name.StartsWith("10") || name.StartsWith("11") || name.Contains("Diaphragm")
+                        ? "Seismic"
+                        : name.StartsWith("15") || name.StartsWith("16") ? "Detailing"
+                        : name.Contains("Member") || name.Contains("Mesh") ? "Model Tools"
+                        : name.Contains("Report") ? "Reports" : "Loads";
                 Color accent = cat switch
                 {
-                    "Tall Building" => UiTheme.PrimaryBlue,
-                    "Seismic & Wind" => UiTheme.TealAction,
-                    "RC Detailing" => UiTheme.AmberAccent,
-                    "Reports & Model" => UiTheme.PurpleAccent,
-                    _ => Color.FromArgb(52, 92, 134)
-                };
-                var card = UiTheme.MakeToolCard(name, cat, scope, accent, () =>
+                    "Seismic" => UiTheme.TealAction,
+                    "Detailing" => UiTheme.AmberAccent,
+                    "Reports" or "Advanced" => UiTheme.PurpleAccent,
+                    _ => UiTheme.PrimaryBlue
+                };                var card = UiTheme.MakeToolCard(name, cat, scope, accent, () =>
                 {
                     try { open(); }
                     catch (Exception ex) { MessageBox.Show(this, ex.Message, name, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -667,7 +663,7 @@ namespace CSiNET8PluginExample1
             }
         }
 
-        private void ExportAreaLoadDiagrams()
+        internal void ExportAreaLoadDiagrams()
         {
             if (_sapModel is null)
             {
@@ -894,7 +890,7 @@ namespace CSiNET8PluginExample1
                 Height = 155
             };
 
-            _cmbSlabFy = MakeSideCombo(inputGroup, "Steel grade fy:", 24,
+            _cmbSlabFy = MakeSideCombo(inputGroup, "Assumed steel fy:", 24,
                 new[] { "Fe250 (250)", "Fe415 (415)", "Fe500 (500)", "Fe550 (550)" }, 2);
             _numSlabCover = MakeSideNumber(inputGroup, "Clear cover (mm):", 54, 20, 75, 20);
             _cmbSlabBarMain = MakeSideCombo(inputGroup, "Main bar dia:", 84,
@@ -1065,6 +1061,15 @@ namespace CSiNET8PluginExample1
                 return;
             }
 
+            double cover = (double)_numSlabCover.Value;
+            if (!SlabScreeningInputs.TryParse(_cmbSlabFy.SelectedItem?.ToString(),
+                _cmbSlabBarMain.SelectedItem?.ToString(), _cmbSlabBarDist.SelectedItem?.ToString(),
+                cover, out double fy, out int main, out int distribution))
+            {
+                MessageBox.Show("Choose steel grade and both bar diameters; enter clear cover between 20 mm and 75 mm.", "Slab Screening");
+                return;
+            }
+
             mainTabs.SelectedTab = _tabSlabs;
             try
             {
@@ -1075,10 +1080,10 @@ namespace CSiNET8PluginExample1
 
                 var extractor = new EtabsDataExtractor(_sapModel)
                 {
-                    UserFy = ParseFy(_cmbSlabFy.SelectedItem?.ToString() ?? "Fe500 (500)"),
-                    UserCover = (double)_numSlabCover.Value,
-                    UserBarDiaMain = ParseSelectedInt(_cmbSlabBarMain, 10),
-                    UserBarDiaDist = ParseSelectedInt(_cmbSlabBarDist, 8),
+                    UserFy = fy,
+                    UserCover = cover,
+                    UserBarDiaMain = main,
+                    UserBarDiaDist = distribution,
                 };
 
                 _currentSlabs.AddRange(extractor.ExtractSlabs());
@@ -1119,24 +1124,6 @@ namespace CSiNET8PluginExample1
                 LogError("Slab design failed: " + ex.Message);
                 MessageBox.Show("Slab design failed:" + Environment.NewLine + ex.Message, "Slab Designer");
             }
-        }
-
-        private static double ParseFy(string item)
-        {
-            int open = item.IndexOf('(');
-            int close = item.IndexOf(')');
-            if (open >= 0 && close > open &&
-                double.TryParse(item.Substring(open + 1, close - open - 1), out double value))
-            {
-                return value;
-            }
-
-            return 500.0;
-        }
-
-        private static int ParseSelectedInt(ComboBox combo, int fallback)
-        {
-            return int.TryParse(combo.SelectedItem?.ToString(), out int value) ? value : fallback;
         }
 
         private void SlabSelectionChanged()

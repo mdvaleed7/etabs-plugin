@@ -12,10 +12,10 @@ namespace CSiNET8PluginExample1
     internal static class FloorLoadDiagramExporter
     {
         private sealed record Assignment(string Pattern, string System, int Direction, double Value, string Label);
-        private sealed record Panel(string Name, (double X, double Y)[] Points, Assignment[] Loads, bool Opening)
+        private sealed record Panel(string Name, (double X, double Y)[] Points, Assignment[] Loads, bool Opening, string[] SetLabels)
         {
-            public IEnumerable<string> Labels(bool filtered) => Loads.Select(l => l.Label).DefaultIfEmpty(
-                Opening ? "Opening" : filtered ? "No selected uniform area loads" : "No uniform area loads");
+            public IEnumerable<string> Labels(bool filtered) => Opening ? ["Opening"] : Loads.Select(l => l.Label).DefaultIfEmpty(
+                filtered ? "No selected uniform area loads (direct)" : "No uniform area loads (direct)").Concat(SetLabels);
         }
         private sealed record Segment(string Name, double X1, double Y1, double X2, double Y2, string Label);
         private sealed record Mark(string Name, double X, double Y, string Label);
@@ -51,6 +51,14 @@ namespace CSiNET8PluginExample1
 
             var sheets = new List<Sheet>();
             var floors = new List<(double LevelMm, Panel Panel)>();
+            DiagramLoadSets sets;
+            try
+            {
+                sets = DiagramLoadSets.Project(ModelTablesTab.Read(model, DiagramLoadSets.AssignmentTable),
+                    ModelTablesTab.Read(model, DiagramLoadSets.DefinitionTable), count == 0 ? [] : names, selected);
+            }
+            catch (InvalidOperationException) { sets = DiagramLoadSets.Unavailable(); }
+            catch (InvalidDataException) { sets = DiagramLoadSets.Unavailable(); }
             foreach (string name in count == 0 ? Array.Empty<string>() : names)
             {
                 bool opening = false;
@@ -66,7 +74,7 @@ namespace CSiNET8PluginExample1
                 {
                     var level = Level(points.Average(p => p.Z));
                     floors.Add((level, new Panel(name, points.Select(p => (p.X * 1000, p.Y * 1000)).ToArray(),
-                        opening ? [] : ReadLoads(model, name, units, selected), opening)));
+                        opening ? [] : ReadLoads(model, name, units, selected), opening, opening ? [] : sets.For(name))));
                     continue;
                 }
 
@@ -86,7 +94,7 @@ namespace CSiNET8PluginExample1
                 double baseZ = points.Min(p => p.Z);
                 double start = Along(left);
                 var wall = new Panel(name, points.Select(p => ((Along(p) - start) * 1000, (p.Z - baseZ) * 1000)).ToArray(),
-                    opening ? [] : ReadLoads(model, name, units, selected), opening);
+                    opening ? [] : ReadLoads(model, name, units, selected), opening, opening ? [] : sets.For(name));
                 var kind = opening ? "WALL OPENING" : "WALL";
                 sheets.Add(new Sheet($"{kind} {name} | left to right XY (m) ({N(left.X)}, {N(left.Y)}) to ({N(b.X)}, {N(b.Y)}) | base {N(baseZ)} m", [wall]));
             }
@@ -196,7 +204,9 @@ namespace CSiNET8PluginExample1
 
         public static string BuildDxf(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
         {
+            var capture = ReportSource.Read(model);
             var sheets = ReadSheets(model, out omitted, selected);
+            if(capture!=ReportSource.Read(model)) throw new InvalidOperationException("Model source changed during diagram capture.");
             var dxf = new StringBuilder();
             AddHeader(dxf);
             AddLayers(dxf);
@@ -252,8 +262,13 @@ namespace CSiNET8PluginExample1
                 rowY += 1100;
             }
 
+            AddText(dxf, "NOT FOR CONSTRUCTION - assignment diagram, not load path or structural analysis", 0, rowY += 400, 200, "TITLE");
+            AddText(dxf, $"ETABS {capture.Version} | model {capture.Path} | units {capture.Units} | captured {DateTimeOffset.UtcNow:O}", 0, rowY += 400, 160, "TITLE");
+            AddText(dxf, $"Saved SHA256 {capture.DiskSha256} | lock {capture.Locked} | unsaved state not certified", 0, rowY += 400, 160, "TITLE");
+            AddText(dxf, "Sheets translated for printing; not aligned to a common CAD origin. Wall opening net area not verified.", 0, rowY += 400, 160, "TITLE");
             AddText(dxf, $"UNIFORM AREA, LEVEL FRAME AND JOINT LOADS | drawing in mm | unsupported areas omitted: {omitted}",
                 0, rowY, 250, "TITLE");
+            AddText(dxf, DiagramLoadSets.Scope, 0, rowY += 400, 160, "TITLE");
             if (selected != null)
                 foreach (var pattern in selected.Order())
                     AddText(dxf, $"Selected pattern | {pattern}", 0, rowY += 400, 180, "TITLE");
@@ -264,7 +279,9 @@ namespace CSiNET8PluginExample1
 
         public static string BuildPrintSheets(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
         {
+            var capture = ReportSource.Read(model);
             var sheets = ReadSheets(model, out omitted, selected);
+            if(capture!=ReportSource.Read(model)) throw new InvalidOperationException("Model source changed during diagram capture.");
             var groups = new List<List<Sheet>>();
             foreach (var sheet in sheets.Where(s => s.LevelMm.HasValue))
             {
@@ -275,6 +292,7 @@ namespace CSiNET8PluginExample1
                         pair.First.Opening == pair.Second.Opening &&
                         pair.First.Points.SequenceEqual(pair.Second.Points) &&
                         pair.First.Loads.SequenceEqual(pair.Second.Loads) &&
+                        pair.First.SetLabels.Length == 0 && pair.Second.SetLabels.Length == 0 &&
                         pair.First.Loads.All(l => l.Direction == 10 || l.Direction == 6 && l.System == "Global")));
                 if (match == null) groups.Add([sheet]);
                 else match.Add(sheet);
@@ -310,13 +328,15 @@ namespace CSiNET8PluginExample1
                     html.Append($"<b>Selected patterns · {string.Join(", ", selected.Order().Select(H))}</b>");
                 html.Append($"<p>Unsupported areas omitted across model: {omitted}. ")
                     .Append("Dashed outlines show openings. Amber lines show distributed loads on level frames. Red dots mark concentrated loads. ")
-                    .Append("Frame and joint signs follow the listed ETABS axes. Self-weight, sloping frames and other assignments are excluded.</p>");
+                    .Append("Frame and joint signs follow the listed ETABS axes. Self-weight, sloping frames and other assignments are excluded. Wall openings may be separate sheets; net wall area and load totals NOT CHECKED.</p>")
+                    .Append($"<p>{H(DiagramLoadSets.Scope)}</p>")
+                    .Append($"<p><b>NOT FOR CONSTRUCTION.</b> ETABS {H(capture.Version)}; model {H(capture.Path)}; units {H(capture.Units)}; captured {DateTimeOffset.UtcNow:O}; lock {capture.Locked}; saved SHA256 {H(capture.DiskSha256)}. Unsaved state not certified. Assignment display only.</p>");
                 AddSvg(html, sheet);
                 if (sheet.Panels.Length > 0)
                 {
                     html.Append("<table><thead><tr><th>Mark</th><th>ETABS area")
                         .Append(group.Count > 1 ? " by level (m)" : "")
-                        .Append("</th><th>Uniform assignments · kPa</th></tr></thead><tbody>");
+                        .Append("</th><th>Uniform assignments and named load-set rows</th></tr></thead><tbody>");
                     for (int j = 0; j < sheet.Panels.Length; j++)
                     {
                         var names = group.Select(s => (group.Count == 1 ? "" : N(s.LevelMm!.Value / 1000) + " m → ") +

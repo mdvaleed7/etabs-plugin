@@ -59,11 +59,11 @@ internal static class SeismicReviewEngine
         foreach (string axis in new[] { "X", "Y" })
         {
             var firstOverall = modes.Take(3).ToArray();
-            Compare($"{axis} participation in first 3 overall modes (IS 1893 Cl. 7.7.5.2) (%)",
-                firstOverall.Length == 0 ? null : 100 * firstOverall.Sum(m => axis == "X" ? m.X : m.Y), 65);
+            Compare($"{axis} participation in first 3 overall modes (legacy IS 1893:2016 Table 6(vii); global axes screen only) (%)",
+                firstOverall.Length != 3 ? null : 100 * firstOverall.Sum(m => axis == "X" ? m.X : m.Y), 65);
             var first = modes.Where(m => m.Axis == axis).Take(3).ToArray();
-            Compare($"{axis} participation in {first.Length} of first 3 lateral modes (%)",
-                first.Length == 0 ? null : 100 * first.Sum(m => axis == "X" ? m.X : m.Y), 65);
+            summary.Rows.Add($"{axis} participation in {first.Length} of first 3 axis-dominant modes (%)",
+                first.Length == 0 ? null : 100 * first.Sum(m => axis == "X" ? m.X : m.Y), "Informational only", "Not the first-three-overall-modes criterion");
             var cumulative = modes.Select(m => axis == "X" ? m.SumX : m.SumY).ToArray();
             double sum = modes.Sum(m => axis == "X" ? m.X : m.Y);
             Compare($"{axis} final cumulative mass (%)", 100 * cumulative[^1], 90);
@@ -72,8 +72,9 @@ internal static class SeismicReviewEngine
                     "Inconsistent data or precision. Verify full case.");
         }
         var (x, y, torsion) = Fundamental(modes);
-        Compare($"Period separation (%) • zone {zone}", x.HasValue && y.HasValue ?
-            100 * Math.Abs(x.Value - y.Value) / Math.Max(x.Value, y.Value) : null, 10);
+        double? separation=x.HasValue&&y.HasValue?100*Math.Abs(x.Value-y.Value)/Math.Max(x.Value,y.Value):null;
+        if(zone is "IV" or "V") Compare($"Period separation (%) • zone {zone} (legacy reference, principal axes to review)",separation,10);
+        else summary.Rows.Add($"Period separation (%) • zone {zone}",separation,"Informational only","Legacy 10% reference applies to IV/V; adopted edition and principal axes to review.");
         if (height > 50)
         {
             Compare("Torsional modes among first two", modes.Length < 2 ? null : modes.Take(2).Count(m => m.Axis == "RZ"), 0, false);

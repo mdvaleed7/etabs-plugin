@@ -199,9 +199,10 @@ internal sealed class DetailBeamForm : Form
         var (b, t) = drawing;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         double oblique = _axon.Checked ? .55 : 0;
-        double span = (_line.Length > 0 ? _line.Sum(mark => _drawings[mark].Beam.Length) : b.Length) + oblique * b.Width;
-        double height = b.Depth + oblique * b.Width;
-        double sx = (_canvas.Width - 68) / span, sy = (_canvas.Height - 132) / height;
+        var members = (_line.Length > 0 ? _line.Select(mark => _drawings[mark].Beam) : new[]{b}).ToArray();
+        var (span,height) = DrawingExtent.Measure(members.Select(m=>(m.Length,m.Width,m.Depth)),oblique);
+        double sx = Math.Min((_canvas.Width - 68) / span, (_canvas.Height - 132) / height), sy = sx;
+        // Equal drawing scale avoids misleading geometric proportions. This remains a schematic.
         PointF Map(Point3 p) => new((float)(34 + (p.X + p.Y * oblique) * sx), (float)(72 + (height - p.Z - p.Y * oblique) * sy));
         using var through = new Pen(Color.MidnightBlue, 2);
         using var extra = new Pen(Color.DarkOrange, 2);
@@ -242,7 +243,7 @@ internal sealed class DetailBeamForm : Form
         Pair(0, "SECTION"); Pair(2, "ENTITIES");
         Pair(0, "TEXT"); Pair(100, "AcDbEntity"); Pair(8, "0"); Pair(100, "AcDbText");
         Pair(10, 0); Pair(20, 0); Pair(30, selected.Beam.Depth + 80); Pair(40, 40);
-        Pair(1, "TRIAL ONLY - steel demand zones, no anchorage or curtailment - mm"); Pair(100, "AcDbText");
+        Pair(1, "NOT FOR CONSTRUCTION - TRIAL ONLY - steel demand zones, no anchorage or curtailment - mm"); Pair(100, "AcDbText");
         foreach (var l in Scene(selected.Beam))
         {
             Pair(0, "LINE"); Pair(100, "AcDbEntity"); Pair(8, l.Layer); Pair(100, "AcDbLine");

@@ -1,4 +1,34 @@
 using EtabsWindAutomation;
+var work = new CSiNET8PluginExample1.NativeWindowFit.Bounds(0, 0, 1920, 980);
+var clipped = new CSiNET8PluginExample1.NativeWindowFit.Bounds(120, -35, 1802, 1003);
+var fit = CSiNET8PluginExample1.NativeWindowFit.Fit(clipped, work, 120);
+if(fit.left != 120 || fit.top != 15 || fit.Width != 1682 || fit.Height != 950 || fit.bottom != 965)
+    throw new InvalidOperationException("125% DPI ETABS Helper fit calculation failed.");
+var other = new CSiNET8PluginExample1.NativeWindowFit.Bounds(-1600, 30, -50, 870);
+var fine = new CSiNET8PluginExample1.NativeWindowFit.Bounds(-1500, 110, -250, 750);
+if(CSiNET8PluginExample1.NativeWindowFit.Fit(fine, other, 120) != fine)
+    throw new InvalidOperationException("Valid secondary-monitor window was altered.");
+Console.WriteLine("125% DPI work-area fit and negative-coordinate secondary monitor OK");
+
+var completions = new List<int>();
+CSiNET8PluginExample1.PluginCompletion? completion = null;
+completion = new(code => { completions.Add(code); completion!.Complete(0); });
+completion.Complete(1);
+completion.Complete(0);
+if (!completions.SequenceEqual(new[] { 1 }))
+    throw new InvalidOperationException("Host completion must be exactly once even across reentrant failure/close.");
+var throwing = new CSiNET8PluginExample1.PluginCompletion(_ => throw new InvalidOperationException());
+throwing.Complete(1);
+throwing.Complete(0);
+if (!CSiNET8PluginExample1.SlabScreeningInputs.TryParse("Fe415 (415)", "12", "8", 25, out double fy, out int main, out int dist) ||
+    fy != 415 || main != 12 || dist != 8 ||
+    CSiNET8PluginExample1.SlabScreeningInputs.TryParse("Fe500 (500)", "12", "8", double.NaN, out _, out _, out _) ||
+    CSiNET8PluginExample1.SlabScreeningInputs.TryParse(null, "12", "8", 25, out _, out _, out _) ||
+    CSiNET8PluginExample1.SlabScreeningInputs.TryParse("Fe500 (500)", null, "8", 25, out _, out _, out _) ||
+    CSiNET8PluginExample1.SlabScreeningInputs.TryParse("Fe500 (500)", "12", "unknown", 25, out _, out _, out _))
+    throw new InvalidOperationException("Slab input selection gate violated.");
+Console.WriteLine("Exactly-once callback and explicit slab screening inputs OK");
+
 
 ETABSv1.SlabChecks.Run();
 DesignChecks.Run();
@@ -20,6 +50,28 @@ var settings = new WindSettings
 
 var stories = WorkbookStories();
 var result = Is875WindCalculator.Calculate(settings, stories);
+// Golden fixture pressure/area invariants; output gust and wind speeds are
+// deliberately reused, so this does not independently verify dynamic wind.
+foreach (var (directionResult, cf, width) in new[] { (result.X, 1.2, 120.0), (result.Y, 1.4, 19.0) })
+{
+    for (int i = 0; i < directionResult.Stories.Count; i++)
+    {
+        var row = directionResult.Stories[i];
+        double areaHeight = i == 0 ? stories[i].StoryHeightM / 2 :
+            (stories[i].StoryHeightM + stories[i - 1].StoryHeightM) / 2;
+        double pressureKpa = 0.0006 * Math.Pow(row.DesignWindSpeedMps, 2);
+        double forceKn = cf * areaHeight * width * pressureKpa * row.GustFactor;
+        if (!double.IsFinite(pressureKpa) || !double.IsFinite(forceKn) ||
+            !double.IsFinite(row.DesignWindPressureKnPerM2) || !double.IsFinite(row.AlongStoryForceKn) ||
+            Math.Abs(row.EffectiveAreaHeightM - areaHeight) > 1e-10 ||
+            Math.Abs(row.NormalWidthM - width) > 1e-10 ||
+            Math.Abs(row.DesignWindPressureKnPerM2 - pressureKpa) > 1e-10 ||
+            Math.Abs(row.AlongStoryForceKn - forceKn) > 1e-8)
+            throw new InvalidOperationException("Golden wind pressure, width, tributary height or story-force identity mismatch.");
+    }
+}
+Console.WriteLine("Golden wind pressure / tributary area / direction force identities OK");
+
 
 AssertClose("X terrace along force", 1098.884, result.X.Stories[0].AlongStoryForceKn, 0.75);
 AssertClose("X Story 4 along force", 779.119, result.X.Stories.Single(s => s.StoryName == "STORY  4").AlongStoryForceKn, 0.75);

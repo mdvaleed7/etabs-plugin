@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds EtabsHelper (open-source, Author: Anonymous) and packages the standalone EtabsHelperSetup.exe Windows installer.
+Builds EtabsHelper (development preview) and packages the standalone EtabsHelperSetup.exe Windows installer.
 Strictly verifies that proprietary CSI binaries (ETABSv1.dll / CSiAPIv1.dll) are NEVER bundled into the payload or installer.
 #>
 param(
@@ -43,7 +43,7 @@ dotnet publish (Join-Path $RepoRoot "src\Launcher\Launcher.csproj") `
     -o $StageDir @ApiArg
 if ($LASTEXITCODE -ne 0) { throw "EtabsHelper publish failed." }
 
-# Safety guard: ensure proprietary CSI DLLs are NEVER bundled in the open-source distribution
+# Safety guard: ensure proprietary CSI DLLs are NEVER bundled in the development package
 foreach ($forbidden in @("ETABSv1.dll", "CSiAPIv1.dll")) {
     $hit = Get-ChildItem -Path $StageDir -Filter $forbidden -Recurse -ErrorAction SilentlyContinue
     if ($hit) {
@@ -53,7 +53,7 @@ foreach ($forbidden in @("ETABSv1.dll", "CSiAPIv1.dll")) {
 }
 
 $stagedFiles = Get-ChildItem -Path $StageDir -File
-Write-Host ("Staged {0} open-source payload files in {1}" -f $stagedFiles.Count, $StageDir)
+Write-Host ("Staged {0} development package files in {1}" -f $stagedFiles.Count, $StageDir)
 
 Write-Host "=== 2. Verifying Dynamic ETABSv1.dll Runtime Resolver ==="
 $exePath = Join-Path $StageDir "EtabsHelper.exe"

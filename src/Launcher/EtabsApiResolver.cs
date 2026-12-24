@@ -9,7 +9,7 @@ internal sealed record HelperSettings(string? EtabsApiDllPath);
 
 /// <summary>
 /// Dynamically locates and loads CSI's local ETABSv1.dll from the user's ETABS installation
-/// so the open-source EtabsHelper distribution never bundles or redistributes proprietary CSI binaries.
+/// so the EtabsHelper source preview never bundles or redistributes proprietary CSI binaries.
 /// </summary>
 internal static class EtabsApiResolver
 {

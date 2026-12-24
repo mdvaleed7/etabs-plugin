@@ -12,12 +12,15 @@ internal sealed class BeamPlanForm : Form
     private sealed record Beam(string Name, string Label, string Section, Joint A, Joint B)
     {
         public int Group => Math.Abs(A.Y - B.Y) < 0.0001 ? 0 : Math.Abs(A.X - B.X) < 0.0001 ? 1 : 2;
-        public double X => Math.Min(A.X, B.X);
-        public double Y => Math.Min(A.Y, B.Y);
+        public double X => (A.X + B.X) / 2;
+        public double Y => (A.Y + B.Y) / 2;
     }
 
     private readonly cSapModel _model;
     private readonly ComboBox _story = new() { Width = 160, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox _verticalOrder = new() { Width = 200, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Y beam numbering order" };
+    private readonly NumericUpDown _lineTolerance = new() { Width = 75, Minimum = 0, Maximum = 5000, Value = 300, Increment = 50, AccessibleName = "Line tolerance in millimetres" };
+    private BeamPlanNumbering.Options _numbering = new(300, false);
     private readonly ListBox _list = new() { Dock = DockStyle.Left, Width = 270, HorizontalScrollbar = true };
     private readonly Panel _view = new() { Dock = DockStyle.Fill, AutoScroll = true };
     private readonly PictureBox _plan = new() { BackColor = Color.White };
@@ -41,6 +44,14 @@ internal sealed class BeamPlanForm : Form
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
         toolbar.Controls.Add(new Label { Text = "Story", AutoSize = true, Margin = new Padding(4, 7, 5, 0) });
         toolbar.Controls.Add(_story);
+        toolbar.Controls.Add(new Label { Text = "Y beams", AutoSize = true, Margin = new Padding(4, 7, 5, 0) });
+        _verticalOrder.Items.AddRange(["Columns left to right", "Rows bottom to top"]);
+        _verticalOrder.SelectedIndex = 0;
+        toolbar.Controls.Add(_verticalOrder);
+        toolbar.Controls.Add(new Label { Text = "Line tolerance (mm)", AutoSize = true, Margin = new Padding(4, 7, 5, 0) });
+        toolbar.Controls.Add(_lineTolerance);
+        _verticalOrder.SelectedIndexChanged += (_, _) => NumberingChanged();
+        _lineTolerance.ValueChanged += (_, _) => NumberingChanged();
         void Add(string caption, Action action)
         {
             var button = new Button { Text = caption, AutoSize = true };
@@ -96,13 +107,24 @@ internal sealed class BeamPlanForm : Form
         };
     }
 
-    private void Scan()
+    private void ClearScannedPlan()
     {
-        if (_story.SelectedItem is not string story) return;
         _beams = [];
         _list.Items.Clear();
         _results.Rows.Clear();
         _plan.Invalidate();
+    }
+
+    private void NumberingChanged()
+    {
+        ClearScannedPlan();
+        _status.Text = "Numbering settings changed. Scan beams again before detailing or export.";
+    }
+
+    private void Scan()
+    {
+        if (_story.SelectedItem is not string story) return;
+        ClearScannedPlan();
         try
         {
             UseWaitCursor = true;
@@ -111,7 +133,8 @@ internal sealed class BeamPlanForm : Form
             var frames = _model.FrameObj;
             if (frames.GetNameListOnStory(story, ref count, ref names) != 0 || (names?.Length ?? 0) != count)
                 throw new InvalidOperationException($"Cannot read frames on {story}.");
-            var geometry = new GeometricTopologyAnalyzer(_model, GravityUnits.From(_model.GetPresentUnits()));
+            var display = _model.GetPresentUnits();
+            var geometry = new GeometricTopologyAnalyzer(_model, GravityUnits.From(display));
             var beams = new List<Beam>();
             foreach (string name in names ?? [])
             {
@@ -130,8 +153,12 @@ internal sealed class BeamPlanForm : Form
                     beams.Add(new Beam(name, label, section, a, b));
             }
             if (beams.Count == 0) { _status.Text = $"No level beams on {story}."; return; }
-            _beams = beams.OrderBy(b => b.Group).ThenBy(b => b.Group == 1 ? b.X : b.Y)
-                .ThenBy(b => b.Group == 1 ? b.Y : b.X).ThenBy(b => b.Name, StringComparer.Ordinal).ToArray();
+            if (_model.GetPresentUnits() != display) throw new InvalidOperationException("Display units changed during the scan. Scan again.");
+            var settings = new BeamPlanNumbering.Options((double)_lineTolerance.Value, _verticalOrder.SelectedIndex == 1);
+            var order = BeamPlanNumbering.Order(beams.Select(b => new BeamPlanNumbering.Item(b.Name, b.Group, b.X, b.Y)), settings);
+            var byName = beams.ToDictionary(b => b.Name, StringComparer.Ordinal);
+            _beams = order.Select(id => byName[id]).ToArray();
+            _numbering = settings;
             var points = _beams.SelectMany(b => new[] { b.A, b.B }).ToArray();
             _minX = points.Min(p => p.X);
             _maxY = points.Max(p => p.Y);
@@ -144,9 +171,9 @@ internal sealed class BeamPlanForm : Form
                 _list.Items.Add($"B{k + 1}  {direction}   {b.Label} [{b.Name}]   {b.Section}");
             }
             Zoom(1);
-            _status.Text = $"{_beams.Length} level beams on {story}. Select one to read its ETABS concrete design summary.";
+            _status.Text = $"{_beams.Length} level beams on {story}. Draft marks only; ETABS labels unchanged. {_numbering.Description}.";
         }
-        catch (Exception ex) { _status.Text = ex.Message; }
+        catch (Exception ex) { ClearScannedPlan(); _status.Text = ex.Message; }
         finally { UseWaitCursor = false; }
     }
 
@@ -286,6 +313,7 @@ internal sealed class BeamPlanForm : Form
         using var font = new Font(Font, FontStyle.Bold);
         using var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString($"{_story.Text}  |  {_beams.Length} level beams  |  +X right, +Y up", font, Brushes.MidnightBlue, 6, 5);
+        g.DrawString($"Draft marks only | {_numbering.Description}", Font, Brushes.MidnightBlue, 6, 22);
         for (int i = 0; i < _beams.Length; i++)
         {
             var beam = _beams[i];
@@ -349,7 +377,8 @@ internal sealed class BeamPlanForm : Form
         Pair(9, "$ACADVER"); Pair(1, "AC1021"); Pair(9, "$INSUNITS"); Pair(70, 4); Pair(0, "ENDSEC");
         Pair(0, "SECTION"); Pair(2, "ENTITIES");
         var story = new string(_story.Text.Select(c => char.IsControl(c) ? ' ' : c).ToArray());
-        TextAt($"Beam plan | {story} | mm", _minX, _maxY + 0.6, 250);
+        TextAt($"Beam plan | {story} | mm | draft marks only", _minX, _maxY + 0.6, 250);
+        TextAt(_numbering.Description, _minX, _maxY + 0.35, 150);
         for (int i = 0; i < _beams.Length; i++)
         {
             var beam = _beams[i];

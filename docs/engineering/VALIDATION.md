@@ -1,3 +1,28 @@
+# Current source-development preview validation (2026-12-24)
+
+This snapshot supersedes earlier broad feature and compliance wording. It is NOT FOR CONSTRUCTION and is not a production release. Twenty reference workflows are represented; no complete end-to-end reference parity row is qualified.
+
+| Area | Verified evidence for selected previous private candidates or offline fixtures | Remains NOT CHECKED for this source preview |
+|---|---|---|
+| ETABS integration | Prior licensed ETABS 24 disposable-model GUI read/preview and native numerical benchmark; synthetic 20-storey 60-mode and five signed static reaction witnesses, aggregate mass | Current exact package/native GUI, independent full code/edition compliance, named element-mass row association |
+| Stiffness and tall checks | Offline jurisdiction/evidence guards, separate reviewed upper/lower-bound setup, native qualified read-only preview in earlier candidate | Native assignments, paired upper/lower-bound solves and code applicability |
+| Secondary beams | Earlier native primary-only model correctly had zero candidates; independent per-end topology and preservation tests; separate test-only I-end positive witness | Production write, positive two-end assignment and full structural qualification |
+| Automatic mesh | Native sample setting/element identity readback, archive replay and offline geometry/quality guards | Automatic native assignment, broader model/mesh coverage |
+| Loads and report | Offline signed equivalent loads, named shell set evidence and separate input/result report provenance, loading-diagram content and filtering | Native named-set table completeness, current exact native load assignment, rendering/pagination, DWG/CAD and OneNote |
+| Detailing | Offline beam numbering with configurable anchored bands/two vertical orders, stale-state control invalidation and drafting/calculation fixtures | Real ETABS scan, BBS/anchorage/congestion/constructibility, native CAD/Word/PDF rendering |
+
+## Executed on this exact staged source
+
+Windows .NET 8 Release plugin and ETABS24Checks build completed with zero warnings and errors. COM-independent engineering smoke passed, including report input provenance, named load sets, beam numbering, secondary per-end topology and signed equivalent loads. Typed, detail/report, mesh (9) and hub (40) offline checks passed. No ETABS attachment, native writes or package release occurred in this staging verification.
+
+## Evidence boundaries
+
+Offline build and regression can verify only the tested source path and analytical or mocked fixture. Read-only native evidence does not qualify an assignment, and separate test-only writes do not enable the shipping writer. No private model archive, commercial binary, licensed standard text or installer is published. No full product, design standard, or engineering result is certified.
+
+The current source includes synthetic test inputs only, including a generated tall-podium model plan and synthetic native mesh readback summaries; these do not represent customer models. Historical recorded checks below are not current production approval.
+
+---
+
 # Validation | 2026-12-21
 
 ## Master QA Report Traceability & GitHub Actions CI (`audit/optistruct-master-qa`)

@@ -97,6 +97,50 @@ internal static class ConfinementShorteningChecks
                ConfinementWallEngine.BuildHtmlReport(bigCol).Contains("IS 13920:2016"),
                $"Axial shortening fib MC2010 check failed: col={shFib.MaxColPostShorteningMm:F1}, wall={shFib.MaxWallPostShorteningMm:F1}, diff={shFib.MaxDifferentialMm:F1}, res={shFib.MaxResidualDiffMm:F1}");
 
+        // New fail-closed input checks, staged ledger and provenance (manufactured, no native model).
+        static bool Reject(Action a){try{a();return false;}catch(ArgumentException){return true;}}
+        Verify(Reject(()=>AxialShorteningEngine.Evaluate(new(),cols.Select((x,i)=>i==0?x with{AreaM2=double.NaN}:x).ToArray(),walls)),
+            "invalid area must fail rather than substitute");
+        Verify(Reject(()=>AxialShorteningEngine.Evaluate(new(),cols,walls.Select((x,i)=>i==0?x with{StoryName="wrong"}:x).ToArray())),
+            "unpaired stories rejected");
+        Verify(Reject(()=>AxialShorteningEngine.Evaluate(new(),cols.Select((x,i)=>i==1?x with{CumulativeDeadKN=999999}:x).ToArray(),walls)),
+            "nonmonotonic compression rejected rather than zero-clipped");
+        Verify(Reject(()=>AxialShorteningEngine.Evaluate(new ShorteningSettings{TargetTimeDays=20},cols,walls)),
+            "target date before specified stage rejected rather than extended");
+        var ca=new ShorteningSegmentInput("L1",3,40,.5,300,.02,100,100,0,0,10,20,20);
+        var wa=ca with{AreaM2=1.0};
+        var st=new ShorteningSettings{CreepModel=ConcreteCreepModel.Is456_2000,TargetTimeDays=20,InputProvenance="SYNTHETIC MANUFACTURED"};
+        var stage=AxialShorteningEngine.Evaluate(st,[ca],[wa]);
+        var er=AxialShorteningEngine.EcAtAgeMPa(40,20,CementStrengthClass.ClassN);
+        var expected=100000d/(.98*.5e6*er+.02*.5e6*200000)*3000;
+        Verify(Math.Abs(stage.Rows[0].ColPostElasticMm-expected)<1e-9&&stage.StageLedger.Count==2&&
+            stage.StageLedger[0].SdlIncrementKN==100&&stage.Rows[0].SlabCastDay==10&&stage.ScopeStatus.Contains("PRELIMINARY")&&
+            AxialShorteningEngine.ToDataTable(stage).Rows[0]["Input source"].ToString()!.Contains("SYNTHETIC"),
+            "explicit stage elastic increment and source ledger");
+        Verify(Reject(()=>AxialShorteningEngine.Evaluate(st,[ca with{SdlDay=null}],[wa])),"partial stage days rejected");
+        Verify(Reject(()=>ConfinementWallEngine.Design(new ConfinementInput{CandidateHoopDiasMm=[]})),"empty hoop candidates rejected");
+        var signed=ConfinementWallEngine.Design(new ConfinementInput{VuAnalysisX_KN=-600});
+        Verify(signed.DesignShearX_KN>=600,"negative signed analysis force cannot disappear");
+
+        string hash=new('a',64);
+        var basis=new ReviewedDuctileActions.Basis(hash,"IS 13920:2016 + Amendments 1-2","Synthetic explicit basis","Synthetic case roster");
+        var stories=new[]{new ReviewedDuctileActions.WallStorey("L1",0,3,5000,300,35,true,true),
+            new ReviewedDuctileActions.WallStorey("L2",3,6,5000,300,35,true,true),
+            new ReviewedDuctileActions.WallStorey("L3",6,9,5000,300,35,true,true)};
+        ReviewedDuctileActions.WallAction W(string story,string c,double m)=>new(story,c,hash,"Concurrent ULS",6000,m,0,true,"Synthetic concurrent");
+        var acts=new[]{W("L1","P",4000),W("L1","N",-1000),W("L2","P",2500),W("L2","N",-1000),W("L3","P",1000),W("L3","N",-1000)};
+        var br=ReviewedDuctileActions.WallBoundaryTriggers(basis,stories,["P","N"],acts);
+        Verify(br.Status=="BOUNDARY_TRIGGER_SCREEN_ONLY"&&br.Edges.Single(x=>x.Story=="L1"&&x.End=="Left").RequiredScreen&&
+            !br.Edges.Single(x=>x.Story=="L1"&&x.End=="Right").RequiredScreen&&br.Edges.Single(x=>x.Story=="L2"&&x.End=="Left").RequiredScreen&&
+            !br.Edges.Single(x=>x.Story=="L3"&&x.End=="Left").RequiredScreen,"signed wall edges and independent continuation/stop");
+        Verify(ReviewedDuctileActions.WallBoundaryTriggers(basis,stories,["P","N"],acts.Skip(1).ToArray()).Status=="NOT_CHECKED","missing concurrent wall case held");
+        var cd=new ReviewedDuctileActions.ColumnDirection(basis,"C1","X",4,100,240,150,500,["P","N"],
+            [new("P",hash,"Concurrent ULS",100,"Synthetic"),new("N",hash,"Concurrent ULS",-250,"Synthetic")],true,"Synthetic opposed beam capacities");
+        var cr=ReviewedDuctileActions.ColumnShearDemand(cd);
+        Verify(cr.Status=="CAPACITY_DESIGN_SHEAR_DEMAND_ONLY"&&Math.Abs(cr.RightSwayKN!.Value-210)<1e-9&&
+            Math.Abs(cr.LeftSwayKN!.Value-136.5)<1e-9&&cr.GoverningKN==250,"explicit both-sway beam capacity and signed analysis envelope");
+        Verify(ReviewedDuctileActions.ColumnShearDemand(cd with{BeamAHoggingKNm=0}).Status=="NOT_CHECKED","missing hogging capacity held");
+
         Console.WriteLine($"IS 13920 confinement, wall BE & fib MC2010 shortening checks OK (800col T{bigCol.HoopDiaMm}@{bigCol.SpacingInLoMm:F0}, WallBE Lb={wallBe.BoundaryLengthLbMm:F0}mm, ColShort={shFib.MaxColPostShorteningMm:F1}mm, ResDiff={shFib.MaxResidualDiffMm:F1}mm).");
     }
 }

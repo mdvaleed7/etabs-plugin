@@ -7,6 +7,8 @@ public enum TallCodeJurisdiction
     Eurocode_EC2_EC8
 }
 
+public enum IndianTallEditionBasis { CurrentDocumentsPending, Legacy2016Reference }
+
 public enum TallStructuralSystem
 {
     RcStructuralWallOrDual,
@@ -77,56 +79,60 @@ public sealed record TallCodeProfile(
     string UpperBoundModifierBasis,
     string LowerBoundModifierBasis)
 {
+    public IndianTallEditionBasis IndianEditionBasis { get; init; } = IndianTallEditionBasis.CurrentDocumentsPending;
+
     public static TallCodeProfile IndianStandards(
         string seismicZone = "III",
-        TallStructuralSystem system = TallStructuralSystem.RcStructuralWallOrDual)
+        TallStructuralSystem system = TallStructuralSystem.RcStructuralWallOrDual,
+        IndianTallEditionBasis edition = IndianTallEditionBasis.CurrentDocumentsPending)
     {
-        double maxSlenderness = (system, seismicZone.Trim().ToUpperInvariant()) switch
+        seismicZone = seismicZone?.Trim().ToUpperInvariant() ?? "";
+        if (seismicZone is not ("II" or "III" or "IV" or "V")) throw new ArgumentException("This reference profile covers legacy zones II–V only; a current edition hazard basis requires separately reviewed inputs.");
+        bool legacy = edition == IndianTallEditionBasis.Legacy2016Reference;
+        double maxSlenderness = (system,seismicZone.Trim().ToUpperInvariant()) switch
         {
-            (TallStructuralSystem.RcStructuralWallOrDual, "II" or "III") => 9.0,
-            (TallStructuralSystem.RcStructuralWallOrDual, "IV") => 8.0,
-            (TallStructuralSystem.RcStructuralWallOrDual, "V") => 6.0,
-            (TallStructuralSystem.RcMomentFrame, "II" or "III") => 5.0,
-            (TallStructuralSystem.RcMomentFrame, "IV") => 4.0,
-            _ => 4.0
+            // Table 2 distinguishes multiple wall/frame/tube systems. Generic wall/dual is not a qualified classification.
+            (TallStructuralSystem.RcMomentFrame,"II") => 5.0,
+            (TallStructuralSystem.RcMomentFrame,"III") => 4.0,
+            _ => double.NaN
         };
         double? minWallPct = seismicZone.Trim().ToUpperInvariant() == "II" ? null : 2.0;
 
         return new(
             Jurisdiction: TallCodeJurisdiction.Indian_IS16700,
-            ProfileId: $"IN_IS16700_2023_Z{seismicZone}",
-            DisplayName: $"Indian Standards (IS 16700:2023, Zone {seismicZone})",
-            GoverningStandards: "IS 16700:2023 | IS 1893 (Part 1):2016 | IS 13920:2016 | IS 456:2000 | IS 875 (Part 3):2015",
-            AmendmentsNote: "IS 16700:2023 Table 5/6 stiffness modifiers; IS 1893:2016 Table 5/6/7; IS 13920:2016 Cl. 6/7/10; IS 456:2000 Amd. 1-4.",
+            ProfileId: $"IN_IS16700_2023_Z{seismicZone}_{edition}",
+            DisplayName: $"Indian numerical reference ({edition}, zone {seismicZone})",
+            GoverningStandards: legacy ? "Legacy project reference: IS 16700:2023 base text | IS 1893 (Part 1):2016 | IS 13920:2016 | IS 456:2000 | IS 875 (Part 3):2015" : "Current documents pending: IS 16700:2023 + Amendment 1 (2025); IS 1893 Parts 1 & 5:2025; approved project editions required",
+            AmendmentsNote: "Base-edition numerical reference only; IS 16700 Amendment 1 (2025) and full project applicability pending; use separate issued-2025 modal/drift evidence review for verified Clauses 7.1.3.5, 7.2.2 and 8.3.3.2. Never present legacy arithmetic as current compliance.",
             SeismicDriftLimit: 0.004,
             SeismicDriftAmplification: 1.0,
-            WindStoryDriftLimit: 1.0 / 400.0,
+            WindStoryDriftLimit: 1.0 / 500.0,
             WindRoofDriftLimit: 1.0 / 500.0,
             SeismicDriftClause: "IS 1893 (Part 1):2016 Cl. 7.11.1.1 & IS 16700:2023 Cl. 5.4.1 (<= 0.004h at PSF=1.0)",
-            WindDriftClause: "IS 16700:2023 Cl. 5.4.1 (Story <= h/400; Roof <= H/500)",
+            WindDriftClause: "IS 16700:2023 Cl. 5.4.1 multi-storey 20-year wind story/roof h/500; reviewed SLS stiffness required",
             TorsionUsesMaxOverMin: true,
             TorsionIrregularityLimit: 1.50,
             TorsionExtremeLimit: 1.50,
             TorsionClause: "IS 1893 (Part 1):2016 Table 5 (Delta_max/Delta_min <= 1.50 AND T_theta <= Tx, Ty)",
-            SoftStoreyRatioLimit: 1.00,
-            SoftStoreyClause: "IS 1893 (Part 1):2016 Table 6 (Ki >= K_{i+1}; soft storey if < 70% above / 80% 3-avg)",
+            SoftStoreyRatioLimit: 0.70,
+            SoftStoreyClause: "IS 16700:2023 Cl. 5.3 adjacent stiffness screen only; strength and other irregularity criteria separately required",
             PDeltaNoAmpLimit: 0.10,
             PDeltaMaxLimit: 0.20,
             PDeltaDriftFactor: 1.0,
-            PDeltaClause: "IS 16700:2023 Cl. 6.4 (theta <= 0.10 no amp; <= 0.20 max)",
+            PDeltaClause: "IS 16700:2023 Cl. 7.3.10, theta = P*design drift/(V*h*R) <= 0.2; reviewed concurrent inputs required",
             MinTotalModalMassRatio: 0.90,
             MinFirstThreeModesRatio: 0.65,
             MaxFundamentalPeriodSec: 8.0,
-            MinPeriodSeparationRatio: 0.10,
+            MinPeriodSeparationRatio: seismicZone is "IV" or "V" ? 0.10 : null,
             MaxTorsionToTransPeriodRatio: 0.90,
             DynamicToStaticBaseShearTarget: 1.00,
-            ModalClause: "IS 1893 Cl. 7.7.5.2 (>=90% total, >=65% first 3) & IS 16700 Cl. 5.5.2 / 7.1.3 (T<=8s, T_theta<=0.9T)",
-            BaseShearClause: "IS 1893 Cl. 7.7.3 (100% static VB scaling) & Table 7 (min VB/W)",
+            ModalClause: "Legacy IS 1893 (Part 1):2016 Table 6(vii) (first 3 >=65% in each principal direction; period separation IV/V only); total mass Cl. 7.7.5.2; IS 16700:2023 base text Cl. 5.5.1/5.5.2",
+            BaseShearClause: "IS 1893:2016 reference scaling screen; IS 16700:2023 Table 4 minimum VB/W; adopted editions review",
             MaxPlanAspectRatio: 5.0,
             MaxSlendernessHOverB: maxSlenderness,
             MinOverturningFos: 1.50,
             MinWallDensityPercent: minWallPct,
-            GeometryClause: "IS 16700:2023 Cl. 5.2 Table 2 (H/B slenderness & L/B <= 5.0) & Cl. 5.4 (FOS >= 1.5)",
+            GeometryClause: "IS 16700:2023 Cl. 5.1.2/Table 2 and 5.2.2; overturning ratio is preliminary review, not statutory FOS",
             StrongColumnWeakBeamMinRatio: 1.40,
             ScwbClause: "IS 13920:2016 Cl. 7.2.1 (Sum Mc >= 1.4 * Sum Mb)",
             MaxColumnAxialRatio: 0.40,
@@ -142,7 +148,7 @@ public sealed record TallCodeProfile(
             UlsModifierBasis: "Tall ULS",
             SlsModifierBasis: "Tall SLS",
             UpperBoundModifierBasis: "Tall Upper Bound",
-            LowerBoundModifierBasis: "Tall Lower Bound");
+            LowerBoundModifierBasis: "Tall Lower Bound") { IndianEditionBasis = edition };
     }
 
     public static TallCodeProfile UsAciAsceStandards(
@@ -236,9 +242,9 @@ public sealed record TallCodeProfile(
             MaxFundamentalPeriodSec: null,
             MinPeriodSeparationRatio: null,
             MaxTorsionToTransPeriodRatio: null,
-            DynamicToStaticBaseShearTarget: 0.85,
+            DynamicToStaticBaseShearTarget: double.NaN,
             ModalClause: "EN 1998-1 Cl. 4.3.3.3.1(3) (>= 90% effective modal mass in each direction)",
-            BaseShearClause: "EN 1998-1 Cl. 4.3.3.3 (Dynamic base shear reference >= 85% lateral-force check)",
+            BaseShearClause: "Unverified 85% dynamic/static rule withheld; adopted EN 1998 and National Annex required",
             MaxPlanAspectRatio: 4.0, // EN 1998-1 Cl. 4.2.3.2(5): Lmax/Lmin <= 4 for plan regularity
             MaxSlendernessHOverB: 9.0,
             MinOverturningFos: 1.50,

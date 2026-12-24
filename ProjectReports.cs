@@ -59,12 +59,10 @@ public partial class Form1
 
     internal void AddToReport(DataTable table, DataTable? inputs)
     {
-        var model = Path.GetFileName(_sapModel?.GetModelFilename(true));
-        string context = string.IsNullOrWhiteSpace(model) ? "No saved model" : model;
-        if (_sapModel != null) context += " • " + _sapModel.GetPresentUnits();
+        // Acquisition provenance belongs to the table, not whichever model is active at export.
         var at = DateTimeOffset.Now;
-        var main = ReportSection.Capture(table, at, context);
-        var basis = inputs == null ? null : ReportSection.Capture(inputs, at, context);
+        var main = ReportSection.Capture(table, at, ReportSource.Describe(table));
+        var basis = inputs == null ? null : ReportSection.Capture(inputs, at, ReportSource.Describe(inputs));
         _sections.SelectedIndex = _sections.Items.Add(main);
         if (basis != null) _sections.Items.Add(basis);
     }

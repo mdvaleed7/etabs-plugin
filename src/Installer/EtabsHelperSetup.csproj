@@ -11,7 +11,7 @@
     <Product>EtabsHelper Setup</Product>
     <Authors>Anonymous</Authors>
     <Company>Anonymous</Company>
-    <Description>Windows Installer for EtabsHelper (Open-Source ETABS Structural Automation)</Description>
+    <Description>Windows Installer for EtabsHelper (ETABS Structural Automation Development Preview)</Description>
     <Version>2.1.0</Version>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>

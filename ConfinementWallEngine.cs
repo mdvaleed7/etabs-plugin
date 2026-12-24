@@ -114,12 +114,39 @@ public static class ConfinementWallEngine
 
     public static ConfinementResult Design(ConfinementInput inp)
     {
+        Validate(inp);
         return inp.Kind switch
         {
             ConfinementMemberKind.CircularColumn => DesignCircularColumn(inp),
             ConfinementMemberKind.ShearWallWithBoundaryElement => DesignShearWall(inp),
             _ => DesignRectangularColumn(inp)
         };
+    }
+
+    private static void Validate(ConfinementInput i)
+    {
+        if(i is null||string.IsNullOrWhiteSpace(i.MemberMark)||!Enum.IsDefined(i.Kind)||!Enum.IsDefined(i.TieArrangement)||
+            !new[]{i.WidthBMm,i.DepthDMm,i.ClearHeightMm,i.StoreyHeightMm,i.CoverToHoopMm,i.FckMPa,i.FyMainMPa,i.FyHoopMPa,
+                i.MinPracticalSpacingMm,i.SpacingStepMm,i.PuMaxKN,i.PuMinKN,i.VuAnalysisX_KN,i.VuAnalysisY_KN,i.SumBeamMomentCapX_KNm,
+                i.SumBeamMomentCapY_KNm,i.WallMuKNm,i.WallWebMomentCapMuvKNm}.All(double.IsFinite)||
+            i.WidthBMm<=0||i.DepthDMm<=0||i.ClearHeightMm<=0||i.StoreyHeightMm<=0||i.CoverToHoopMm<=0||i.FckMPa<20||
+            i.FyMainMPa<=0||i.FyHoopMPa<=0||i.MinPracticalSpacingMm<=0||i.SpacingStepMm<=0||i.PuMaxKN<0||i.PuMinKN>i.PuMaxKN||
+            i.SumBeamMomentCapX_KNm<0||i.SumBeamMomentCapY_KNm<0||i.WallWebMomentCapMuvKNm<0||
+            i.MainBarDiaMm<=0||i.MinMainBarDiaMm<=0||i.CandidateHoopDiasMm is not {Length:>0}||i.CandidateHoopDiasMm.Any(d=>d<=0)||
+            (i.FixedHoopDiaMm.HasValue&&i.FixedHoopDiaMm.Value<=0)||
+            (i.UserBoundaryLengthLbMm.HasValue&&(!double.IsFinite(i.UserBoundaryLengthLbMm.Value)||i.UserBoundaryLengthLbMm.Value<=0||i.UserBoundaryLengthLbMm.Value>i.DepthDMm/2)))
+            throw new ArgumentException("Invalid geometry, material, hoop candidate, compression envelope or moment capacity input; no default substitution.");
+        int hoop=i.FixedHoopDiaMm??i.CandidateHoopDiasMm.Min();
+        double inset=i.CoverToHoopMm+hoop+i.MainBarDiaMm/2.0;
+        if(Math.Min(i.WidthBMm,i.DepthDMm)<=2*inset)throw new ArgumentException("Hoops/main bars do not fit inside the concrete section.");
+        double gap=Math.Max(25,i.MainBarDiaMm);
+        if(i.Kind==ConfinementMemberKind.RectangularColumn&&(i.BarsAlongB<2||i.BarsAlongD<2||
+            (i.WidthBMm-2*inset)/(i.BarsAlongB-1)-i.MainBarDiaMm<gap||
+            (i.DepthDMm-2*inset)/(i.BarsAlongD-1)-i.MainBarDiaMm<gap))
+            throw new ArgumentException("Rectangular bar count or physical pitch/clear gap cannot fit reviewed section.");
+        if(i.Kind==ConfinementMemberKind.CircularColumn&&(i.BarsAlongB<6||Math.Abs(i.WidthBMm-i.DepthDMm)>1e-6||
+            (i.WidthBMm-2*inset)*Math.Sin(Math.PI/i.BarsAlongB)-i.MainBarDiaMm<gap))
+            throw new ArgumentException("Circular section needs equal diameters, at least six bars and physically usable clear gap.");
     }
 
     /// <summary>
@@ -249,7 +276,7 @@ public static class ConfinementWallEngine
                 MaxLinkPanelWidth(rd, first, pitchD, coreD, inp.MainBarDiaMm, dia));
             double sAsh = BarArea(dia) / Math.Max(1e-9, ashCoeff * hMax);
             double sProv = FloorStep(Math.Min(sAsh, s1Lim), inp.SpacingStepMm);
-            bool ok = dia >= minHoopDia && hMax <= 300.0001 && sProv >= Math.Min(inp.MinPracticalSpacingMm, FloorStep(s1Lim, inp.SpacingStepMm)) - 1e-6;
+            bool ok = dia >= minHoopDia && pitchB-inp.MainBarDiaMm>=Math.Max(25,inp.MainBarDiaMm) && pitchD-inp.MainBarDiaMm>=Math.Max(25,inp.MainBarDiaMm) && hMax <= 300.0001 && sProv >= Math.Min(inp.MinPracticalSpacingMm, FloorStep(s1Lim, inp.SpacingStepMm)) - 1e-6;
             if (ok || !foundOk)
             {
                 chosenDia = dia; chosenS1 = Math.Max(inp.SpacingStepMm, sProv); chosenH = hMax; chosenSAsh = sAsh;
@@ -279,8 +306,8 @@ public static class ConfinementWallEngine
         double hstM = Math.Max(0.5, inp.StoreyHeightMm / 1000.0);
         double vCapX = inp.SumBeamMomentCapX_KNm > 0 ? 1.4 * inp.SumBeamMomentCapX_KNm / hstM : 0;
         double vCapY = inp.SumBeamMomentCapY_KNm > 0 ? 1.4 * inp.SumBeamMomentCapY_KNm / hstM : 0;
-        double vuX = Math.Max(inp.VuAnalysisX_KN, vCapX);
-        double vuY = Math.Max(inp.VuAnalysisY_KN, vCapY);
+        double vuX = Math.Max(Math.Abs(inp.VuAnalysisX_KN), vCapX);
+        double vuY = Math.Max(Math.Abs(inp.VuAnalysisY_KN), vCapY);
         double delta = Math.Min(1.5, 1.0 + 3.0 * Math.Max(0.0, inp.PuMinKN) * 1000.0 / (ag * inp.FckMPa));
         double tauCMax = Is456TauCMax(inp.FckMPa);
         double sShearReq = double.PositiveInfinity;
@@ -369,7 +396,7 @@ public static class ConfinementWallEngine
             double sAsh = BarArea(dia) / Math.Max(1e-9, ashPerSReq);
             double sProv = FloorStep(Math.Min(sAsh, s1Lim), inp.SpacingStepMm);
             double sMinFloor = inp.CircularSpiral ? Math.Max(25.0, 3.0 * dia) : inp.MinPracticalSpacingMm;
-            bool ok = dia >= minHoopDia && sProv >= Math.Min(sMinFloor, FloorStep(s1Lim, inp.SpacingStepMm)) - 1e-6;
+            bool ok = dia >= minHoopDia && (diaCol-2*(c+dia+inp.MainBarDiaMm/2.0))*Math.Sin(Math.PI/nBars)-inp.MainBarDiaMm>=Math.Max(25,inp.MainBarDiaMm) && sProv >= Math.Min(sMinFloor, FloorStep(s1Lim, inp.SpacingStepMm)) - 1e-6;
             if (ok || !foundOk)
             {
                 chosenDia = dia; chosenS1 = Math.Max(inp.SpacingStepMm, sProv);
@@ -485,7 +512,7 @@ public static class ConfinementWallEngine
             double sLimBe = Math.Max(100.0, Math.Min(Math.Min(Math.Min(lbChosen, tw) / 3.0, 6.0 * dbMin), hMax <= 200.0001 ? 150.0 : 100.0));
             double sAsh = BarArea(dia) / Math.Max(1e-9, ashCoeff * hMax);
             double sProv = FloorStep(Math.Min(sAsh, sLimBe), inp.SpacingStepMm);
-            bool ok = hMax <= 300.0001 && sProv >= Math.Min(inp.MinPracticalSpacingMm, sLimBe) - 1e-6;
+            bool ok = dia>=Math.Max(6,(int)Math.Ceiling(db/4.0)) && pL-db>=Math.Max(25,db) && pT-db>=Math.Max(25,db) && hMax <= 300.0001 && sProv >= Math.Min(inp.MinPracticalSpacingMm, sLimBe) - 1e-6;
             if (ok || !confFound)
             {
                 chosenDia = dia; chosenS = Math.Max(inp.SpacingStepMm, sProv); chosenH = hMax;
@@ -534,11 +561,12 @@ public static class ConfinementWallEngine
 
     public static DataTable ToDataTable(ConfinementResult r)
     {
-        var t = new DataTable($"IS 13920 Confinement • {r.Input.MemberMark} ({(r.Passed ? "PASS" : "FAIL")})");
+        var t = new DataTable($"PRELIMINARY IS 13920 Confinement • {r.Input.MemberMark} ({(r.Passed ? "SCREEN ONLY" : "REVISE SCREEN")})");
         foreach (string col in new[] { "Check", "Formula / Basis", "Value", "Governing Clause", "Status" })
             t.Columns.Add(col);
+        t.Rows.Add("Engineering qualification","Legacy preliminary confinement/BE trial; no verified code basis, concurrent result roster, developed longitudinal steel, capacity shear or actual detailing.","NOT CHECKED","Independent EOR review required","NOT_CHECKED");
         foreach (var s in r.Steps)
-            t.Rows.Add(s.Check, s.FormulaOrBasis, s.Value, s.Clause, s.Status);
+            t.Rows.Add(s.Check, s.FormulaOrBasis, s.Value, s.Clause, s.Status.StartsWith("PASS",StringComparison.Ordinal)?"SCREEN_ONLY":s.Status);
         return t;
     }
 
@@ -553,16 +581,85 @@ public static class ConfinementWallEngine
         sb.AppendLine(".pass{color:#157347;font-weight:bold;} .fail{color:#b02a37;font-weight:bold;} .warn{color:#996515;font-weight:bold;}");
         sb.AppendLine("</style></head><body>");
         sb.AppendLine($"<h1>IS 13920:2016 Confinement &amp; Wall Boundary Report — {E(r.Input.MemberMark)}</h1>");
-        sb.AppendLine($"<div class='box'><b>Member:</b> {r.Input.Kind} | <b>Status:</b> {(r.Passed ? "PASS" : "FAIL")} | <b>Hoop:</b> T{r.HoopDiaMm} @ {r.SpacingInLoMm:F0} mm (l0={r.ConfiningZoneLengthLoMm:F0} mm, outside={r.SpacingOutsideLoMm:F0} mm) | <b>Weight:</b> {r.SteelWeightKgPerStorey:F1} kg/storey | <b>Generated UTC:</b> {DateTime.UtcNow:O}</div>");
+        sb.AppendLine($"<div class='box'><b>Member:</b> {r.Input.Kind} | <b>Status:</b> {(r.Passed ? "SCREEN ONLY" : "REVISE SCREEN")} | <b>Hoop:</b> T{r.HoopDiaMm} @ {r.SpacingInLoMm:F0} mm (l0={r.ConfiningZoneLengthLoMm:F0} mm, outside={r.SpacingOutsideLoMm:F0} mm) | <b>Weight:</b> {r.SteelWeightKgPerStorey:F1} kg/storey | <b>Generated UTC:</b> {DateTime.UtcNow:O}</div>");
+        sb.AppendLine("<p><b>NOT CHECKED FOR DESIGN:</b> legacy preliminary confinement/BE trial only; no verified actual concurrent action roster, capacity shear, boundary axial transfer, or reinforcement/detailing approval.</p>");
         sb.AppendLine("<table><thead><tr><th>Check</th><th>Formula / Basis</th><th>Value</th><th>Clause</th><th>Status</th></tr></thead><tbody>");
         foreach (var s in r.Steps)
         {
             string cls = s.Status == "FAIL" ? "fail" : (s.Status is "WARN" or "BE_REQUIRED" ? "warn" : "pass");
-            sb.AppendLine($"<tr><td>{E(s.Check)}</td><td>{E(s.FormulaOrBasis)}</td><td>{E(s.Value)}</td><td>{E(s.Clause)}</td><td class='{cls}'>{E(s.Status)}</td></tr>");
+            sb.AppendLine($"<tr><td>{E(s.Check)}</td><td>{E(s.FormulaOrBasis)}</td><td>{E(s.Value)}</td><td>{E(s.Clause)}</td><td class='{cls}'>{E(s.Status.StartsWith("PASS",StringComparison.Ordinal)?"SCREEN_ONLY":s.Status)}</td></tr>");
         }
         sb.AppendLine("</tbody></table>");
         sb.AppendLine("<p><i>Disclaimer: Automated IS 13920:2016 detailing aid. Verify bar congestion, lap/splice zones, hook extensions, and full seismic demand combinations independently with the Engineer of Record.</i></p>");
         sb.AppendLine("</body></html>");
         return sb.ToString();
+    }
+}
+
+/// <summary>Independent bounded signed wall edge trigger and column capacity-demand checks; no wall sizing or detailing authority.</summary>
+public static class ReviewedDuctileActions
+{
+    public sealed record Basis(string ModelSha256,string CodeEdition,string AdoptedAmendmentEvidence,string GeometryAndCaseReview)
+    {
+        public bool Valid=>ModelSha256 is {Length:64}&&ModelSha256.All(Uri.IsHexDigit)&&CodeEdition=="IS 13920:2016 + Amendments 1-2"&&
+            !string.IsNullOrWhiteSpace(AdoptedAmendmentEvidence)&&!string.IsNullOrWhiteSpace(GeometryAndCaseReview);
+    }
+    public sealed record WallStorey(string Story,double BottomM,double TopM,double LengthMm,double ThicknessMm,double FckMpa,bool SolidRectangularGrossSectionVerified,bool ContinuousWallVerified);
+    public sealed record WallAction(string Story,string Case,string ModelSha256,string State,double CompressionKN,double SignedMomentKNm,double OutOfPlaneMomentKNm,bool FactoredGravityAndEarthquakeVerified,string Evidence);
+    public sealed record BoundaryEdge(string Story,string End,string GoverningCase,double MaxCompressionMpa,double ThresholdMpa,bool RequiredScreen);
+    public sealed record BoundaryReport(string Status,BoundaryEdge[] Edges,string Reason);
+    public static BoundaryReport WallBoundaryTriggers(Basis basis,WallStorey[] storeys,string[] expectedCases,WallAction[] actions)
+    {
+        BoundaryReport Hold(string why)=>new("NOT_CHECKED",[],why);
+        bool F(params double[] x)=>x.All(double.IsFinite);
+        if(basis is null||!basis.Valid||storeys is not {Length:>0}||expectedCases is not {Length:>0}||actions is null||
+            expectedCases.Any(string.IsNullOrWhiteSpace)||expectedCases.Distinct().Count()!=expectedCases.Length||
+            storeys.Select(s=>s.Story).Distinct().Count()!=storeys.Length)
+            return Hold("Complete adopted code, exact model and concurrent case/storey roster required.");
+        var states=new List<BoundaryEdge>();bool left=false,right=false;
+        for(int i=0;i<storeys.Length;i++){
+            var s=storeys[i];
+            if(string.IsNullOrWhiteSpace(s.Story)||!F(s.BottomM,s.TopM,s.LengthMm,s.ThicknessMm,s.FckMpa)||s.TopM<=s.BottomM||
+                s.ThicknessMm<=0||s.LengthMm/s.ThicknessMm<4||s.FckMpa<20||
+                !s.SolidRectangularGrossSectionVerified||!s.ContinuousWallVerified||(i>0&&Math.Abs(s.BottomM-storeys[i-1].TopM)>1e-6))
+                return Hold("Only independently reviewed continuous solid rectangular wall gross sections and contiguous elevations supported.");
+            var cs=actions.Where(a=>a.Story==s.Story).ToArray();
+            if(cs.Length!=expectedCases.Length||!cs.Select(x=>x.Case).ToHashSet().SetEquals(expectedCases)||
+                cs.Any(x=>x.ModelSha256!=basis.ModelSha256||x.State!="Concurrent ULS"||!x.FactoredGravityAndEarthquakeVerified||
+                string.IsNullOrWhiteSpace(x.Evidence)||!F(x.CompressionKN,x.SignedMomentKNm,x.OutOfPlaneMomentKNm)||Math.Abs(x.OutOfPlaneMomentKNm)>1e-8))
+                return Hold("Missing or incompatible signed concurrent factored gravity + earthquake result; no envelope pairing or out-of-plane shortcut.");
+            double A=s.LengthMm*s.ThicknessMm,Z=s.ThicknessMm*s.LengthMm*s.LengthMm/6;
+            double Stress(WallAction a,int sign)=>a.CompressionKN*1000/A+sign*a.SignedMomentKNm*1e6/Z;
+            var l=cs.MaxBy(a=>Stress(a,1))!;var r=cs.MaxBy(a=>Stress(a,-1))!;
+            var sl=Stress(l,1);var sr=Stress(r,-1);var tl=(left ? .15 : .20)*s.FckMpa;var tr=(right ? .15 : .20)*s.FckMpa;
+            left=sl>=tl;right=sr>=tr; // conservative exact threshold and independent continuation from below
+            states.Add(new(s.Story,"Left",l.Case,sl,tl,left));states.Add(new(s.Story,"Right",r.Case,sr,tr,right));
+        }
+        if(actions.Length!=storeys.Length*expectedCases.Length)return Hold("Unexpected or duplicate storey/case result rows.");
+        return new("BOUNDARY_TRIGGER_SCREEN_ONLY",states.ToArray(),"IS13920 10.4.1 gross elastic signed edge compression; each boundary continuation separate. Actual boundary axial capacity, tie/confinement, shear, openings, splices and design not checked.");
+    }
+
+    public sealed record ColumnDirection(Basis Basis,string Member,string Axis,double StoreyHeightM,double BeamASaggingKNm,double BeamAHoggingKNm,
+        double BeamBSaggingKNm,double BeamBHoggingKNm,string[] ExpectedCases,ColumnAction[] Actions,
+        bool OpposingFramingAndPlasticHingeEquilibriumVerified,string BeamCapacityEvidence);
+    public sealed record ColumnAction(string Case,string ModelSha256,string State,double SignedAnalysisShearKN,string Evidence);
+    public sealed record CapacityDemand(string Status,double? AnalysisEnvelopeKN,double? RightSwayKN,double? LeftSwayKN,double? GoverningKN,string Reason);
+    public static CapacityDemand ColumnShearDemand(ColumnDirection q)
+    {
+        CapacityDemand Hold(string why)=>new("NOT_CHECKED",null,null,null,null,why);
+        if(q.Basis is null||!q.Basis.Valid||string.IsNullOrWhiteSpace(q.Member)||q.Axis is not ("X" or "Y")||
+            !new[]{q.StoreyHeightM,q.BeamASaggingKNm,q.BeamAHoggingKNm,q.BeamBSaggingKNm,q.BeamBHoggingKNm}.All(double.IsFinite)||
+            q.StoreyHeightM<=0||Math.Min(Math.Min(q.BeamASaggingKNm,q.BeamAHoggingKNm),Math.Min(q.BeamBSaggingKNm,q.BeamBHoggingKNm))<=0||
+            !q.OpposingFramingAndPlasticHingeEquilibriumVerified||string.IsNullOrWhiteSpace(q.BeamCapacityEvidence)||
+            q.ExpectedCases is not {Length:>0}||q.Actions is null||q.ExpectedCases.Any(string.IsNullOrWhiteSpace)||
+            q.ExpectedCases.Distinct().Count()!=q.ExpectedCases.Length||q.Actions.Length!=q.ExpectedCases.Length||
+            !q.Actions.Select(a=>a.Case).ToHashSet().SetEquals(q.ExpectedCases)||
+            q.Actions.Any(a=>a.ModelSha256!=q.Basis.ModelSha256||a.State!="Concurrent ULS"||!double.IsFinite(a.SignedAnalysisShearKN)||string.IsNullOrWhiteSpace(a.Evidence)))
+            return Hold("Reviewed actual opposed beam sagging/hogging capacities, storey height, same-model signed ULS roster and 7.5 applicability required.");
+        double anal=q.Actions.Max(a=>Math.Abs(a.SignedAnalysisShearKN));
+        double right=1.4*(q.BeamASaggingKNm+q.BeamBHoggingKNm)/q.StoreyHeightM;
+        double left=1.4*(q.BeamAHoggingKNm+q.BeamBSaggingKNm)/q.StoreyHeightM;
+        return new("CAPACITY_DESIGN_SHEAR_DEMAND_ONLY",anal,right,left,Math.Max(anal,Math.Max(right,left)),
+            "IS13920 7.5 opposing-sway moment equilibrium and signed analysis envelope; concrete/shear reinforcement capacity and detailing NOT CHECKED.");
     }
 }

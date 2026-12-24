@@ -163,7 +163,7 @@ internal static class InstallerEngine
         {
             string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{Program.AppName}.lnk");
             report($"Creating Desktop shortcut: {desktopLnk}");
-            ManageShortcut(desktopLnk, appExe, fullInstallDir, "EtabsHelper — Open-Source ETABS Structural Automation");
+            ManageShortcut(desktopLnk, appExe, fullInstallDir, "EtabsHelper — ETABS Structural Automation Development Preview");
         }
 
         // Start Menu shortcut
@@ -173,7 +173,7 @@ internal static class InstallerEngine
             Directory.CreateDirectory(startDir);
             string startLnk = Path.Combine(startDir, $"{Program.AppName}.lnk");
             report($"Creating Start Menu shortcut: {startLnk}");
-            ManageShortcut(startLnk, appExe, fullInstallDir, "EtabsHelper — Open-Source ETABS Structural Automation");
+            ManageShortcut(startLnk, appExe, fullInstallDir, "EtabsHelper — ETABS Structural Automation Development Preview");
         }
 
         // Per-user Windows Installed Apps entry (no Admin/UAC required)
@@ -324,7 +324,7 @@ internal sealed class SetupWizardForm : Form
 
         var title = new Label
         {
-            Text = $"{Program.AppName} Setup  (v{Program.AppVersion} — Open Source • Author: {Program.Publisher})",
+            Text = $"{Program.AppName} Setup  (v{Program.AppVersion} — Development Preview • Author: {Program.Publisher})",
             Font = new Font("Segoe UI", 12f, FontStyle.Bold),
             ForeColor = Color.FromArgb(15, 60, 110),
             Dock = DockStyle.Top, Height = 30

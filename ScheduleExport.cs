@@ -38,7 +38,7 @@ internal static partial class ScheduleExport
             if (ext is ".docx" or ".pdf")
             {
                 using var html = new StringWriter(CultureInfo.InvariantCulture);
-                WriteReport(html, title, rows, false);
+                WriteStandaloneReport(html, table, inputs, false);
                 WordReportExporter.Save(dialog.FileName, html.ToString());
                 return;
             }
@@ -52,7 +52,7 @@ internal static partial class ScheduleExport
                     else
                     {
                         using var writer = new StreamWriter(stream);
-                        if (ext == ".html") WriteReport(writer, title, rows, true);
+                        if (ext == ".html") WriteStandaloneReport(writer, table, inputs, true);
                         else WriteDxf(writer, title, rows);
                     }
                 }
@@ -128,9 +128,12 @@ internal static partial class ScheduleExport
         }
     }
 
-    private static void WriteReport(TextWriter writer, string title, string[][] rows, bool browser)
+    internal static void WriteStandaloneReport(TextWriter writer, DataTable table, DataTable? inputs, bool browser)
     {
-        string heading = WebUtility.HtmlEncode(title);
+        var at = DateTimeOffset.UtcNow;
+        var result = ReportSection.Capture(table, at, ReportSource.Describe(table));
+        var basis = inputs == null ? null : ReportSection.Capture(inputs, at, ReportSource.Describe(inputs));
+        string heading = WebUtility.HtmlEncode(result.Title);
         writer.WriteLine($$"""
             <!doctype html><html lang="en"><meta charset="utf-8"><title>{{heading}}</title>
             <style>
@@ -144,7 +147,15 @@ internal static partial class ScheduleExport
             """);
         if (browser) writer.WriteLine("<button onclick=\"window.print()\">Print / Save as PDF</button>");
         writer.WriteLine($"<h1>{heading}</h1>");
-        WriteReportTable(writer, title, rows, Notice);
+        writer.WriteLine($"<p>Generated {at.ToString("O", CultureInfo.InvariantCulture)} (UTC). Draft for review, NOT FOR CONSTRUCTION. Engineer of Record must verify results and applicability. Export adds no design checks.</p>");
+        void WriteSection(ReportSection section)
+        {
+            writer.WriteLine($"<h2>{WebUtility.HtmlEncode(section.Title)}</h2>");
+            WriteReportTable(writer, section.Title, section.Rows,
+                $"{Notice} Captured {section.At:O}; {section.Context} Snapshot SHA256={section.Digest}.");
+        }
+        WriteSection(result);
+        if (basis != null) WriteSection(basis);
         writer.WriteLine("</body></html>");
     }
 
