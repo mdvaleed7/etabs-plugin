@@ -39,8 +39,10 @@ internal sealed class GroupedConfinementForm:Form
     private readonly DataGridView register=Grid(),envelope=Grid(),quantity=Grid();
     private readonly TabControl tabs=new(){Dock=DockStyle.Fill};
     private Result? result;
+    private GroupedActionImport.Capture? imported;
+    private GroupedActionImport.Target[] Targets()=>members.Select(m=>new GroupedActionImport.Target(m.Id,m.Story,"Column",m.Cage.Geometry.Width,m.Cage.Geometry.Depth,Signature(m))).ToArray();
     private static DataGridView Grid()=>new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
-    public GroupedConfinementForm()
+    public GroupedConfinementForm(ETABSv1.cSapModel? model=null)
     {
         Text="Grouped confinement review • exact compatible sections";Size=new(1320,800);MinimumSize=new(900,620);StartPosition=FormStartPosition.CenterParent;
         editor.SelectedObject=input;
@@ -50,7 +52,16 @@ internal sealed class GroupedConfinementForm:Form
         tabs.TabPages.Add(new TabPage("Groups"){Controls={register}});tabs.TabPages.Add(new TabPage("Signed extrema"){Controls={envelope}});tabs.TabPages.Add(new TabPage("Quantities"){Controls={quantity}});
         var tools=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(6)};
         void Btn(string title,System.Action work){var b=new Button{Text=title,AutoSize=true};b.Click+=(_,_)=>{try{work();}catch(Exception ex){status.Text=ex.Message;}};tools.Controls.Add(b);}
-        Btn("Review / add member cage…",Add);Btn("Remove selected member",()=>{if(list.SelectedIndex<0)return;members.RemoveAt(list.SelectedIndex);RefreshList();Clear();});
+        Btn("Review / add member cage…",Add);Btn("Remove selected member",()=>{if(list.SelectedIndex<0)return;members.RemoveAt(list.SelectedIndex);DropImportedSnapshot();RefreshList();Clear();});
+        if(model!=null)Btn("Import verified native column actions…",()=>{
+            if(members.Any(m=>m.Cage.Geometry.Kind!="Column"))throw new InvalidDataException("Only independent rectangular columns supported in this import. Individual wall boundaries and circular columns require independent manual evidence.");
+            using var d=new GroupedActionImportForm(model,Targets());
+            if(d.ShowDialog(this)!=DialogResult.OK||d.Accepted==null)return;
+            imported=d.Accepted;expected.ReadOnly=rows.ReadOnly=true;expected.Text=GroupedActionImport.KeysTsv(d.Accepted);rows.Text=GroupedActionImport.ActionsTsv(d.Accepted);
+            basis.Text="Reviewed native source snapshot "+d.Accepted.Digest+"; verify applicability before comparing reinforcement.";
+            status.Text="Native snapshot locked against manual edits. Review original actions and build groups; capacity is separate.";
+        });
+        Btn("Clear imported / manual action rows",()=>{imported=null;expected.ReadOnly=rows.ReadOnly=false;expected.Clear();rows.Clear();basis.Clear();Clear();});
         tools.Controls.Add(new Label{Text="Overall reviewed source basis",AutoSize=true});tools.Controls.Add(basis);tools.Controls.Add(reviewed);
         Btn("Build exact groups",BuildGroups);Btn("Compare / select group cage options…",EditGroup);tools.Controls.AddRange([save,report]);
         save.Click+=(_,_)=>Save();report.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Register,result.Basis);};
@@ -58,6 +69,7 @@ internal sealed class GroupedConfinementForm:Form
         Controls.AddRange([tabs,left,tools,status]);status.Text="Review each member independently; only exact matching geometry/material/axes are grouped. Trial numbers must be replaced. No code or fabrication approval.";
     }
     private void Clear(bool uncheck=true){if(uncheck)reviewed.Checked=false;result=null;register.DataSource=envelope.DataSource=quantity.DataSource=null;save.Enabled=report.Enabled=false;}
+    private void DropImportedSnapshot(){if(!rows.ReadOnly)return;imported=null;expected.ReadOnly=rows.ReadOnly=false;expected.Clear();rows.Clear();basis.Clear();}
     private void RefreshList(){list.Items.Clear();foreach(var m in members)list.Items.Add(m.Id+" | "+m.Story+" | "+m.Cage.Geometry.Kind+" | "+m.Cage.Geometry.Width+" x "+m.Cage.Geometry.Depth);}
     private void Add()
     {
@@ -71,7 +83,7 @@ internal sealed class GroupedConfinementForm:Form
         using var d=new MixedPerimeterForm(geo,dia,input.ActualSourceRevision,"Accept reviewed group member");
         if(d.ShowDialog(this)!=DialogResult.OK||d.AcceptedResult==null)return;
         var m=new Member(input.MemberId,input.Story,input.MaterialsAndGrades,input.ReviewedLocalAxes,input.ActualSourceRevision,d.AcceptedResult);
-        if(old!=null)members[members.IndexOf(old)]=m;else members.Add(m);RefreshList();Clear();status.Text=$"{members.Count} independently reviewed members captured. Add more or define exact action roster and build.";
+        if(old!=null)members[members.IndexOf(old)]=m;else members.Add(m);DropImportedSnapshot();RefreshList();Clear();status.Text=$"{members.Count} independently reviewed members captured. Add more or define exact action roster and build.";
     }
     private void EditGroup()
     {
@@ -89,7 +101,7 @@ internal sealed class GroupedConfinementForm:Form
     }
     private void BuildGroups()
     {
-        Clear(false);double Num(string s)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var v)&&double.IsFinite(v)?v:throw new InvalidDataException("Use explicit finite dot-decimal actions in kN/kNm.");
+        Clear(false);if(imported!=null)GroupedActionImport.ValidateGroupAxes(Targets(),imported.Source.Entities);double Num(string s)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var v)&&double.IsFinite(v)?v:throw new InvalidDataException("Use explicit finite dot-decimal actions in kN/kNm.");
         var keys=Lines(expected.Text,3).Select(v=>new Key(v[0],v[1],v[2])).ToArray();
         var actions=Lines(rows.Text,11).Select(v=>new GroupedConfinementReview.Action(v[0],new(v[1],v[2],v[3]),Num(v[4]),Num(v[5]),Num(v[6]),Num(v[7]),Num(v[8]),Num(v[9]),v[10])).ToArray();
         result=GroupedConfinementReview.Build(members.ToArray(),keys,actions,basis.Text,reviewed.Checked);

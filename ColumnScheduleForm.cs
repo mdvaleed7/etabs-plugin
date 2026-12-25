@@ -53,8 +53,8 @@ public sealed class ColumnScheduleForm : Form
         });
         if(model!=null) ActionButton("Connected joint capacities…",()=>{using var dialog=new ConnectedJointForm(model);dialog.ShowDialog(this);});
         ActionButton("Full wall / web detailing…",()=>{using var dialog=new WallWebForm();dialog.ShowDialog(this);});
-        ActionButton("Grouped full wall assemblies…",()=>{using var dialog=new WallAssemblyGroupForm();dialog.ShowDialog(this);});
-        ActionButton("Grouped confinement review…",()=>{using var dialog=new GroupedConfinementForm();dialog.ShowDialog(this);});
+        ActionButton("Grouped full wall assemblies…",()=>{using var dialog=new WallAssemblyGroupForm(_model);dialog.ShowDialog(this);});
+        ActionButton("Grouped confinement review…",()=>{using var dialog=new GroupedConfinementForm(_model);dialog.ShowDialog(this);});
         if(model!=null) ActionButton("Connected confinement trial…",()=>{using var dialog=new ConnectedConfinementForm(model);dialog.ShowDialog(this);});
         ActionButton("New", () => Edit(new Member { Mark = $"C{_items.Count + 1}" }));
         ActionButton("Add", () => Commit(false));

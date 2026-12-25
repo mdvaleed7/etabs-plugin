@@ -24,13 +24,14 @@ namespace ETABSv1
 }
 namespace CSiNET8PluginExample1
 {
-    internal static class ModelAssignmentReview { internal static DataTable NamedMassEvidence(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable EffectiveModifiers(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable Mass(ETABSv1.cSapModel m)=>throw new NotSupportedException(); }
+    internal static class ModelAssignmentReview { internal static DataTable NamedMassEvidence(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable Modifiers(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable EffectiveModifiers(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable Mass(ETABSv1.cSapModel m)=>throw new NotSupportedException(); }
     internal sealed class GravityUnits { public double Metres=>throw new NotSupportedException(); public double Kilonewtons=>throw new NotSupportedException();public static GravityUnits From(string s)=>throw new NotSupportedException(); public static GravityUnits From(ETABSv1.eUnits u)=>throw new NotSupportedException(); }
+    internal static class LegacyDialogPresentation { internal static bool IsDark(Form f)=>throw new NotSupportedException();internal static void Show(Form f,IntPtr h,bool dark)=>throw new NotSupportedException(); }
     internal sealed partial class SetupReviewForm:Form
     {
         internal SetupReviewForm(ETABSv1.cSapModel m,int step)=>throw new NotSupportedException();
         private readonly ETABSv1.cSapModel _model=new();
-        private readonly Label _note=new();
+        private readonly Label _note=new();private readonly Label _status=new();private readonly string? _initialModifierBasis=null;
         private readonly string _file="",_units="";
         private static void Check(int c,string msg)=>throw new NotSupportedException();
         private static void Require(bool test,string msg)=>throw new NotSupportedException();
@@ -47,7 +48,7 @@ namespace CSiNET8PluginExample1
         private void NextLine()=>throw new NotSupportedException();
         private void Command(string title,Action action,bool preserveReadOnly=false)=>throw new NotSupportedException();
         private void Present(DataTable data,string description,Action? write=null)=>throw new NotSupportedException();
-        private void Snapshot()=>throw new NotSupportedException();
+        private static bool Same(double[] a,double[] b)=>throw new NotSupportedException();private static void WriteText(string a,string b)=>throw new NotSupportedException();private void Snapshot()=>throw new NotSupportedException();
         private void CheckSnapshot()=>throw new NotSupportedException();
     }
 }

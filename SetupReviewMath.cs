@@ -75,7 +75,7 @@ internal static class SetupReviewMath
     internal static readonly string[] ModifierBases =
     [
         // Indian — IS 16700:2023 Table 5 & Table 6 + IS 1893:2016
-        "Tall ULS", "Tall SLS", "Tall Upper Bound", "Tall Lower Bound", "Frame ULS",
+        "Tall ULS", "Tall SLS", IsStiffnessReview.CustomBasis, "Tall Upper Bound", "Tall Lower Bound", "Frame ULS",
         // US — ACI 318-19 Table 6.6.3.1.1(a)/(b) + TBI / LATBSDC Backstay Sensitivity
         "ACI 318 ULS (Cracked Wall)", "ACI 318 ULS (Uncracked Wall)", "ACI 318 SLS", "ACI Backstay Upper", "ACI Backstay Lower",
         // Eurocode — EN 1998-1 Cl. 4.3.1(7) & EN 1992-1-1
@@ -92,7 +92,7 @@ internal static class SetupReviewMath
         internal void Validate()
         {
             if (Category is not ("Beam" or "Column" or "Wall" or "Slab") ||
-                !ModifierBases.Contains(Basis) ||
+                !ModifierBases.Contains(Basis) || IsStiffnessReview.IsCustom(Basis) ||
                 new[] { BendingFactor, Axial, Shear, Torsion }.Any(v => v is < .001m or > 10m || decimal.Round(v, 3) != v))
                 throw new InvalidDataException("Invalid profile. Use a supported category, basis, and factors from 0.001 to 10.000.");
         }

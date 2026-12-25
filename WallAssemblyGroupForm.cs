@@ -13,8 +13,10 @@ internal sealed class WallAssemblyGroupForm:Form
     private readonly DataGridView register=Grid(),envelope=Grid(),quantity=Grid();
     private readonly Button save=new(){Text="Export whole-wall grouped XLSX/DXF/SVG ZIP…",AutoSize=true,Enabled=false},report=new(){Text="Register + basis to report…",AutoSize=true,Enabled=false};
     private Result? result;
+    private GroupedActionImport.Capture? imported;
+    private GroupedActionImport.Target[] Targets()=>members.Select(m=>new GroupedActionImport.Target(m.Id,m.Story,"WallPier",m.Wall.Geometry.Length,m.Wall.Geometry.Thickness,Signature(m))).ToArray();
     private static DataGridView Grid()=>new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
-    internal WallAssemblyGroupForm()
+    internal WallAssemblyGroupForm(ETABSv1.cSapModel? model=null)
     {
         Text="Reviewed whole-wall assembly grouping (two distinct boundary cages + web)";Size=new(1320,780);MinimumSize=new(900,600);
         var tabs=new TabControl{Dock=DockStyle.Fill};
@@ -24,25 +26,34 @@ internal sealed class WallAssemblyGroupForm:Form
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(6)};
         void Field(string name,TextBox box){bar.Controls.Add(new Label{Text=name,AutoSize=true});bar.Controls.Add(box);}
         void Btn(string name,Action act){var b=new Button{Text=name,AutoSize=true};b.Click+=(_,_)=>{try{act();}catch(Exception ex){status.Text=ex.Message;}};bar.Controls.Add(b);}
-        Field("New member story",story);Field("Materials/grades",material);Field("Reviewed local axes",axes);Btn("Review and add full wall…",Add);Btn("Remove selected",()=>{if(roster.SelectedIndex<0)return;members.RemoveAt(roster.SelectedIndex);RefreshRoster();Clear();});
+        Field("New member story",story);Field("Materials/grades",material);Field("Reviewed local axes",axes);Btn("Review and add full wall…",Add);Btn("Remove selected",()=>{if(roster.SelectedIndex<0)return;members.RemoveAt(roster.SelectedIndex);DropImportedSnapshot();RefreshRoster();Clear();});
+        if(model!=null)Btn("Import verified native whole-pier actions…",()=>{
+            using var d=new GroupedActionImportForm(model,Targets());
+            if(d.ShowDialog(this)!=DialogResult.OK||d.Accepted==null)return;
+            imported=d.Accepted;keys.ReadOnly=actions.ReadOnly=true;keys.Text=GroupedActionImport.KeysTsv(d.Accepted);actions.Text=GroupedActionImport.ActionsTsv(d.Accepted);
+            basis.Text="Reviewed native whole-pier source snapshot "+d.Accepted.Digest+"; actual assembly mapping reviewed separately.";
+            status.Text="Original local whole-pier snapshot locked against edits. Review geometry/axes and build groups; capacity is separate.";
+        });
+        Btn("Clear imported / manual action rows",()=>{imported=null;keys.ReadOnly=actions.ReadOnly=false;keys.Clear();actions.Clear();basis.Clear();Clear();});
         Field("Overall source/review basis",basis);bar.Controls.Add(review);Btn("Build exact whole-wall groups",BuildGroups);bar.Controls.AddRange([save,report]);
         save.Click+=(_,_)=>Save();report.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Register,result.Basis);};
         foreach(var t in new[]{basis,keys,actions})t.TextChanged+=(_,_)=>Clear();review.CheckedChanged+=(_,_)=>{if(!review.Checked)Clear(false);};
         Controls.AddRange([tabs,roster,bar,status]);status.Text="Review each entire wall independently. Matching wall dimensions alone do not establish compatibility; both cages and actual web must match.";
     }
     private void Clear(bool uncheck=true){if(uncheck)review.Checked=false;result=null;register.DataSource=envelope.DataSource=quantity.DataSource=null;save.Enabled=report.Enabled=false;}
+    private void DropImportedSnapshot(){if(!actions.ReadOnly)return;imported=null;keys.ReadOnly=actions.ReadOnly=false;keys.Clear();actions.Clear();basis.Clear();}
     private void RefreshRoster(){roster.Items.Clear();foreach(var m in members)roster.Items.Add(m.Id+" | "+m.Story+" | "+m.Wall.Geometry.Length+" × "+m.Wall.Geometry.Thickness);}
     private void Add()
     {
         if(new[]{story.Text,material.Text,axes.Text}.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException("Member story, materials/grades and actual axes required.");
         using var d=new WallWebForm(true);if(d.ShowDialog(this)!=DialogResult.OK||d.AcceptedResult==null)return;
         var w=d.AcceptedResult;if(members.Any(x=>x.Id.Equals(w.Geometry.Mark,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Duplicate wall mark; remove prior capture before replacing.");
-        members.Add(new(w.Geometry.Mark,story.Text,material.Text,axes.Text,w.Inputs.Source,w));RefreshRoster();Clear();
+        members.Add(new(w.Geometry.Mark,story.Text,material.Text,axes.Text,w.Inputs.Source,w));DropImportedSnapshot();RefreshRoster();Clear();
         status.Text=members.Count+" independently reviewed full-wall captures. Add further assemblies or build exact groups.";
     }
     private void BuildGroups()
     {
-        Clear(false);
+        Clear(false);if(imported!=null)GroupedActionImport.ValidateGroupAxes(Targets(),imported.Source.Entities);
         string[][] Rows(string text,int n){var lines=text.Split(['\r','\n'],StringSplitOptions.RemoveEmptyEntries).Select(l=>l.Split('\t').Select(v=>v.Trim()).ToArray()).ToArray();if(lines.Any(l=>l.Length!=n||l.Any(string.IsNullOrWhiteSpace)))throw new InvalidDataException("Invalid exact TSV roster.");return lines;}
         double N(string s)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out var v)&&double.IsFinite(v)?v:throw new InvalidDataException("Use finite invariant numeric actions.");
         var expected=Rows(keys.Text,3).Select(a=>new GroupedConfinementReview.Key(a[0],a[1],a[2])).ToArray();

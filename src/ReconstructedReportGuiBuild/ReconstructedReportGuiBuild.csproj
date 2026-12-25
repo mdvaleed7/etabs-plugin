@@ -38,4 +38,25 @@
 <ItemGroup><Compile Include="../../GroupCageOptionsForm.cs" Link="GroupCageOptionsForm.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../WallAssemblyGroupForm.cs" Link="WallAssemblyGroupForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedActionImport.cs" Link="GroupedActionImport.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedActionNativePort.cs" Link="GroupedActionNativePort.cs"/><Compile Include="../../GroupedActionImportForm.cs" Link="GroupedActionImportForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedElasticApplyWorkflow.cs" Link="StagedElasticApplyWorkflow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedElasticNativePort.cs" Link="StagedElasticNativePort.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamAciDevelopmentReview.cs" Link="BeamAciDevelopmentReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedAciSmfReview.cs" Link="ConnectedAciSmfReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../AciColumnNominalReview.cs" Link="AciColumnNominalReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedIsPmEnvelope.cs" Link="ConnectedIsPmEnvelope.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SetupReviewModifiers.cs" Link="SetupReviewModifiers.cs"/><Compile Include="../../TallBoundStudy.cs" Link="TallBoundStudy.cs"/><Compile Include="../../TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs"/><Compile Include="../../TallBoundStudyForm.cs" Link="TallBoundStudyForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsBackstayBoundPlan.cs" Link="IsBackstayBoundPlan.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsBackstayBoundPlanForm.cs" Link="IsBackstayBoundPlanForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsTallStabilityReview.cs" Link="IsTallStabilityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsTallStabilityForm.cs" Link="IsTallStabilityForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatReview.cs" Link="SlabMatReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatReviewForm.cs" Link="SlabMatReviewForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatPackage.cs" Link="SlabMatPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverForm.cs" Link="SlabCantileverForm.cs"/><Compile Include="../../SlabCantileverPackage.cs" Link="SlabCantileverPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripForm.cs" Link="SlabFlatStripForm.cs"/><Compile Include="../../SlabFlatStripPackage.cs" Link="SlabFlatStripPackage.cs"/></ItemGroup>
 </Project>

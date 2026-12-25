@@ -13,7 +13,7 @@ internal static class StagedAssignmentEvidence
     private static InvalidDataException Bad(string s)=>new("Staged setup NOT CHECKED: "+s);
     private static bool Fin(double d)=>double.IsFinite(d);
     private static string Hash(object x)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(x)));
-    private static NativeOperation Canonical(NativeOperation o)
+    internal static NativeOperation Canonical(NativeOperation o)
     {
         if(o.Code is not(1 or 2 or 3 or 4)||o.ObjectType!="Group"||string.IsNullOrWhiteSpace(o.ObjectName))throw Bad("Unsupported native operation/object target; only group add/remove/load operations have documented mapping in this bounded route.");
         if(o.Code==1){if(!Fin(o.Age)||o.Age<0)throw Bad("Invalid native adding age.");return o with{LoadType="",LoadName="",Factor=0};}
@@ -68,6 +68,15 @@ internal static class StagedAssignmentEvidence
         }
         if(active.Count==0||!loaded.SetEquals(added))throw Bad("Final active groups and explicit positive load per added group required.");
         return new{snap.Options,Stages=snap.Stages.Select(s=>new{s.Number,s.Duration,s.Output,s.OutputName,Operations=s.Operations.Select(Canonical)})};
+    }
+    internal static void MatchElastic(CaseSnapshot actual,NativeStage[] expected,string name,int geom)
+    {
+        _=CanonicalSnapshot(actual);
+        if(actual.Name!=name||actual.Timed||actual.Options.Geom!=geom||actual.Options.SaveOption!=1||actual.Options.MinSteps!=1||actual.Options.MinTimeSteps!=1||
+            actual.Stages.Length!=expected.Length||!actual.Stages.Zip(expected).All(p=>p.First.Number==p.Second.Number&&p.First.Duration==p.Second.Duration&&
+                p.First.Output==p.Second.Output&&p.First.OutputName==p.Second.OutputName&&p.First.Comment==p.Second.Comment&&
+                p.First.Operations.Select(Canonical).SequenceEqual(p.Second.Operations.Select(Canonical))))
+            throw Bad("Created elastic case readback differs from exact reviewed stage/control plan.");
     }
     internal static string Compare(CaseSnapshot a,CaseSnapshot b)
     {

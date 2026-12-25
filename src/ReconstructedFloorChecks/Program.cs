@@ -42,3 +42,13 @@ StagedAssignmentChecks.Run();
 
 RecoveryMergeChecks.Run();
 EvidenceMeshExportChecks.Run();
+StagedElasticApplyChecks.Run();
+
+IsStiffnessChecks.Run();
+
+IsBackstayChecks.Run();
+
+IsTallStabilityChecks.Run();
+SlabMatChecks.Run();
+SlabCantileverChecks.Run();
+FlatSlabStripChecks.Run();

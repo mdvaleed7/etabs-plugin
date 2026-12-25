@@ -7,16 +7,16 @@ internal sealed class StagedConstructionPlanForm:Form
 {
     private readonly cSapModel _model;
     private readonly TextBox _names=new(){Width=260},_elastic=new(){Width=110},_timed=new(){Width=110},_basis=new(){Width=330};
-    private readonly CheckBox _review=new(){Text="Reviewed inputs; plan only",AutoSize=true};
+    private readonly CheckBox _review=new(){Text="Reviewed plan inputs",AutoSize=true};
     private readonly Label _status=new(){Dock=DockStyle.Bottom,Height=65,AutoEllipsis=true};
     private readonly TabControl _tabs=new(){Dock=DockStyle.Fill};
     private readonly DataTable _materials=Table("Material settings","Material","Strength MPa","E28 MPa","Strength basis (cube/cylinder)","Time model","Cement","RH %","h0 mm","Creep factor","Shrink factor","Drying start age d","Minimum load age d","Strength gain (Yes/No)","Evidence");
     private readonly DataTable _stages=Table("Stages","Number","Label","Duration days","Output (Yes/No)");
     private readonly DataTable _operations=Table("Operations","Stage","Sequence","Operation (Add/Load/Remove/Wait)","Group","Pattern","Increment factor","Cast day (Add only)","Evidence");
-    private readonly DataGridView _mapped=Grid(true),_pairRead=Grid(true);
+    private readonly DataGridView _mapped=Grid(true),_pairRead=Grid(true),_created=Grid(true);
     private readonly DataGridView _materialGrid=Grid(false),_stageGrid=Grid(false),_opGrid=Grid(false),_inventory=Grid(true),_result=Grid(true),_raw=Grid(true);
     private readonly Button _export=new(){Text="Export staged plan HTML…",AutoSize=true,Enabled=false},
-        _schedule=new(){Text="Export register…",AutoSize=true,Enabled=false};
+        _schedule=new(){Text="Export register…",AutoSize=true,Enabled=false},_applyElastic=new(){Text="Create reviewed elastic case…",AutoSize=true,Enabled=false},_receipt=new(){Text="Export elastic receipt…",AutoSize=true,Enabled=false};
     private ReportSource? _source;
     private Group[] _groups=[];
     private HashSet<string> _patterns=new(StringComparer.Ordinal),_existingCases=new(StringComparer.OrdinalIgnoreCase);
@@ -33,11 +33,11 @@ internal sealed class StagedConstructionPlanForm:Form
         var raw=new Button{Text="Read native time-dependent fields",AutoSize=true};bar.Controls.Add(raw);
         var readPair=new Button{Text="Read existing staged pair…",AutoSize=true};bar.Controls.Add(readPair);
         var build=new Button{Text="Review paired plan",AutoSize=true};
-        bar.Controls.AddRange([_review,build,_schedule,_export]);
+        bar.Controls.AddRange([_review,build,_schedule,_export,_applyElastic,_receipt]);
         void Page(string name,DataGridView grid,DataTable? data=null){if(data!=null)grid.DataSource=data;_tabs.TabPages.Add(new TabPage(name){Controls={grid}});}
         Page("1 Exact source groups",_inventory);Page("2 Reviewed material settings",_materialGrid,_materials);
         Page("3 Stage durations / output",_stageGrid,_stages);Page("4 Ordered operations",_opGrid,_operations);
-        Page("5 Paired plan",_result);Page("Native material fields (read-only)",_raw);Page("CSI authoring map (no write)",_mapped);Page("Existing paired setup readback",_pairRead);
+        Page("5 Paired plan",_result);Page("Native material fields (read-only)",_raw);Page("CSI authoring map (no write)",_mapped);Page("Existing paired setup readback",_pairRead);Page("Created elastic case receipt",_created);
         foreach(var grid in new[]{_materialGrid,_stageGrid,_opGrid})
         {
             grid.CellBeginEdit+=(_,_)=>{_review.Checked=false;ClearPlan();};
@@ -52,6 +52,8 @@ internal sealed class StagedConstructionPlanForm:Form
         raw.Click+=(_,_)=>Guard(ReadRaw);
         readPair.Click+=(_,_)=>Guard(()=>{_pairRead.DataSource=null;var pair=StagedAssignmentNative.ReadPair(_model,_elastic.Text.Trim(),_timed.Text.Trim());_pairRead.DataSource=pair.Detail;_tabs.SelectedIndex=7;_status.Text="Compared native stage setup and options only; actual time material properties and engineering analysis NOT CHECKED.";ScheduleExport.Save(this,pair.Detail);});
         build.Click+=(_,_)=>Guard(BuildPlan);
+        _applyElastic.Click+=(_,_)=>Guard(ApplyElastic);
+        _receipt.Click+=(_,_)=>{if(_created.DataSource is DataTable t)ScheduleExport.Save(this,t);};
         _export.Click+=(_,_)=>Guard(()=>{
             if(_plan==null)throw new InvalidOperationException("Build current plan.");
             using var f=new SaveFileDialog{Filter="Printable HTML (*.html)|*.html",FileName="Staged-Construction-Plan.html"};
@@ -69,7 +71,7 @@ internal sealed class StagedConstructionPlanForm:Form
     private static int Integer(DataRow r,string key){double n=Number(r,key);if(n!=Math.Truncate(n)||n<1||n>int.MaxValue)throw new InvalidDataException("Invalid integer "+key);return (int)n;}
     private static bool Flag(DataRow r,string key)=>Cell(r,key).ToLowerInvariant() switch{"yes" or "true"=>true,"no" or "false"=>false,_=>throw new InvalidDataException("Explicit Yes/No required: "+key)};
     private static void Check(int code,string scope){if(code!=0)throw new InvalidDataException(scope+" (ETABS "+code+")");}
-    private void ClearPlan(){_plan=null;_mapped.DataSource=null;_pairRead.DataSource=null;_result.DataSource=null;_export.Enabled=_schedule.Enabled=false;}
+    private void ClearPlan(){_plan=null;_mapped.DataSource=null;_pairRead.DataSource=null;_result.DataSource=null;_export.Enabled=_schedule.Enabled=_applyElastic.Enabled=false;}
     private void Guard(Action action){try{UseWaitCursor=true;action();}catch(Exception ex){ClearPlan();_status.Text="NOT CHECKED: "+ex.Message;}finally{UseWaitCursor=false;}}
     private string EffectiveMaterial(int type,string id,ref bool? emptyFrame)
     {
@@ -176,7 +178,34 @@ internal sealed class StagedConstructionPlanForm:Form
         var ops=_operations.AsEnumerable().Select(r=>new Operation(Integer(r,"Stage"),Integer(r,"Sequence"),Cell(r,"Operation (Add/Load/Remove/Wait)"),Cell(r,"Group"),Cell(r,"Pattern"),Optional(r,"Increment factor"),Optional(r,"Cast day (Add only)"),Cell(r,"Evidence"))).ToArray();
         _plan=Build(new Basis(scope.Source.Path,scope.Source.Units,scope.Source.DiskSha256,_elastic.Text.Trim(),_timed.Text.Trim(),_basis.Text.Trim(),DateTimeOffset.UtcNow.ToString("O")),
             materials,scope.Groups,stages,ops,scope.Cases,scope.Patterns);
-        _result.DataSource=Register(_plan);_mapped.DataSource=StagedAssignmentEvidence.PlanMapping(_plan);_tabs.SelectedIndex=4;_export.Enabled=_schedule.Enabled=true;
-        _status.Text="Paired plan ready for export. Identical operation digest; native materials, stage assignment, analysis and engineering compliance NOT CHECKED.";
+        _result.DataSource=Register(_plan);_mapped.DataSource=StagedAssignmentEvidence.PlanMapping(_plan);_tabs.SelectedIndex=4;_export.Enabled=_schedule.Enabled=_applyElastic.Enabled=true;
+        _status.Text="Paired plan ready for export. Guarded fresh elastic case authoring available; timed case/material mapping, native runtime, analysis and compliance NOT CHECKED.";
+    }
+    private void ApplyElastic()
+    {
+        var plan=_plan??throw new InvalidDataException("Review exact current plan first.");
+        var scope=ReadScope();var stamp=scope.Source;
+        if(stamp!=_source||stamp.Locked||!scope.Cases.SetEquals(_existingCases)||!scope.Patterns.SetEquals(_patterns))throw new InvalidDataException("Open a separately saved disposable EDB, unlock it yourself and rebuild the reviewed plan. Original case/pattern roster must also match preview. No automatic unlock.");
+        using var original=new OpenFileDialog{Filter="Original ETABS model (*.edb)|*.edb",Title="Select original model to preserve (NOT the current disposable working copy)",CheckFileExists=true};
+        if(original.ShowDialog(this)!=DialogResult.OK)return;
+        using var backup=new SaveFileDialog{Filter="New backup EDB (*.edb)|*.edb",Title="Select new unused backup of current disposable EDB",FileName="staged-elastic-before.edb",OverwritePrompt=false};
+        if(backup.ShowDialog(this)!=DialogResult.OK)return;
+        if(File.Exists(backup.FileName))throw new InvalidDataException("Use an unused backup path, not overwrite.");
+        var delta=MessageBox.Show(this,"Include reviewed P-Delta effects in this new elastic staged case? Yes = P-Delta, No = none, Cancel = abort.","Reviewed geometric nonlinearity",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+        if(delta==DialogResult.Cancel)return;
+        int geom=delta==DialogResult.Yes?1:0;
+        if(MessageBox.Show(this,$"Create ONLY fresh elastic case {plan.Basis.ElasticCase} in saved, unlocked disposable working copy?\n{stamp.Path}\nSHA256 {stamp.DiskSha256}\nOriginal model: {original.FileName}\nNew backup: {backup.FileName}\nExact plan digest {plan.OperationDigest}\nConfirm there are no unsaved edits and that existing concrete elastic properties have been independently reviewed in ETABS. No material properties will be edited, no timed case, save, unlock or analysis. On failure only the single new case may be removed if exact source and original case roster are retained; otherwise stop and restore backup manually. Native runtime NOT CHECKED.","Approve bounded elastic case creation",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        StagedElasticApplyWorkflow.State State()
+        {
+            var r=ReadScope();return new(r.Source.Path,r.Source.Units,r.Source.DiskSha256,r.Source.Locked,r.Groups,r.Patterns.Order(StringComparer.Ordinal).ToArray(),r.Cases.Order(StringComparer.Ordinal).ToArray());
+        }
+        var before=State();
+        var receipt=StagedElasticApplyWorkflow.Apply(new StagedElasticNativePort(_model,stamp,State),new(plan,before,original.FileName,backup.FileName,geom,true,true));
+        var t=StagedAssignmentEvidence.Table("Created elastic staged case — verified definition readback only");
+        t.Rows.Add(receipt.CaseName,null,null,null,null,null,null,null,null,null,null,null,null,"Saved working copy "+stamp.Path+" | pre-write SHA "+stamp.DiskSha256+" | backup "+backup.FileName+" SHA "+receipt.BackupHash+" | preserved original "+original.FileName+" SHA "+receipt.OriginalHash+" | mapped stages digest "+receipt.StagedDigest);
+        t.Rows.Add(receipt.CaseName,null,null,null,null,null,null,null,null,null,null,null,null,"Actual controls "+System.Text.Json.JsonSerializer.Serialize(receipt.Readback.Options));
+        foreach(var stage in receipt.Readback.Stages){t.Rows.Add(receipt.CaseName,stage.Number,stage.Duration,stage.Output,stage.OutputName,stage.Comment,null,null,null,null,null,null,null,"Native definition fields");foreach(var o in stage.Operations)t.Rows.Add(receipt.CaseName,stage.Number,null,null,null,null,o.Code,o.ObjectType,o.ObjectName,o.Age,o.LoadType,o.LoadName,o.Factor,"Native operation fields");}
+        t.Rows.Add(null,null,null,null,null,null,null,null,null,null,null,null,null,"No native material changes, timed case, save or solver run; current in-memory changes are not saved. Review property and solver settings before use. Engineering compliance NOT CHECKED.");
+        _review.Checked=false;ClearPlan();_created.DataSource=t;_receipt.Enabled=true;_tabs.SelectedIndex=8;_status.Text="New elastic case definition read back, unsaved disposable model only. Timed case and material assignment still held; no analysis or engineering approval.";
     }
 }

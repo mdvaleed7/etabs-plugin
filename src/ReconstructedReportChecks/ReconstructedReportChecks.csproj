@@ -2,4 +2,9 @@
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
 <ItemGroup><Compile Include="../../ReportCapture.cs" Link="ReportCapture.cs"/><Compile Include="../../ReportEvidence.cs" Link="ReportEvidence.cs"/><Compile Include="../../HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs"/><Compile Include="../../ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../SlabData.cs" Link="SlabData.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../ReportDrawing.cs" Link="ReportDrawing.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatReview.cs" Link="SlabMatReview.cs"/><Compile Include="../../SlabMatPackage.cs" Link="SlabMatPackage.cs"/><Compile Include="../../ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverPackage.cs" Link="SlabCantileverPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripPackage.cs" Link="SlabFlatStripPackage.cs"/></ItemGroup>
 </Project>

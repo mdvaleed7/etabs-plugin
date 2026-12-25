@@ -96,6 +96,41 @@ internal static class MixedBeamBbsChecks
         Reject(()=>BeamContinuityReview.Build([c1,c2],line,limits,pairs,true,50,"Review",true)); // same-lane overlap collision
         Reject(()=>BeamContinuityReview.Build([c1,shifted],line,limits,[],false,50,"Review",true)); // differing lanes cannot be silently merged
         Console.WriteLine($"PASS {n-old} new continuous straight chain and reviewed lap geometry checks.");
+        int aciOld=n;
+        var ai=new BeamAciDevelopmentReview.Input(20,6,4000,50,50,null,"Reviewed ACI 318-19(22) ordinary full-yield tension test");
+        var al=BeamAciDevelopmentReview.Calculate(ai,false,true);
+        // Independent hand witness: 3/40 * 60000 * 1.3 / (sqrt(4000) * 2.5) = 36.99865 d.
+        Need(Near(al.I,739.972972479401)&&Near(al.J,739.972972479401)&&al.Lap==null,"Independent ACI full-yield lengths, capped confinement ratio");
+        var capped=BeamAciDevelopmentReview.Calculate(ai with{ICb=90},false,true);Need(Near(capped.I,al.I),"No unlimited cb benefit");
+        var lapCalc=BeamAciDevelopmentReview.Calculate(ai with{LapCb=30},true,true);
+        Need(Near(lapCalc.Lap!.Value,al.I*2.5/1.5*1.3)&&Near(lapCalc.NoncontactLimit!.Value,152.4),"Independent Class B lap factor and 6in noncontact limit");
+        Reject(()=>BeamAciDevelopmentReview.Calculate(ai,false,false));
+        Reject(()=>BeamAciDevelopmentReview.Calculate(ai with{BarNumber=7},false,true));
+        Reject(()=>BeamAciDevelopmentReview.Calculate(ai with{FcPsi=10001},false,true));
+        Reject(()=>BeamAciDevelopmentReview.Calculate(ai with{ICb=19},false,true));
+        Reject(()=>BeamAciDevelopmentReview.Calculate(ai,true,true));
+        Reject(()=>BeamAciDevelopmentReview.CheckAndAppend(joined,limits,[],[ai],false,true)); // original geometric limits insufficient
+        var wide1=csa with{IWidth=2000,JWidth=2000};var wide2=csb with{IWidth=2000,JWidth=2000};
+        MemberSheet Wide(Source src,Supports sup)
+        {
+            var ro=MixedBeamBbsReview.Roster(src,sup);var ins=Inputs(ro);
+            foreach(var q in ro.Where(x=>x.Group=="Through"))ins[q.Item.Id]=Main(900,900);
+            return MixedBeamBbsReview.Build(src,sup,ins,7850,true);
+        }
+        var w1=Wide(cs,wide1);var w2=Wide(cs with{Beam=cb with{Mark="C2B"}},wide2);
+        BeamContinuityReview.Rule[] aciRules=[new(20,800,800,1700,13000,"Reviewed limits",4000,6000)];
+        var ccOption=BeamContinuityReview.Build([w1,w2],line,aciRules,[],false,50,"Review",true);
+        BeamAciDevelopmentReview.CheckAndAppend(ccOption,aciRules,[],[ai],false,true);
+        Need(ccOption.Basis.AsEnumerable().Any(r=>r[0].Equals("ACI reviewed T20"))&&ccOption.Through.Length==4,"Actual through geometry plus ACI length review retained");
+        var ws=Wide(cs with{Beam=cb with{Mark="C2B"},Policy=cp with{Cover=90}},wide2);
+        var lOption=BeamContinuityReview.Build([w1,ws],line,aciRules,pairs,true,50,"Review",true);
+        BeamAciDevelopmentReview.CheckAndAppend(lOption,aciRules,pairs,[ai with{LapCb=30}],true,true);
+        Need(lOption.Through.Length==8&&lOption.Basis.AsEnumerable().Any(r=>r[0].Equals("ACI unresolved")),"Actual Class B lap and bounded source evidence");
+        Reject(()=>BeamAciDevelopmentReview.CheckAndAppend(lOption,aciRules,pairs,[ai with{LapCb=100}],true,true));
+        Reject(()=>BeamAciDevelopmentReview.CheckAndAppend(ccOption,aciRules,[],[],false,true));
+        Reject(()=>BeamAciDevelopmentReview.CheckAndAppend(ccOption,aciRules,[],[ai,ai],false,true));
+        Console.WriteLine($"PASS {n-aciOld} independent bounded ACI development and continuity checks.");
+
         Console.WriteLine($"PASS {n} fresh mixed individual BBS and grouped package checks.");
     }
 }

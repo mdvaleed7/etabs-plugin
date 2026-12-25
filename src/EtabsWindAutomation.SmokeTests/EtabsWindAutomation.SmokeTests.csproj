@@ -67,4 +67,5 @@
 <ItemGroup><Compile Include="../../ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../ReportCapture.cs" Link="ReportCapture.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../DriftEvidence.cs" Link="DriftEvidence.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
 </Project>

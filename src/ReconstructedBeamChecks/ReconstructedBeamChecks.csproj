@@ -17,4 +17,9 @@
 <ItemGroup><Compile Include="../../BeamContinuityReview.cs" Link="BeamContinuityReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../GroupCageOptions.cs" Link="GroupCageOptions.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedActionImport.cs" Link="GroupedActionImport.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamAciDevelopmentReview.cs" Link="BeamAciDevelopmentReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedAciSmfReview.cs" Link="ConnectedAciSmfReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../AciColumnNominalReview.cs" Link="AciColumnNominalReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedIsPmEnvelope.cs" Link="ConnectedIsPmEnvelope.cs"/></ItemGroup>
 </Project>

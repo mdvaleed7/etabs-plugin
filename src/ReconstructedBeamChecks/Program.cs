@@ -155,3 +155,4 @@ GroupedConfinementChecks.Run();
 ConnectedConfinementChecks.Run();
 MixedBeamBbsChecks.Run();
 SharedLayerChecks.Run();
+GroupedActionImportChecks.Run();

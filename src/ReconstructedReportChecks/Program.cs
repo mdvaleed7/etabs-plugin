@@ -41,3 +41,6 @@ try{ReportDrawing.Take(png,bytes,"Caption","R","a.png",null,true,at);throw new E
 var standalone=ReportDrawing.Take(png,png,"Only","R","a.png",null,true,at);
 Need(HtmlReportGenerator.Build(at,null,null,null,[],"Report",items:[standalone]).Contains(standalone.DataUri),"Drawing-only report usable");
 Console.WriteLine($"PASS {n} total reconstructed report checks.");
+SlabPackageChecks.Run();
+CantileverPackageChecks.Run();
+FlatSlabPackageChecks.Run();

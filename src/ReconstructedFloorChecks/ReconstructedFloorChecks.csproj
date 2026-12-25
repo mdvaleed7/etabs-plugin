@@ -12,4 +12,13 @@
 <ItemGroup><Compile Include="../../StagedAssignmentEvidence.cs" Link="StagedAssignmentEvidence.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../WallDensityGeometry.cs" Link="WallDensityGeometry.cs"/><Compile Include="../../SignedShearPartition.cs" Link="SignedShearPartition.cs"/><Compile Include="../../NamedMassReview.cs" Link="NamedMassReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../EvidencePreviewExport.cs" Link="EvidencePreviewExport.cs"/><Compile Include="../../MeshDesignerEngine.cs" Link="MeshDesignerEngine.cs"/><Compile Include="../SharedMesh/ConformingTensorMesh.cs" Link="ConformingTensorMesh.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedElasticApplyWorkflow.cs" Link="StagedElasticApplyWorkflow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SetupReviewMath.cs" Link="SetupReviewMath.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsBackstayBoundPlan.cs" Link="IsBackstayBoundPlan.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsTallStabilityReview.cs" Link="IsTallStabilityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../TallBuildingAutomationEngine.cs" Link="TallBuildingAutomationEngine.cs"/><Compile Include="../../TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs"/><Compile Include="../../TallBoundStudy.cs" Link="TallBoundStudy.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatReview.cs" Link="SlabMatReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
 </Project>

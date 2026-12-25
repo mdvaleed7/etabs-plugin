@@ -919,6 +919,33 @@ namespace CSiNET8PluginExample1
 
             leftPanel.Controls.Add(_dgvSlabs);
             leftPanel.Controls.Add(btnExtractSlabs);
+            var btnSlabReview = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Reviewed slab design demand and detailing…" };
+            btnSlabReview.Click += (s, e) =>
+            {
+                var selected = _dgvSlabs.SelectedRows.Count > 0 ? _dgvSlabs.SelectedRows[0].Tag as SlabData : null;
+                using var review = new SlabMatReviewForm(selected);
+                review.ShowDialog(this);
+            };
+            leftPanel.Controls.Add(btnSlabReview);
+            var btnCantileverSlab = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Cantilever slab: top main / support detail…" };
+            btnCantileverSlab.Click += (s, e) =>
+            {
+                var selected = _dgvSlabs.SelectedRows.Count > 0 ? _dgvSlabs.SelectedRows[0].Tag as SlabData : null;
+                using var review = new SlabCantileverForm(selected);
+                review.ShowDialog(this);
+            };
+            leftPanel.Controls.Add(btnCantileverSlab);
+            var btnFlatSlab = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Interior flat slab: reviewed strips / punching…" };
+            btnFlatSlab.Click += (s, e) =>
+            {
+                var selected = _dgvSlabs.SelectedRows.Count > 0 ? _dgvSlabs.SelectedRows[0].Tag as SlabData : null;
+                using var review = new SlabFlatStripForm(selected);
+                review.ShowDialog(this);
+            };
+            leftPanel.Controls.Add(btnFlatSlab);
+
+
+
 
             BuildSlabSidePanel(rightPanel);
 
