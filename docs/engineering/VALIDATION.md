@@ -1,3 +1,7 @@
+# Recovery increment 5, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Signed shear fixtures check cancellation, bottom-face projection, duplicate rejection and mismatched steps. Native ETABS signs, roster coverage and equilibrium remain unverified.
+
 # Recovery increment 4, 2026-12-25
 
 Release build and COM-independent smoke tests passed. Floor-union, opening and centered wall overlap fixtures passed. Triple intersections are held. ETABS geometry readback and engineering applicability remain unverified.

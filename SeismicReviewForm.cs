@@ -17,6 +17,7 @@ internal sealed partial class SeismicReviewForm : Form
         _zone = Choice("II", "III", "IV", "V"), _sx = Systems(), _sy = Systems();
     private readonly TextBox _eccX = new(){Width=130,PlaceholderText="Exact X target names"}, _eccY = new(){Width=130,PlaceholderText="Exact Y target names"};
     private readonly ComboBox _eccSide = Choice("Both candidates","First candidate","Second candidate");
+    private readonly ComboBox _pierSign=Choice("Unverified","As reported","Reverse"),_storySign=Choice("Unverified","As reported","Reverse");
     private readonly NumericUpDown _height = Number(0, 0, 3000), _dx = Number(0), _dy = Number(0),
         _area = Number(0), _ratio = Number(4, 1, 100), _target = Number(2, 0, 100), _rotation = Number(5, 0, 100),
         _limit = Number(1.5m, 1, 3), _drift = Number(250, 1), _displacement = Number(250, 1), _shape = Number(1, 1, 9999, 0);
@@ -70,6 +71,7 @@ internal sealed partial class SeismicReviewForm : Form
         _zone.SelectedIndex = 1;
         if (step is 4 or 5) Field("Modal case", _modal);
         if (step is 8 or 9 or 10) { Field("Output case", _load); Field("Axis", _direction); }
+        if (step == 10) { Field("Pier sign",_pierSign); Field("Story sign",_storySign); }
         if (step is 5 or 9 or 10 or 11) Field(step == 10 ? "Storey" : "Base", _floor);
         if (step is 0 or 4 or 8) Field(step == 4 ? "Shape plan" : "Storey", _scope);
         if (step==0)

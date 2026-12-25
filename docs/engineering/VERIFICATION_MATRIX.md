@@ -1,3 +1,9 @@
+# Recovery increment 5, 2026-12-25
+
+| Scope | Benchmark | Status |
+|---|---|---|
+| Signed shear | +40 −10 −15 = +15 kN, with zero residual against +15 kN. A vertical frame bottom face reverses +10 kN projected shear. | PASS offline. [CSI frame force conventions](https://docs.csiamerica.com/help-files/sap/Output/Frame_Element_Internal_Forces_Output_Conventions.htm) and [pier force API](https://docs.csiamerica.com/help-files/etabs-api-2016/html/6c5da264-984c-a884-32ca-2371d5120f0a.htm). Native sign mapping requires review. |
+
 # Recovery increment 4, 2026-12-25
 
 | Scope | Benchmark | Status |

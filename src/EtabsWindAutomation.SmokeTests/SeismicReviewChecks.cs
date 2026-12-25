@@ -44,6 +44,14 @@ internal static class SeismicReviewChecks
         Check(GeometryNear(owned[0],.79)&&GeometryNear(owned[1],.39),"centered wall overlap shared once");
         try{CSiNET8PluginExample1.WallDensityGeometry.OwnedAreas([crossed[0],crossed[1],crossed[0] with{Name="Duplicate"}]);
             Check(false,"triple overlap accepted");}catch(InvalidDataException){}
+        var shear=CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","0",40),
+            new("C2",false,"EQ","0",-10),new("P1",true,"EQ","0",-15)]);
+        Check(shear==(30d,-15d,15d,0d)&&CSiNET8PluginExample1.SignedShearPartition.BottomFrame(10,5,.6,.8,1)==-10,
+            "signed concurrent shear and bottom face projection");
+        try{CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","1",15)]);
+            Check(false,"different shear step accepted");}catch(InvalidDataException){}
+        try{CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","0",10),new("c1",false,"EQ","0",5)]);
+            Check(false,"duplicate shear member accepted");}catch(InvalidDataException){}
         Check(Eccentricity(-1, 10) == (-2, -.5, 2) && Eccentricity(0, 10) == (.5, -.5, .5), "signed eccentricity");
         Check(Eccentricity(2, 20) == (4, 1, 4) && Eccentricity(-2, 20) == (-4, -1, 4), "transverse eccentricity candidates");
         try { Eccentricity(double.MaxValue, 20); throw new Exception("Overflowing eccentricity accepted."); }

@@ -423,6 +423,7 @@ internal sealed partial class SeismicReviewForm
     {
         string story = _floor.Text, selected = _load.Text;
         NativePierBottomEvidence(story,selected);
+        NativeSignedShearEvidence(story,selected);
         try {
         var inventory = Sheet("Bottom shear by member", "Source", "Member", "Class", "L/t", "Peak (kN)", "Projection");
         var map = new List<Stroke>();
