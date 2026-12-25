@@ -260,6 +260,16 @@ internal static class DesignChecks
             "Expected 8 N/mm on four perimeter beams only");
 
         string drawing = FloorLoadDiagramExporter.BuildDxf(fixture, out int omitted);
+        var cad=CadDrawing.Parse("0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nGrid\n10\n0\n20\n0\n11\n1\n21\n1\n0\nTEXT\n8\nNotes\n1\nignored\n0\nENDSEC\n0\nEOF".Split('\n'));
+        Check(cad.Paths.Length==1&&cad.Omitted.Length==1,"DXF entity and omission evidence");
+        var aligned=CadUnderlay.Align(6000,"QA.dxf","m",cad.Paths,(0,0),(1,0),(1000,2000),(1000,3000));
+        var end=aligned.Paths[0].Points[1];
+        Check(Math.Abs(end.X)<1e-9&&Math.Abs(end.Y-3000)<1e-9,"DXF units and rotation");
+        try { CadUnderlay.Align(6000,"QA.dxf","m",cad.Paths,(0,0),(1,0),(0,0),(1,0)); Check(false,"DXF unit mismatch accepted"); }
+        catch(InvalidDataException) { }
+        var cadDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _,cad:new[]{aligned});
+        var cadHtml=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _,cad:new[]{aligned});
+        Check(cadDxf.Contains(CadUnderlay.LayerName("Grid"))&&cadHtml.Contains("CAD underlay")&&cadHtml.Contains("<polyline"),"DXF and HTML CAD overlay");
         Check(omitted == 0 && drawing.Contains("PLAN | LEVEL 6 m") &&
             drawing.Contains("8\nOPENING\n") && drawing.Contains("Void | Opening") &&
             drawing.Contains("WALL Wall") && drawing.Contains("No uniform area loads") &&

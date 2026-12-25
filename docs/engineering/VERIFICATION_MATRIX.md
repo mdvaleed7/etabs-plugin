@@ -1,3 +1,9 @@
+# Recovery increment 2, 2026-12-25
+
+| Scope | Benchmark | Status |
+|---|---|---|
+| CAD underlay | Rotate a 1 m line by 90° and translate it to (1000, 2000) mm. Reject mismatched units and report unsupported text. | PASS offline. DXF/HTML output checked. |
+
 # Recovery increment 1, 2026-12-25
 
 | Scope | Benchmark | Status |

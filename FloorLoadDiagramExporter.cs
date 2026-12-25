@@ -234,25 +234,47 @@ namespace CSiNET8PluginExample1
         private static string ObjectNames(List<Sheet> group,Func<Sheet,string> name)=>string.Join(" / ",
             group.Select(s=>group.Count==1?name(s):N(s.LevelMm!.Value/1000)+" m: "+name(s)));
 
-        public static string BuildDxf(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
+        public static string BuildDxf(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null,
+            IReadOnlyList<CadUnderlay>? cad = null)
         {
             var capture = ReportSource.Read(model);
             var sheets = ReadSheets(model, out omitted, selected);
             if(capture!=ReportSource.Read(model)) throw new InvalidOperationException("Model source changed during diagram capture.");
             var dxf = new StringBuilder();
             AddHeader(dxf);
-            AddLayers(dxf);
+            AddLayers(dxf, cad);
             Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "ENTITIES");
             double rowY = 0;
-            foreach (var group in GroupSheets(sheets).OrderBy(g=>sheets.FindIndex(s=>s.Title==g[0].Title)))
+            var overlays=(cad??[]).ToDictionary(c=>c.LevelMm);
+            if(overlays.Keys.Any(level=>!sheets.Any(s=>s.LevelMm==level)))throw new InvalidDataException("DXF underlay has no matching plan level.");
+            var groups=GroupSheets(sheets).SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&overlays.ContainsKey(s.LevelMm.Value))
+                ?g.Select(s=>new List<Sheet>{s}):new[]{g});
+            foreach (var group in groups.OrderBy(g=>sheets.FindIndex(s=>s.Title==g[0].Title)))
             {
                 var sheet=group[0];
                 bool wall = sheet.LevelMm is null;
-                var points = sheet.Extents.ToArray();
+                var overlay=sheet.LevelMm is double l&&overlays.TryGetValue(l,out var c)?c:null;
+                var points = sheet.Extents.Concat(overlay?.Paths.SelectMany(p=>p.Points)??[]).ToArray();
                 double shiftX = -points.Min(p => p.X);
                 double shiftY = rowY - points.Min(p => p.Y);
                 double scheduleX = points.Max(p => p.X) + shiftX + 500;
                 double lineY = rowY;
+                if(overlay!=null)
+                {
+                    foreach(var path in overlay.Paths)
+                    {
+                        var pts=path.Points;
+                        for(int j=0;j<pts.Length-(path.Closed?0:1);j++)
+                        {
+                            var a=pts[j];var b=pts[(j+1)%pts.Length];
+                            Pair(dxf,0,"LINE");Pair(dxf,100,"AcDbEntity");Pair(dxf,8,CadUnderlay.LayerName(path.Layer));Pair(dxf,100,"AcDbLine");
+                            Pair(dxf,10,N(a.X+shiftX));Pair(dxf,20,N(a.Y+shiftY));Pair(dxf,11,N(b.X+shiftX));Pair(dxf,21,N(b.Y+shiftY));
+                        }
+                    }
+                    AddText(dxf,$"CAD {overlay.Name} | source units {overlay.Units} | layer names mapped below",scheduleX,lineY,150,"TITLE");lineY+=250;
+                    foreach(string layer in overlay.Paths.Select(p=>p.Layer).Distinct())
+                    {AddText(dxf,$"{CadUnderlay.LayerName(layer)} = {layer}",scheduleX,lineY,150,"TITLE");lineY+=250;}
+                }
                 for(int pi=0;pi<sheet.Panels.Length;pi++)
                 {
                     var panel=sheet.Panels[pi];
@@ -314,17 +336,18 @@ namespace CSiNET8PluginExample1
         }
 
         public static string BuildPrintSheets(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null,
-            IReadOnlyList<PlanUnderlay>? underlays=null)
+            IReadOnlyList<PlanUnderlay>? underlays=null,IReadOnlyList<CadUnderlay>? cad=null)
         {
             var capture = ReportSource.Read(model);
             var sheets = ReadSheets(model, out omitted, selected);
             if(capture!=ReportSource.Read(model)) throw new InvalidOperationException("Model source changed during diagram capture.");
             var groups=GroupSheets(sheets);
             var overlays=(underlays??[]).ToDictionary(u=>u.LevelMm);
-            if(overlays.Keys.Any(level=>!sheets.Any(s=>s.LevelMm==level)))
+            var cadOverlays=(cad??[]).ToDictionary(u=>u.LevelMm);
+            if(overlays.Keys.Concat(cadOverlays.Keys).Any(level=>!sheets.Any(s=>s.LevelMm==level)))
                 throw new InvalidDataException("An underlay storey has no matching plan level.");
             // Separate sheets when a plan has an underlay, even if their structural loads match.
-            groups=groups.SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&overlays.ContainsKey(s.LevelMm.Value))
+            groups=groups.SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&(overlays.ContainsKey(s.LevelMm.Value)||cadOverlays.ContainsKey(s.LevelMm.Value)))
                 ?g.Select(s=>new List<Sheet>{s}):new[]{g}).ToList();
 
             var html = new StringBuilder("""
@@ -359,8 +382,10 @@ namespace CSiNET8PluginExample1
                     .Append($"<p>{H(DiagramLoadSets.Scope)}</p>")
                     .Append($"<p><b>NOT FOR CONSTRUCTION.</b> ETABS {H(capture.Version)}; model {H(capture.Path)}; units {H(capture.Units)}; captured {DateTimeOffset.UtcNow:O}; lock {capture.Locked}; saved SHA256 {H(capture.DiskSha256)}. Unsaved state not certified. Assignment display only.</p>");
                 var overlay=sheet.LevelMm.HasValue?overlays.GetValueOrDefault(sheet.LevelMm.Value):null;
+                var cadOverlay=sheet.LevelMm.HasValue?cadOverlays.GetValueOrDefault(sheet.LevelMm.Value):null;
                 if(overlay!=null)html.Append($"<p>Architectural underlay · {H(overlay.Name)} · calibrated using two points. Verify alignment.</p>");
-                AddSvg(html, sheet,overlay);
+                if(cadOverlay!=null)html.Append($"<p>CAD underlay · {H(cadOverlay.Name)} · {H(cadOverlay.Units)} · layers {H(string.Join(", ",cadOverlay.Paths.Select(p=>p.Layer).Distinct()))}. Verify alignment. Arcs sampled at 5°.</p>");
+                AddSvg(html, sheet,overlay,cadOverlay);
                 if (sheet.Panels.Length > 0)
                 {
                     html.Append("<table><thead><tr><th>Mark</th><th>ETABS area")
@@ -395,9 +420,9 @@ namespace CSiNET8PluginExample1
             return html.Append("</body></html>").ToString();
         }
 
-        private static void AddSvg(StringBuilder html, Sheet sheet,PlanUnderlay? underlay=null)
+        private static void AddSvg(StringBuilder html, Sheet sheet,PlanUnderlay? underlay=null,CadUnderlay? cad=null)
         {
-            var points = sheet.Extents.ToArray();
+            var points = sheet.Extents.Concat(cad?.Paths.SelectMany(p=>p.Points)??[]).ToArray();
             double left = points.Min(p => p.X), top = points.Max(p => p.Y);
             double width = points.Max(p => p.X) - left, height = top - points.Min(p => p.Y);
             // A level with only one straight beam or one loaded joint may have a zero extent.
@@ -415,6 +440,14 @@ namespace CSiNET8PluginExample1
                     $"transform='matrix({V(scale*a)} {V(-scale*b)} {V(scale*b)} {V(scale*a)} {V(X(tx))} {V(Y(ty))})' "+
                     $"href='data:image/png;base64,{Convert.ToBase64String(underlay.Png)}'/>");
             }
+            if(cad!=null)
+                foreach(var path in cad.Paths)
+                {
+                    html.Append("<polyline fill='none' stroke='#16838b' stroke-width='1' points='");
+                    foreach(var p in path.Points)html.Append($"{N(X(p.X))},{N(Y(p.Y))} ");
+                    if(path.Closed){var p=path.Points[0];html.Append($"{N(X(p.X))},{N(Y(p.Y))}");}
+                    html.Append("'/>");
+                }
             foreach (var panel in sheet.Panels)
             {
                 html.Append(panel.Opening ? "<polygon class='opening' points='" : "<polygon points='");
@@ -483,10 +516,11 @@ namespace CSiNET8PluginExample1
             Pair(dxf, 0, "ENDSEC");
         }
 
-        private static void AddLayers(StringBuilder dxf)
+        private static void AddLayers(StringBuilder dxf,IReadOnlyList<CadUnderlay>? cad=null)
         {
             Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "TABLES");
-            Pair(dxf, 0, "TABLE"); Pair(dxf, 2, "LAYER"); Pair(dxf, 100, "AcDbSymbolTable"); Pair(dxf, 70, "9");
+            var cadLayers=(cad??[]).SelectMany(c=>c.Paths).Select(p=>CadUnderlay.LayerName(p.Layer)).Distinct().ToArray();
+            Pair(dxf, 0, "TABLE"); Pair(dxf, 2, "LAYER"); Pair(dxf, 100, "AcDbSymbolTable"); Pair(dxf, 70, (9+cadLayers.Length).ToString(CultureInfo.InvariantCulture));
             AddLayer(dxf, "FRAME", "9");
             AddLayer(dxf, "LINELOAD", "30");
             AddLayer(dxf, "OPENING", "6");
@@ -496,6 +530,7 @@ namespace CSiNET8PluginExample1
             AddLayer(dxf, "WALL", "4");
             AddLayer(dxf, "TITLE", "2");
             AddLayer(dxf, "LOADTEXT", "3");
+            foreach(string layer in cadLayers)AddLayer(dxf,layer,"4");
             Pair(dxf, 0, "ENDTAB"); Pair(dxf, 0, "ENDSEC");
         }
 

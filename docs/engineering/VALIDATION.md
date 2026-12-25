@@ -1,3 +1,7 @@
+# Recovery increment 2, 2026-12-25
+
+Release build and COM-independent smoke tests passed. DXF fixtures check omitted entities, explicit units, rotation, rejection of a scale mismatch and DXF/HTML overlay output. Actual CAD import and interactive alignment remain untested.
+
 # Recovery increment 1, 2026-12-25
 
 Release build passed with zero warnings and errors. `--detail-report-offline` and the COM-independent smoke suite passed. New checks reject conflicting result/input model provenance, verify drawing inclusion and bundle digests, and check local image materialization for Word. No Word or ETABS runtime was used. See [recovery checklist](RECOVERY_CHECKLIST.md).
