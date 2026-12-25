@@ -11,15 +11,15 @@ namespace CSiNET8PluginExample1
 {
     internal static class FloorLoadDiagramExporter
     {
-        private sealed record Assignment(string Pattern, string System, int Direction, double Value, string Label);
-        private sealed record Panel(string Name, (double X, double Y)[] Points, Assignment[] Loads, bool Opening, string[] SetLabels)
+        internal sealed record Assignment(string Pattern, string System, int Direction, double Value, string Label);
+        internal sealed record Panel(string Name, (double X, double Y)[] Points, Assignment[] Loads, bool Opening, string[] SetLabels)
         {
             public IEnumerable<string> Labels(bool filtered) => Opening ? ["Opening"] : Loads.Select(l => l.Label).DefaultIfEmpty(
                 filtered ? "No selected uniform area loads (direct)" : "No uniform area loads (direct)").Concat(SetLabels);
         }
-        private sealed record Segment(string Name, double X1, double Y1, double X2, double Y2, string Label);
-        private sealed record Mark(string Name, double X, double Y, string Label);
-        private sealed record Sheet(string Title, Panel[] Panels, double? LevelMm = null)
+        internal sealed record Segment(string Name, double X1, double Y1, double X2, double Y2, string Label);
+        internal sealed record Mark(string Name, double X, double Y, string Label);
+        internal sealed record Sheet(string Title, Panel[] Panels, double? LevelMm = null)
         {
             public List<Segment> Lines { get; } = [];
             public List<Mark> Marks { get; } = [];
@@ -202,6 +202,38 @@ namespace CSiNET8PluginExample1
         private static string Q(double value) => double.IsFinite(value) ?
             value.ToString("G10", CultureInfo.InvariantCulture) : throw new InvalidOperationException("Non-finite load.");
 
+        // Preserve vertex and member directions because they define local load axes.
+        private static string PanelKey(Panel p)=>System.Text.Json.JsonSerializer.Serialize(new{p.Points,p.Loads,p.Opening,p.SetLabels},
+            new System.Text.Json.JsonSerializerOptions{IncludeFields=true});
+        private static string LineKey(Segment l)=>System.Text.Json.JsonSerializer.Serialize(new{l.X1,l.Y1,l.X2,l.Y2,l.Label});
+        private static string MarkKey(Mark m)=>System.Text.Json.JsonSerializer.Serialize(new{m.X,m.Y,m.Label});
+        internal static List<List<Sheet>> GroupSheets(List<Sheet> sheets)
+        {
+            var groups=new List<List<Sheet>>();
+            foreach(var original in sheets.Where(s=>s.LevelMm.HasValue))
+            {
+                var sheet=new Sheet(original.Title,original.Panels.OrderBy(PanelKey,StringComparer.Ordinal)
+                    .ThenBy(p=>p.Name,StringComparer.Ordinal).ToArray(),original.LevelMm);
+                sheet.Lines.AddRange(original.Lines.OrderBy(LineKey,StringComparer.Ordinal).ThenBy(l=>l.Name,StringComparer.Ordinal));
+                sheet.Marks.AddRange(original.Marks.OrderBy(MarkKey,StringComparer.Ordinal).ThenBy(m=>m.Name,StringComparer.Ordinal));
+                bool GlobalOnly(Sheet s)=>s.Panels.All(p=>p.SetLabels.Length==0&&p.Loads.All(l=>
+                    l.Direction==10||l.Direction==6&&l.System.Equals("Global",StringComparison.OrdinalIgnoreCase)))&&
+                    s.Lines.All(l=>l.Label.Length==0||l.Label.Contains("dir 6 Global",StringComparison.OrdinalIgnoreCase)||
+                        l.Label.Contains("dir 10 Global",StringComparison.OrdinalIgnoreCase))&&
+                    s.Marks.All(m=>m.Label.Contains(" Global |",StringComparison.OrdinalIgnoreCase));
+                bool Same(Sheet a,Sheet b)=>a.Panels.Select(PanelKey).SequenceEqual(b.Panels.Select(PanelKey))&&
+                    a.Lines.Select(LineKey).SequenceEqual(b.Lines.Select(LineKey))&&a.Marks.Select(MarkKey).SequenceEqual(b.Marks.Select(MarkKey));
+                var match=GlobalOnly(sheet)?groups.FirstOrDefault(g=>g[0].LevelMm.HasValue&&GlobalOnly(g[0])&&Same(g[0],sheet)):null;
+                if(match==null)groups.Add([sheet]);else match.Add(sheet);
+            }
+            foreach(var wall in sheets.Where(s=>!s.LevelMm.HasValue))groups.Add([wall]);
+            return groups;
+        }
+        private static string GroupTitle(List<Sheet> group)=>group.Count==1?group[0].Title:
+            "TYPICAL PLAN | Levels (m) "+string.Join(", ",group.Select(s=>N(s.LevelMm!.Value/1000)));
+        private static string ObjectNames(List<Sheet> group,Func<Sheet,string> name)=>string.Join(" / ",
+            group.Select(s=>group.Count==1?name(s):N(s.LevelMm!.Value/1000)+" m: "+name(s)));
+
         public static string BuildDxf(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
         {
             var capture = ReportSource.Read(model);
@@ -212,28 +244,31 @@ namespace CSiNET8PluginExample1
             AddLayers(dxf);
             Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "ENTITIES");
             double rowY = 0;
-            foreach (var sheet in sheets)
+            foreach (var group in GroupSheets(sheets).OrderBy(g=>sheets.FindIndex(s=>s.Title==g[0].Title)))
             {
+                var sheet=group[0];
                 bool wall = sheet.LevelMm is null;
                 var points = sheet.Extents.ToArray();
                 double shiftX = -points.Min(p => p.X);
                 double shiftY = rowY - points.Min(p => p.Y);
                 double scheduleX = points.Max(p => p.X) + shiftX + 500;
                 double lineY = rowY;
-                foreach (var panel in sheet.Panels)
+                for(int pi=0;pi<sheet.Panels.Length;pi++)
                 {
+                    var panel=sheet.Panels[pi];
                     AddPolyline(dxf, panel.Points.Select(p => (p.X + shiftX, p.Y + shiftY)), panel.Opening ? "OPENING" : wall ? "WALL" : "FLOOR");
                     if (!wall)
                         AddText(dxf, panel.Name, panel.Points.Average(p => p.X) + shiftX,
                             panel.Points.Average(p => p.Y) + shiftY, 180, "LOADTEXT");
                     foreach (var load in panel.Labels(selected != null))
                     {
-                        AddText(dxf, wall ? load : $"{panel.Name} | {load}", scheduleX, lineY, 150, "LOADTEXT");
+                        AddText(dxf, wall ? load : $"{ObjectNames(group,s=>s.Panels[pi].Name)} | {load}", scheduleX, lineY, 150, "LOADTEXT");
                         lineY += 250;
                     }
                 }
-                foreach (var line in sheet.Lines)
+                for(int li=0;li<sheet.Lines.Count;li++)
                 {
+                    var line=sheet.Lines[li];
                     bool loaded = line.Label.Length > 0;
                     Pair(dxf, 0, "LINE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, loaded ? "LINELOAD" : "FRAME");
                     Pair(dxf, 100, "AcDbLine");
@@ -241,24 +276,25 @@ namespace CSiNET8PluginExample1
                     Pair(dxf, 11, N(line.X2 + shiftX)); Pair(dxf, 21, N(line.Y2 + shiftY));
                     if (!loaded) continue;
                     AddText(dxf, line.Name, (line.X1 + line.X2) / 2 + shiftX, (line.Y1 + line.Y2) / 2 + shiftY, 130, "LINELOAD");
-                    AddText(dxf, line.Name + " | " + line.Label, scheduleX, lineY, 150, "LOADTEXT");
+                    AddText(dxf, ObjectNames(group,s=>s.Lines[li].Name) + " | " + line.Label, scheduleX, lineY, 150, "LOADTEXT");
                     lineY += 250;
                 }
-                foreach (var group in sheet.Marks.GroupBy(m => (m.Name, m.X, m.Y)))
+                foreach (var markGroup in sheet.Marks.GroupBy(m => (m.Name, m.X, m.Y)))
                 {
-                    double x = group.Key.X + shiftX, y = group.Key.Y + shiftY;
+                    double x = markGroup.Key.X + shiftX, y = markGroup.Key.Y + shiftY;
                     Pair(dxf, 0, "CIRCLE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, "POINTLOAD");
                     Pair(dxf, 100, "AcDbCircle");
                     Pair(dxf, 10, N(x)); Pair(dxf, 20, N(y)); Pair(dxf, 40, "70");
-                    AddText(dxf, group.Key.Name, x + 90, y - 180, 130, "POINTLOAD");
-                    foreach (var mark in group)
+                    AddText(dxf, markGroup.Key.Name, x + 90, y - 180, 130, "POINTLOAD");
+                    foreach (var mark in markGroup)
                     {
-                        AddText(dxf, mark.Name + " | " + mark.Label, scheduleX, lineY, 150, "LOADTEXT");
+                        int mi=sheet.Marks.IndexOf(mark);
+                        AddText(dxf, ObjectNames(group,s=>s.Marks[mi].Name) + " | " + mark.Label, scheduleX, lineY, 150, "LOADTEXT");
                         lineY += 250;
                     }
                 }
                 rowY = Math.Max(points.Max(p => p.Y) + shiftY, lineY) + 700;
-                AddText(dxf, sheet.Title, 0, rowY, 300, "TITLE");
+                AddText(dxf, GroupTitle(group), 0, rowY, 300, "TITLE");
                 rowY += 1100;
             }
 
@@ -277,27 +313,19 @@ namespace CSiNET8PluginExample1
             return dxf.ToString();
         }
 
-        public static string BuildPrintSheets(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null)
+        public static string BuildPrintSheets(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null,
+            IReadOnlyList<PlanUnderlay>? underlays=null)
         {
             var capture = ReportSource.Read(model);
             var sheets = ReadSheets(model, out omitted, selected);
             if(capture!=ReportSource.Read(model)) throw new InvalidOperationException("Model source changed during diagram capture.");
-            var groups = new List<List<Sheet>>();
-            foreach (var sheet in sheets.Where(s => s.LevelMm.HasValue))
-            {
-                // Only compare identical panel and vertex order. Local axes can differ even with matching XY.
-                var match = groups.FirstOrDefault(g => g[0].Lines.SequenceEqual(sheet.Lines) && g[0].Marks.SequenceEqual(sheet.Marks) &&
-                    g[0].Panels.Length == sheet.Panels.Length &&
-                    g[0].Panels.Zip(sheet.Panels).All(pair =>
-                        pair.First.Opening == pair.Second.Opening &&
-                        pair.First.Points.SequenceEqual(pair.Second.Points) &&
-                        pair.First.Loads.SequenceEqual(pair.Second.Loads) &&
-                        pair.First.SetLabels.Length == 0 && pair.Second.SetLabels.Length == 0 &&
-                        pair.First.Loads.All(l => l.Direction == 10 || l.Direction == 6 && l.System == "Global")));
-                if (match == null) groups.Add([sheet]);
-                else match.Add(sheet);
-            }
-            foreach (var wall in sheets.Where(s => !s.LevelMm.HasValue)) groups.Add([wall]);
+            var groups=GroupSheets(sheets);
+            var overlays=(underlays??[]).ToDictionary(u=>u.LevelMm);
+            if(overlays.Keys.Any(level=>!sheets.Any(s=>s.LevelMm==level)))
+                throw new InvalidDataException("An underlay storey has no matching plan level.");
+            // Separate sheets when a plan has an underlay, even if their structural loads match.
+            groups=groups.SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&overlays.ContainsKey(s.LevelMm.Value))
+                ?g.Select(s=>new List<Sheet>{s}):new[]{g}).ToList();
 
             var html = new StringBuilder("""
                 <!doctype html><html lang="en"><meta charset="utf-8"><title>ETABS loading diagrams</title>
@@ -306,7 +334,7 @@ namespace CSiNET8PluginExample1
                 button{margin:1rem 0;padding:.75rem 1rem;background:#145179;color:white;border:0;cursor:pointer}
                 section{background:white;padding:2rem;margin-bottom:1rem;overflow-wrap:anywhere}
                 h1{margin:0;font-size:1.4em}small{color:#436276}svg{width:100%;height:360px;margin:1rem 0}
-                polygon{stroke:#17527a;fill:#f1f7fc;stroke-width:1.3}text{fill:#123952;font:bold 13px Arial}
+                polygon{stroke:#17527a;fill:#f1f7fc;fill-opacity:.35;stroke-width:1.3}text{fill:#123952;font:bold 13px Arial}
                 polygon.opening{fill:white;stroke:#a43b43;stroke-dasharray:6 3}
                 table{width:100%;border-collapse:collapse}th,td{padding:.4em;text-align:left;border-bottom:1px solid #b2c3d0}
                 th{border-top:2px solid #17527a}tr{break-inside:avoid}thead{display:table-header-group}
@@ -320,8 +348,7 @@ namespace CSiNET8PluginExample1
             {
                 var group = groups[i];
                 var sheet = group[0];
-                var title = group.Count == 1 ? sheet.Title : "TYPICAL PLAN | Levels (m) " +
-                    string.Join(", ", group.Select(s => N(s.LevelMm!.Value / 1000)));
+                var title=GroupTitle(group);
                 html.Append($"<section><small>ETABS / LOADING DIAGRAMS &nbsp; {i + 1} of {groups.Count}</small>")
                     .Append($"<h1>{H(title)}</h1>");
                 if (selected != null)
@@ -331,7 +358,9 @@ namespace CSiNET8PluginExample1
                     .Append("Frame and joint signs follow the listed ETABS axes. Self-weight, sloping frames and other assignments are excluded. Wall openings may be separate sheets; net wall area and load totals NOT CHECKED.</p>")
                     .Append($"<p>{H(DiagramLoadSets.Scope)}</p>")
                     .Append($"<p><b>NOT FOR CONSTRUCTION.</b> ETABS {H(capture.Version)}; model {H(capture.Path)}; units {H(capture.Units)}; captured {DateTimeOffset.UtcNow:O}; lock {capture.Locked}; saved SHA256 {H(capture.DiskSha256)}. Unsaved state not certified. Assignment display only.</p>");
-                AddSvg(html, sheet);
+                var overlay=sheet.LevelMm.HasValue?overlays.GetValueOrDefault(sheet.LevelMm.Value):null;
+                if(overlay!=null)html.Append($"<p>Architectural underlay · {H(overlay.Name)} · calibrated using two points. Verify alignment.</p>");
+                AddSvg(html, sheet,overlay);
                 if (sheet.Panels.Length > 0)
                 {
                     html.Append("<table><thead><tr><th>Mark</th><th>ETABS area")
@@ -349,15 +378,16 @@ namespace CSiNET8PluginExample1
                 if (sheet.Lines.Any(l => l.Label.Length > 0))
                 {
                     html.Append("<table><thead><tr><th>Frame</th><th>Distributed force or moment • start to end</th></tr></thead><tbody>");
-                    foreach (var line in sheet.Lines.Where(l => l.Label.Length > 0))
-                        html.Append($"<tr><td>{H(line.Name)}</td><td>{H(line.Label)}</td></tr>");
+                    for(int j=0;j<sheet.Lines.Count;j++)
+                        if(sheet.Lines[j].Label.Length>0)
+                            html.Append($"<tr><td>{H(ObjectNames(group,s=>s.Lines[j].Name))}</td><td>{H(sheet.Lines[j].Label)}</td></tr>");
                     html.Append("</tbody></table>");
                 }
                 if (sheet.Marks.Count > 0)
                 {
                     html.Append("<table><thead><tr><th>Object</th><th>Concentrated force or moment</th></tr></thead><tbody>");
-                    foreach (var mark in sheet.Marks)
-                        html.Append($"<tr><td>{H(mark.Name)}</td><td>{H(mark.Label)}</td></tr>");
+                    for(int j=0;j<sheet.Marks.Count;j++)
+                        html.Append($"<tr><td>{H(ObjectNames(group,s=>s.Marks[j].Name))}</td><td>{H(sheet.Marks[j].Label)}</td></tr>");
                     html.Append("</tbody></table>");
                 }
                 html.Append("</section>");
@@ -365,7 +395,7 @@ namespace CSiNET8PluginExample1
             return html.Append("</body></html>").ToString();
         }
 
-        private static void AddSvg(StringBuilder html, Sheet sheet)
+        private static void AddSvg(StringBuilder html, Sheet sheet,PlanUnderlay? underlay=null)
         {
             var points = sheet.Extents.ToArray();
             double left = points.Min(p => p.X), top = points.Max(p => p.Y);
@@ -376,6 +406,15 @@ namespace CSiNET8PluginExample1
             double Y(double y) => 180 + (top - y - height / 2) * scale;
             html.Append("<svg role='img' viewBox='0 0 960 360'><title>")
                 .Append(WebUtility.HtmlEncode(sheet.Title)).Append("</title>");
+            if(underlay!=null)
+            {
+                var (a,b,tx,ty)=underlay.Transform();
+                // Image pixels run downwards; the plan coordinate system runs upwards.
+                string V(double n)=>n.ToString("R",CultureInfo.InvariantCulture);
+                html.Append($"<image width='{underlay.Width}' height='{underlay.Height}' opacity='.65' "+
+                    $"transform='matrix({V(scale*a)} {V(-scale*b)} {V(scale*b)} {V(scale*a)} {V(X(tx))} {V(Y(ty))})' "+
+                    $"href='data:image/png;base64,{Convert.ToBase64String(underlay.Png)}'/>");
+            }
             foreach (var panel in sheet.Panels)
             {
                 html.Append(panel.Opening ? "<polygon class='opening' points='" : "<polygon points='");

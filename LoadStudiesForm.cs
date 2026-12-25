@@ -493,7 +493,7 @@ internal sealed class LoadStudiesForm : Form
                     Enumerable.Range(0, caseCount).Any(i => analyzed[i] == name && states[i] == 4)))
                 throw new InvalidOperationException("Both staged cases must have finished analysis.");
             var stages = _model.LoadCases.StaticNonlinearStaged;
-            (double[] Durations, bool[] Outputs) ReadCase(string name, bool expectTimeEffects)
+            (double[] Durations, bool[] Outputs, string[] Operations) ReadCase(string name, bool expectTimeEffects)
             {
                 int count = 0;
                 double[] durations = [];
@@ -504,12 +504,29 @@ internal sealed class LoadStudiesForm : Form
                     count < 1 || durations?.Length != count || outputs?.Length != count ||
                     stages.GetMaterialNonlinearity(name, ref timeEffects) != 0 || timeEffects != expectTimeEffects)
                     throw new InvalidOperationException($"Verify {name} is a staged case with time-dependent material properties {(expectTimeEffects ? "enabled" : "disabled")}.");
-                return (durations, outputs);
+                var operations=new string[count];
+                for(int stage=1;stage<=count;stage++)
+                {
+                    int index=stage,n=0;int[] op=[];string[] type=[],obj=[],mt=[],mn=[];double[] age=[],sf=[];
+                    if(stages.GetStageData_2(name,ref index,ref n,ref op,ref type,ref obj,ref age,ref mt,ref mn,ref sf)!=0||
+                        index!=stage||n<0||op.Length!=n||type.Length!=n||obj.Length!=n||age.Length!=n||
+                        mt.Length!=n||mn.Length!=n||sf.Length!=n)
+                        throw new InvalidDataException($"Cannot verify {name} stage {stage} operations.");
+                    operations[stage-1]=System.Text.Json.JsonSerializer.Serialize(Enumerable.Range(0,n).Select(i=>new
+                    {
+                        Op=op[i],Type=type[i],Object=obj[i],Age=op[i]==1?age[i]:0,
+                        MyType=op[i] is 3 or 4 or 5 or 6 or 7 or 11?mt[i]:"",
+                        MyName=op[i] is 3 or 4 or 5 or 6 or 7 or 11?mn[i]:"",
+                        Factor=op[i] is 3 or 4?sf[i]:0
+                    }));
+                }
+                return (durations, outputs, operations);
             }
             var first = ReadCase(elastic.Text, false);
             var second = ReadCase(timed.Text, true);
-            if (!first.Durations.SequenceEqual(second.Durations) || !first.Outputs.SequenceEqual(second.Outputs))
-                throw new InvalidOperationException("Stage durations or requested output stages differ between cases.");
+            if (!first.Durations.SequenceEqual(second.Durations) || !first.Outputs.SequenceEqual(second.Outputs) ||
+                !first.Operations.SequenceEqual(second.Operations))
+                throw new InvalidOperationException("Stage durations, output requests or operations differ between cases.");
             var display = _model.GetPresentUnits();
             double mm = GravityUnits.From(display).Metres * 1000;
             var values = new List<Movement>();

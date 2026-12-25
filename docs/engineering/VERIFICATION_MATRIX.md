@@ -1,3 +1,16 @@
+# StructDesk parity follow-up, 2026-12-25
+
+| Scope | Independent benchmark | Status |
+|---|---|---|
+| Construction timing | Two storeys, 7-day cycle and 3-day vertical lead give starts at 0, 3, 7 and 10 days. Completion plus 5 days gives finishes at day 19; occupancy 2 days later is day 21. | PASS offline |
+| Staged combinations | For dead and live factors 1.2 and sustained live fraction 0.25, the staged factor is 1.2 and residual live factor is 0.9. Unequal dead factors and uplift are held. | PASS offline |
+| Plan underlay | A 10-pixel downward calibration mapped to 10 mm global X gives a=0, b=1 and zero translation. | PASS offline |
+| Typical floor grouping | Equal global geometry and loads with different object names group together. Local-axis loads remain separate. | PASS offline |
+| Named mass sources | Copy a source without changing the original default, and reject duplicate load rows or invalid options. | PASS offline |
+| Native staged and material operations | CSI stage operations, end-of-stage settings and ETABS 24 signatures. | COMPILE ONLY, no live model |
+
+See [parity scope](STRUCTDESK_PARITY.md) and [validation](VALIDATION.md).
+
 # StructDesk reference review
 
 | Scope | Reference and benchmark | Status |

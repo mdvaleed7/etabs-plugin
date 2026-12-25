@@ -719,8 +719,32 @@ namespace CSiNET8PluginExample1
                 bool print = Path.GetExtension(dialog.FileName).Equals(".html", StringComparison.OrdinalIgnoreCase);
                 if (!print && !Path.GetExtension(dialog.FileName).Equals(".dxf", StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException("Select a .dxf drawing or .html print sheets.");
+                var underlays=new Dictionary<double,PlanUnderlay>();
+                if(print)
+                {
+                    var choice=MessageBox.Show(this,"Include a calibrated architectural plan underlay in the print sheets?",
+                        "Plan underlay",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+                    if(choice==DialogResult.Cancel)return;
+                    if(choice==DialogResult.Yes)
+                    {
+                        var floors=GravityInventory.Floors(_sapModel).Select(f=>(f.Name,f.ElevationM)).ToArray();
+                        do
+                        {
+                            using var picker=new PlanUnderlayForm(floors);
+                            if(picker.ShowDialog(this)!=DialogResult.OK)return;
+                            var overlay=picker.Result??throw new InvalidOperationException("No calibrated underlay selected.");
+                            foreach(double level in picker.CopyLevels.Append(overlay.LevelMm))
+                            {
+                                if(underlays.ContainsKey(level)&&MessageBox.Show(this,"Replace the existing alignment for this level?",
+                                    "Plan underlay",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.No)continue;
+                                underlays[level]=overlay with{LevelMm=level};
+                            }
+                        }while(MessageBox.Show(this,"Add another plan underlay or PDF page?","Plan underlay",
+                            MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
+                    }
+                }
                 int omitted;
-                string drawing = print ? FloorLoadDiagramExporter.BuildPrintSheets(_sapModel, out omitted, selected)
+                string drawing = print ? FloorLoadDiagramExporter.BuildPrintSheets(_sapModel, out omitted, selected,underlays.Values.ToArray())
                     : FloorLoadDiagramExporter.BuildDxf(_sapModel, out omitted, selected);
                 File.WriteAllText(dialog.FileName, drawing, new System.Text.UTF8Encoding(false));
                 string saved = print ? "Open the saved HTML in a browser and choose Print / Save as PDF." : "DXF saved.";

@@ -47,12 +47,12 @@ internal static class SeismicConstructionPlans
     internal sealed record Stage(string Group,double Duration,double Age,string[] Patterns,double[] Factors,StageLoad[]? LaterLoads=null);
     internal static void ValidateStages(Stage[] stages)
     {
-        if(stages.Length==0||stages.Length>500||stages.Select(s=>s.Group).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=stages.Length)
+        if(stages.Length==0||stages.Length>500||stages.Where(s=>s.Group.Length>0).Select(s=>s.Group).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=stages.Count(s=>s.Group.Length>0))
             throw new InvalidDataException("Use one unique group per stage, in construction order.");
         var earlier=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var s in stages)
         {
-            if(string.IsNullOrWhiteSpace(s.Group)||!double.IsFinite(s.Duration)||s.Duration<=0||s.Duration!=Math.Truncate(s.Duration)||
+            if((string.IsNullOrWhiteSpace(s.Group)&&s.Patterns.Length>0)||!double.IsFinite(s.Duration)||s.Duration<=0||s.Duration!=Math.Truncate(s.Duration)||
                !double.IsFinite(s.Age)||s.Age<=0||s.Patterns.Length!=s.Factors.Length||
                s.Patterns.Any(string.IsNullOrWhiteSpace)||s.Patterns.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=s.Patterns.Length||
                s.Factors.Any(x=>!double.IsFinite(x)||x==0))
@@ -61,7 +61,7 @@ internal static class SeismicConstructionPlans
             if(later.Any(l=>!earlier.Contains(l.Group)||string.IsNullOrWhiteSpace(l.Pattern)||!double.IsFinite(l.Factor)||l.Factor==0)||
                 later.Select(l=>(l.Group.ToUpperInvariant(),l.Pattern.ToUpperInvariant())).Distinct().Count()!=later.Length)
                 throw new InvalidDataException("Later loads must name an earlier group and a unique pattern with a finite nonzero factor.");
-            earlier.Add(s.Group);
+            if(s.Group.Length>0)earlier.Add(s.Group);
         }
     }
 }

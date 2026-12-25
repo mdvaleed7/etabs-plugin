@@ -1,3 +1,17 @@
+# StructDesk parity follow-up, 2026-12-25
+
+The Release plugin build passed against ETABS 24 with zero warnings and errors.
+The StructDesk offline suite passed 60 checks, and the COM-independent smoke
+suite passed. New fixtures cover split and batched pours, finish and occupancy
+events, material-table preservation, staged combination factors, two-point
+underlay rotation, typical-floor grouping and named mass source edits. Existing DXF geometry and load
+regressions also passed.
+
+No ETABS session was attached or modified. Native table imports, staged case
+creation, geometry modification, result readback, PDF conversion and actual
+printed output remain unverified on a live model. Full end-to-end parity and
+engineering approval remain unestablished.
+
 # StructDesk reference review validation
 
 The ETABS Helper Release build completed with 0 warnings and 0 errors against the local ETABS 24 API. The COM-independent smoke suite passed, including signed 7.8.2 eccentricity candidates and overflow rejection. The WPF hub offline suite passed 41 checks, including multi-word search. No ETABS session was attached or modified. The mass-source and diaphragm reads remain compile-checked only in this change.
