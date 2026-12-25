@@ -177,3 +177,9 @@ Interface invariant only; no load case, code edition or amendment involved. No l
 - The COM-independent engineering smoke program passed. The mesh suite passed 10 checks, hub/setup passed 41, and the typed-result and detail/report suites passed. These include manual opening geometry and CSI release-pattern rejection fixtures.
 - Native release assignment is compiled against the installed API and requires an unlocked model, reviewed local axes, explicit confirmation and readback. It has not been exercised in ETABS. No ETABS session, analysis, save or model modification was performed in this pass.
 - Eccentricity proposals and evidence tables are review outputs. Static auto-seismic, floor override and staged construction write parity remain incomplete. See the [coverage table](STRUCTDESK_PARITY.md).
+
+# Seismic, staged construction and detailing update
+
+Release build against ETABS 24 succeeded with zero warnings and errors. The 31 offline `--structdesk-offline` checks cover signed force distribution, stage input rejection, table preservation, multiple overwrite rows, bar quantities, joint bar coordinates and form initialization. The hub suite passed 41 navigation/setup checks across 38 routes. The detail/report and COM-independent wind and engineering smoke suites passed.
+
+No ETABS instance was attached. Native seismic and eccentricity table imports, staged cases, geometry reads and output readback remain unverified in ETABS. Run these on a saved, disposable model before production use. The tools never automatically unlock, save or analyse the model.

@@ -65,7 +65,15 @@ internal sealed class ConfinementWallStudioForm : Form
         btnEtabs.Click += (_, _) => ImportFromEtabs();
         _export.Click += (_, _) => { if (_lastTable != null) ScheduleExport.Save(this, _lastTable); };
         _report.Click += (_, _) => ExportReport();
-        bar.Controls.AddRange([btnEtabs, _reviewed, btnDesign, _export, _report]);
+        var bbs = MakeBtn("Boundary BBS…", Color.White, Color.FromArgb(24, 58, 93));
+        bbs.Click += (_, _) =>
+        {
+            if (_last == null) { MessageBox.Show(this, "Calculate and review the boundary first."); return; }
+            using var form = new BarScheduleForm(_last.Input.MemberMark,
+                [new(_last.Input.MemberMark, "Boundary hoops", "Enter verified shape and count", _last.HoopDiaMm, 1, "", "")]);
+            form.ShowDialog(this);
+        };
+        bar.Controls.AddRange([btnEtabs, _reviewed, btnDesign, _export, _report, bbs]);
 
         _propGrid.SelectedObject = _modelInput;
         _propGrid.PropertyValueChanged += (_, _) => ClearResults();

@@ -189,6 +189,9 @@ public partial class FluentHubWindow : Window
         S("10  Base shear share", "Inspect signed pier forces and directional diagnostics; not automatic dual-system capacity.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 10)), "Results required");
         S("11  Wall density", "Audit wall geometry and reviewed directional area reference.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 11)));
         S("Diaphragm CM / CR", "Compare actual signed centre offsets and verified physical diaphragm geometry.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 0)));
+        S("Automatic seismic loads", "Preview and write reviewed IS 1893 equivalent-static forces with signed eccentricity.", () => OpenLiveForm(sap => new SeismicWriteForm(sap)), "Setup review");
+        S("Native seismic patterns", "Create IS 1893:2016 automatic patterns from reviewed ETABS templates.", () => OpenLiveForm(sap => new NativeSeismicForm(sap)), "Setup review");
+        S("Eccentricity overwrites", "Preview and write floor-wise eccentricity lengths to an exposed ETABS table.", () => OpenLiveForm(sap => new EccentricityWriteForm(sap)), "Setup review");
         AddTool("12  Wind loads", "Loads", loads, "Design studio, static storey forces or legacy JSON runner from one workflow.", OpenWindWorkflow, needsModel: false, scope: "Setup review");
         AddTool("13  Load combinations", "Loads", loads, "Review factors, directional cases, envelopes and scoped confirmation.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)), scope: "Setup review");
         AddTool("14  Loading diagrams", "Loads", loads, "Export selected floor and wall loads in DXF or printable sheets.", OpenLoadingDiagrams, scope: "Export");
@@ -200,8 +203,11 @@ public partial class FluentHubWindow : Window
         AddTool("15  RC beam detailing", "Detailing", detail, "Read demands and prepare review drawings and schedules.", () => OpenLiveForm(sap => new BeamPlanForm(sap)), scope: "Drafting aid");
         AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenWinForm(new ColumnScheduleForm(_sapModel)), false, "Drafting aid");
         AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenWinForm(new ConfinementWallStudioForm(_sapModel)), false, "Review only");
+        AddTool("Plan & joint detailing", "Detailing", detail, "View beam, column and wall plans and joint elevations; export schematic drawings.", () => OpenLiveForm(sap => new DetailPlanForm(sap)), scope: "Drafting aid");
+        AddTool("Bar bending schedule", "Detailing", detail, "Calculate reviewed bar lengths, quantities and mass.", () => OpenWinForm(new BarScheduleForm()), false, "Drafting aid");
         AddTool("Tall-building code review", "Advanced", advanced, "Select Indian, US or Eurocode basis inside the studio; results remain scope-limited.", () => OpenWinForm(new TallBuildingStudioForm(_sapModel)), false, "Review only");
         AddTool("Construction sequence", "Advanced", advanced, "Build and inspect pours, finishes and occupancy calendar.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 18)));
+        AddTool("Staged construction writes", "Advanced", advanced, "Create reviewed elastic and time-dependent staged cases and groups.", () => OpenLiveForm(sap => new StagedConstructionForm(sap)), scope: "Setup review");
         AddTool("Differential shortening", "Advanced", advanced, "Compare reviewed analysed stages.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 17)), scope: "Results required");
         AddTool("Time-dependent axial shortening", "Advanced", advanced, "Review assumed creep, shrinkage and shortening parameters.", () => OpenWinForm(new AxialShorteningStudioForm()), false, "Review only");
         AddTool("Slab screening", "Advanced", advanced, "Review preliminary sizing, inputs and separately guarded assignments.", () => OpenClassicWorkspace("Slab Screening"), false, "Review only");

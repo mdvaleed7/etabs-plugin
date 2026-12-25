@@ -54,6 +54,13 @@ public sealed class ColumnScheduleForm : Form
         ActionButton("Save…", Save);
         ActionButton("Export schedule…", Export);
         ActionButton("Cage DXF…", ExportCage);
+        ActionButton("Selected BBS…", () =>
+        {
+            if (_editor.SelectedObject is not Member member) throw new InvalidOperationException("Select a column first.");
+            member.Validate();
+            using var form = new BarScheduleForm(member.Mark, BarScheduleForm.ColumnSeeds(member));
+            form.ShowDialog(this);
+        });
         var left = new SplitContainer { Dock = DockStyle.Left, Orientation = Orientation.Horizontal,
             Width = 355, Height = 600, SplitterDistance = 435 };
         left.Panel1.Controls.Add(_editor);

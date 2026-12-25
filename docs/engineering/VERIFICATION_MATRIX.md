@@ -47,3 +47,14 @@ No test row constitutes production qualification. Earlier matrix below is histor
 | Release assignment | ETABS 24 SetReleases signature and readback compiled; no model used | COMPILE ONLY |
 | Evidence review and eccentricity proposals | Release build and existing analytical smoke fixtures | COMPILE / OFFLINE ONLY; native outputs not checked |
 | Hub navigation | 32 unique routes and 41 navigation/setup checks | PASS (Offline hub suite) |
+
+## Seismic generation, construction and detailing
+
+| Scope | Basis and independent benchmark | Evidence |
+|---|---|---|
+| Equivalent static forces | [IS 1893 (Part 1):2016](https://www.cracindia.in/admin/uploads/IS-1893---part-1.pdf#page=23) 7.6.3(a), 7.8.2. Two 100 kN floors at 3 and 6 m give a 1:4 force split. For 100 kN X shear and 2 m signed offset across 20 m, the first floor receives 20 kN and −80 kN·m about a joint at the origin. | PASS (offline `--structdesk-offline`); single rigid diaphragm per floor, reviewed input weights and centres. Native results not checked. |
+| Native seismic patterns | CSI ETABS 24 installed table keys, IS 1893 2016 auto-seismic and Load Pattern Definitions. New patterns copy reviewed native template settings. | COMPILE ONLY; no native writes or solver runs. |
+| Eccentricity table edits | CSI ETABS 24 installed `OverStory`, `OverDiaph`, `OverEcc` / `OverEccen` fields. 0.05 m = 50 mm, with unrelated fields preserved. | PASS (offline merge and rejection checks); native import and readback untested. |
+| Staged construction | [CSI staged operations](https://web.wiki.csiamerica.com/wiki/spaces/kb/pages/2011053/Staged-construction+operations), [CSI stage API](https://docs.csiamerica.com/help-files/etabs-api-2016/html/dcc551ef-5b5d-383c-b0d8-22460db48676.htm). Add structure, load objects if new, and load earlier groups in later stages. | COMPILE ONLY; duplicate groups, future-group loads and invalid stage inputs rejected offline. Native case behavior untested. |
+| Bar bending schedule | Centreline arc length rθ and steel mass πd²Lρ/4 in SI. A 40 mm centreline radius and 90° bend add 20π mm; T16 × 1000 mm at 7850 kg/m³ weighs 1.57834 kg. | PASS (offline arithmetic and invalid bend rejection). Fabrication allowances and reinforcement design require review. |
+| Plans and joints | ETABS frame/area geometry, connectivity, local axes and releases. Joint bar sets use reviewed local coordinates and repeat offsets. | COMPILE / OFFLINE UI AND COORDINATE CHECKS ONLY; schematic views and manual reinforcement layout require engineering review. |

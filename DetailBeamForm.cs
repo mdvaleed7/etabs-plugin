@@ -111,6 +111,12 @@ internal sealed class DetailBeamForm : Form
         }
         props.PropertyValueChanged += (_, _) => Clear();
         Button("Calculate trials", Recalculate);
+        Button("Selected BBS…", () =>
+        {
+            if (!Selected(out var selected)) throw new InvalidOperationException("Select a beam with a trial first.");
+            using var form = new BarScheduleForm(selected.Beam.Mark, BarScheduleForm.BeamSeeds(selected.Beam, selected.Trial));
+            form.ShowDialog(this);
+        });
         Button("Export schedule…", () => ScheduleExport.Save(this, _schedule));
         Button(continuous ? "Line DXF…" : "Selected cage DXF…", ExportDxf);
         tools.Controls.Add(_axon);

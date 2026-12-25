@@ -34,7 +34,7 @@ internal sealed class BeamPlanForm : Form
     private float _zoom = 1;
     private double _minX, _maxY, _width, _height;
 
-    public BeamPlanForm(cSapModel model)
+    public BeamPlanForm(cSapModel model,string? initialStory=null)
     {
         _model = model;
         Text = "Beam plan and numbering";
@@ -101,7 +101,7 @@ internal sealed class BeamPlanForm : Form
                 if (_model.Story.GetNameList(ref n, ref stories) != 0 || n < 1 || stories?.Length != n)
                     throw new InvalidOperationException("No ETABS story list available.");
                 _story.Items.AddRange(stories);
-                _story.SelectedIndex = 0;
+                _story.SelectedItem = initialStory!=null&&_story.Items.Contains(initialStory)?initialStory:_story.Items[0];
             }
             catch (Exception ex) { _status.Text = ex.Message; }
         };
