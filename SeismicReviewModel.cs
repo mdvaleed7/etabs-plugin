@@ -119,7 +119,15 @@ internal sealed partial class SeismicReviewForm
         CheckUnits(table, false, component);
         string Step(DataRow r) => string.Join(" / ", new[] { "StepType", "StepNumber", "StepLabel" }
             .Where(table.Columns.Contains).Select(k => r[k].ToString()!.Trim()).Where(s => s.Length > 0));
-        var groups = table.AsEnumerable().Where(r => Required(r, "OutputCase") == _load.Text &&
+        var selectedRows=table.AsEnumerable().Where(r=>Required(r,"OutputCase")==_load.Text).ToArray();
+        int count=0;string[] names=[];int[] states=[];eLoadCaseType kind=default;int subtype=0;bool selected=false;
+        bool concurrent=_model.GetModelIsLocked()&&_model.Analyze.GetCaseStatus(ref count,ref names,ref states)==0&&
+            TallLiveEvidence.Finished(count,names,states).Contains(_load.Text)&&
+            _model.LoadCases.GetTypeOAPI(_load.Text,ref kind,ref subtype)==0&&kind==eLoadCaseType.LinearStatic&&
+            _model.Results.Setup.GetCaseSelectedForOutput(_load.Text,ref selected)==0&&selected&&
+            selectedRows.Select(Step).Distinct().Count()==1&&selectedRows.All(r=>!table.Columns.Contains("StepType")||
+                string.IsNullOrWhiteSpace(r["StepType"].ToString())||r["StepType"].ToString() is "None" or "Static");
+        var groups = selectedRows.Where(r =>
                 (_step != 8 || _scope.SelectedIndex == 0 || Required(r, "Story") == _scope.Text))
             .GroupBy(r => (Story: Required(r, "Story"), Step: Step(r)))
             .Select(g =>
@@ -160,7 +168,7 @@ internal sealed partial class SeismicReviewForm
         else
         {
             var levels = _stories.Select(f => (f.Name, f.ElevationM)).Prepend(("Base", _base)).Skip(_floor.SelectedIndex).ToArray();
-            var comparisons = Drifts(levels, groups, (double)_drift.Value, (double)_displacement.Value);
+            var comparisons = Drifts(levels, groups, (double)_drift.Value, (double)_displacement.Value,concurrent);
             ShowTable("Level comparisons", comparisons);
             var profiles = new List<(string, List<Stroke>)>();
             foreach (var (key, divisor) in new[] { ("|Δu| / h", _drift.Value), ("Δ|u| / h", _drift.Value), ("|u| / H", _displacement.Value) })
@@ -208,7 +216,8 @@ internal sealed partial class SeismicReviewForm
             {
                 solver = $"ETABS drift table unavailable. {ex.Message}";
             }
-            _status.Text = solver + " Independent peaks may be non-simultaneous. Joint differences alone cannot establish spectral or envelope drift.";
+            _status.Text = solver + (concurrent?" Unique vertical joint matches from one finished linear-static case only.":
+                " Joint drift differences held: concurrency not established. Use solver drift results for spectrum or envelope cases.");
             NativeConcurrentStoryWitness();
         }
     }

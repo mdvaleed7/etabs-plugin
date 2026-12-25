@@ -49,10 +49,18 @@ internal static class SeismicReviewChecks
         catch (InvalidDataException) { }
         Motion[] upper = [new("A", 1, 0, -.005), new("B", 1, 10, .01)];
         Motion[] lower = [new("C", 1, 0, .003)];
-        var drift = Drifts([("Base", 0), ("L1", 4)], [("Base", "EQ", lower), ("L1", "EQ", upper)], 250, 250);
+        var drift = Drifts([("Base", 0), ("L1", 4)], [("Base", "EQ", lower), ("L1", "EQ", upper)], 250, 250,true);
         Check(Near((double)drift.Rows[0]["Peak Δ|u| (mm)"], 2) &&
             Near((double)drift.Rows[0]["Peak |Δu| (mm)"], 8), "opposing signed displacements");
         Check(drift.Rows[0]["Review"].ToString()!.Contains("1 unmatched"), "unmatched drift joints");
+        Check((string)drift.Rows[0]["Governing upper joint"]=="A"&&(string)drift.Rows[0]["Governing lower joint"]=="C"&&
+            Near((double)drift.Rows[0]["Signed Δu (mm)"],-8),"signed governing joint witness");
+        var held=Drifts([("Base",0),("L1",4)],[("Base","EQ",lower),("L1","EQ",upper)],250,250);
+        Check(held.Rows[0].IsNull("Peak |Δu| (mm)"),"nonconcurrent drift held");
+        var ambiguous=Drifts([("Base",0),("L1",4)],[("Base","EQ",new Motion[]{lower[0],lower[0] with{Name="D"}}),("L1","EQ",upper)],250,250,true);
+        Check(ambiguous.Rows[0].IsNull("Peak |Δu| (mm)"),"coincident lower joints held");
+        var offset=Drifts([("Base",0),("L1",4)],[("Base","EQ",new Motion[]{lower[0] with{X=1.01}}),("L1","EQ",upper)],250,250,true);
+        Check(offset.Rows[0].IsNull("Peak |Δu| (mm)"),"nearby joints are not vertical matches");
         var torsion = Torsion([("L1", "EQ", upper)], modes, true, true, 1.5);
         Check(Near((double)torsion.Rows[0]["Max / min"], 2) &&
             Near((double)torsion.Rows[0]["Max / average"], 4d/3), "paired torsion");

@@ -284,11 +284,15 @@ internal static class SeismicReviewEngine
     }
 
     internal static DataTable Drifts((string Name, double Elevation)[] levels,
-        IEnumerable<(string Story, string Step, Motion[] Values)> groups, double driftDivisor, double movementDivisor)
+        IEnumerable<(string Story, string Step, Motion[] Values)> groups, double driftDivisor, double movementDivisor,
+        bool concurrent = false)
     {
+        if(!double.IsFinite(driftDivisor)||!double.IsFinite(movementDivisor)||driftDivisor<=0||movementDivisor<=0)
+            throw new InvalidDataException("Use positive finite movement reference divisors.");
         var table = Sheet($"Movement • references 1/{driftDivisor:G6}, 1/{movementDivisor:G6}",
             "Storey", "Step", "Interval (m)", "Pairs", "Basis", "Peak |u| (mm)", "|u| / H",
-            "Peak Δ|u| (mm)", "Δ|u| / h", "Peak |Δu| (mm)", "|Δu| / h", "Review");
+            "Peak Δ|u| (mm)", "Δ|u| / h", "Peak |Δu| (mm)", "|Δu| / h", "Review",
+            "Governing upper joint", "Governing lower joint", "Signed Δu (mm)", "Upper joints", "Matched joints");
         foreach (var step in groups.GroupBy(g => g.Step))
         {
             var byStory = step.ToDictionary(g => g.Story, g => g.Values);
@@ -302,31 +306,46 @@ internal static class SeismicReviewEngine
                     table.Rows.Add(level, step.Key, h, 0, "Upper level absent");
                     continue;
                 }
+                if(upper.Length==0){table.Rows.Add(level,step.Key,h,0,"Upper joints absent");continue;}
                 double movement = upper.Max(j => Math.Abs(j.U));
                 var lower = byStory.GetValueOrDefault(levels[i - 1].Name, []);
-                static (double, double) Cell(Motion j) => (Math.Round(j.X / .05), Math.Round(j.Y / .05));
-                var below = lower.GroupBy(Cell).ToDictionary(g => g.Key, g => g.MaxBy(j => Math.Abs(j.U))!);
-                double? signed = null, magnitude = null;
-                int matched = 0;
-                foreach (var j in upper)
+                // ponytail: 1 micrometre XY tolerance; use a project tolerance only with reviewed geometry.
+                const double tolerance=1e-6;
+                static (double,double) Cell(Motion j)=>(Math.Floor(j.X/tolerance),Math.Floor(j.Y/tolerance));
+                static Dictionary<(double,double),Motion[]> Index(Motion[] items)=>items.GroupBy(Cell).ToDictionary(g=>g.Key,g=>g.ToArray());
+                static Motion[] Matches(Dictionary<(double,double),Motion[]> index,Motion j)
                 {
-                    if (!below.TryGetValue(Cell(j), out var k)) continue;
+                    var (x,y)=Cell(j);var found=new List<Motion>();
+                    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)
+                        if(index.TryGetValue((x+a,y+b),out var candidates))
+                            found.AddRange(candidates.Where(k=>double.Hypot(j.X-k.X,j.Y-k.Y)<=tolerance));
+                    return found.ToArray();
+                }
+                if(upper.Concat(lower).Any(j=>!double.IsFinite(j.X)||!double.IsFinite(j.Y)||!double.IsFinite(j.U)))
+                    throw new InvalidDataException("Nonfinite joint displacement or coordinate.");
+                var below=Index(lower);var above=Index(upper);
+                double? signed = null, magnitude = null, signedWitness=null;
+                string? upperId=null,lowerId=null;
+                int matched = 0;
+                foreach (var j in concurrent?upper:[])
+                {
+                    var matches=Matches(below,j);
+                    if(matches.Length!=1||Matches(above,j).Length!=1)continue;
+                    var k=matches[0];
                     matched++;
-                    signed = Math.Max(signed ?? 0, Math.Abs(j.U - k.U));
+                    double delta=j.U-k.U;
+                    if(!signed.HasValue||Math.Abs(delta)>signed)
+                    {signed=Math.Abs(delta);signedWitness=delta;upperId=j.Name;lowerId=k.Name;}
                     magnitude = Math.Max(magnitude ?? 0, Math.Abs(Math.Abs(j.U) - Math.Abs(k.U)));
                 }
-                string basis = "50 mm XY grid";
-                if (matched == 0)
-                {
-                    basis = lower.Length == 0 ? "Missing lower joints" : "Level maxima only";
-                    if (lower.Length > 0) magnitude = Math.Abs(movement - lower.Max(j => Math.Abs(j.U)));
-                }
-                string note = signed is null ? "Verify lower level" :
+                string basis = !concurrent?"Concurrency unverified":"Unique XY matches within 1 µm";
+                string note = signed is null ? "Drift not checked" :
                     signed / h > 1 / driftDivisor ? "Signed difference exceeds reference" : "Compare solver drift";
                 if (matched < upper.Length) note += $" • {upper.Length - matched} unmatched upper joint(s)";
                 if (movement / height > 1 / movementDivisor) note += " • Movement exceeds reference";
                 table.Rows.Add(level, step.Key, h, matched, basis, 1000 * movement, movement / height,
-                    1000 * magnitude, magnitude / h, 1000 * signed, signed / h, note);
+                    1000 * magnitude, magnitude / h, 1000 * signed, signed / h, note,
+                    upperId,lowerId,1000*signedWitness,upper.Length,matched);
             }
         }
         return table;

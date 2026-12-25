@@ -1,3 +1,9 @@
+# Recovery increment 3, 2026-12-25
+
+| Scope | Benchmark | Status |
+|---|---|---|
+| Signed drift | Upper −5 mm and lower +3 mm at the same XY gives −8 mm. Coincident or 10 mm offset joints and unverified concurrency are held. | PASS offline |
+
 # Recovery increment 2, 2026-12-25
 
 | Scope | Benchmark | Status |
