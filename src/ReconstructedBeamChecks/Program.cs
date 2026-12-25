@@ -154,3 +154,4 @@ WallWebChecks.Run();
 GroupedConfinementChecks.Run();
 ConnectedConfinementChecks.Run();
 MixedBeamBbsChecks.Run();
+SharedLayerChecks.Run();

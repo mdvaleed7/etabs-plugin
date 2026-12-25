@@ -52,7 +52,7 @@ internal sealed class GroupedConfinementForm:Form
         void Btn(string title,System.Action work){var b=new Button{Text=title,AutoSize=true};b.Click+=(_,_)=>{try{work();}catch(Exception ex){status.Text=ex.Message;}};tools.Controls.Add(b);}
         Btn("Review / add member cage…",Add);Btn("Remove selected member",()=>{if(list.SelectedIndex<0)return;members.RemoveAt(list.SelectedIndex);RefreshList();Clear();});
         tools.Controls.Add(new Label{Text="Overall reviewed source basis",AutoSize=true});tools.Controls.Add(basis);tools.Controls.Add(reviewed);
-        Btn("Build exact groups",BuildGroups);tools.Controls.AddRange([save,report]);
+        Btn("Build exact groups",BuildGroups);Btn("Compare / select group cage options…",EditGroup);tools.Controls.AddRange([save,report]);
         save.Click+=(_,_)=>Save();report.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Register,result.Basis);};
         basis.TextChanged+=(_,_)=>Clear();expected.TextChanged+=(_,_)=>Clear();rows.TextChanged+=(_,_)=>Clear();reviewed.CheckedChanged+=(_,_)=>{if(!reviewed.Checked)Clear(false);};
         Controls.AddRange([tabs,left,tools,status]);status.Text="Review each member independently; only exact matching geometry/material/axes are grouped. Trial numbers must be replaced. No code or fabrication approval.";
@@ -72,6 +72,15 @@ internal sealed class GroupedConfinementForm:Form
         if(d.ShowDialog(this)!=DialogResult.OK||d.AcceptedResult==null)return;
         var m=new Member(input.MemberId,input.Story,input.MaterialsAndGrades,input.ReviewedLocalAxes,input.ActualSourceRevision,d.AcceptedResult);
         if(old!=null)members[members.IndexOf(old)]=m;else members.Add(m);RefreshList();Clear();status.Text=$"{members.Count} independently reviewed members captured. Add more or define exact action roster and build.";
+    }
+    private void EditGroup()
+    {
+        if(result==null||list.SelectedIndex<0)throw new InvalidDataException("Build reviewed groups, then select a member in the roster first.");
+        var member=members[list.SelectedIndex];var group=result.Groups.Single(g=>g.Members.Any(m=>m.Id==member.Id));
+        if(group.Members.Length<2)throw new InvalidDataException("Common cage edit needs an exact compatible group of two or more members.");
+        using var dialog=new GroupCageOptionsForm(members.ToArray(),group,result.Actions);
+        if(dialog.ShowDialog(this)!=DialogResult.OK||dialog.Accepted==null)return;
+        members.Clear();members.AddRange(dialog.Accepted);RefreshList();Clear();status.Text="Selected geometry option applied offline. Re-review retained original actions; individual cuts remain NOT CHECKED.";
     }
     private static string[][] Lines(string text,int count)
     {

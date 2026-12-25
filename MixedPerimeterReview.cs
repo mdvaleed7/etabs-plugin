@@ -8,9 +8,9 @@ internal static class MixedPerimeterReview
     internal sealed record Geometry(string Mark,string Kind,double Width,double Depth,int Across,int Down,int RoundCount,int HoopCover,int Hoop,
         int Height,int End,int EndPitch,int MidPitch,bool FullHeight);
     internal sealed record Cut(double? Length,string Evidence);
-    internal sealed record Settings(string Source,double MinClear,double EndCover,double FirstOffset,double LastOffset,double Density,Cut[] MainCuts,Cut HoopCut,Cut[] TieCuts,bool Reviewed);
+    internal sealed record Settings(string Source,double MinClear,double EndCover,double FirstOffset,double LastOffset,double Density,Cut[] MainCuts,Cut HoopCut,Cut[] TieCuts,bool Reviewed,int? CrossTieDia=null,string TieMode="All");
     internal sealed record Result(Geometry Geometry,DetailEngine.BarPoint[] Points,(int A,int B)[] Ties,double[] Levels,double Area,double MinClear,
-        double MinMainCover,double EndSpacing,double MidSpacing,DataTable Schedule,DataTable Basis);
+        double MinMainCover,double EndSpacing,double MidSpacing,DataTable Schedule,DataTable Basis,int CrossTieDia,string TieMode);
     private static readonly int[] Diameters=[8,10,12,16,20,25,32];
     private static InvalidDataException Bad(string s)=>new("Mixed perimeter review NOT CHECKED: "+s);
     private static bool Fin(double x)=>double.IsFinite(x);
@@ -24,14 +24,24 @@ internal static class MixedPerimeterReview
         return DetailEngine.Layout(g.Width,g.Depth,g.Across,g.Down,bars[0],g.HoopCover,g.Hoop,g.Height,g.End,g.EndPitch,g.MidPitch,g.FullHeight,
             g.Kind=="CircularColumn"?g.RoundCount:0,string.Join(",",bars));
     }
+    internal static (int A,int B)[] TiePairs(Geometry g,DetailEngine.Cage cage,string mode)
+    {
+        if(mode is not("All" or "AlongWidth" or "AlongDepth" or "None")||g.Kind=="CircularColumn"&&mode is "AlongWidth" or "AlongDepth")
+            throw Bad("unsupported schematic tie mode for reviewed section.");
+        if(mode=="None")return [];
+        if(mode=="All")return cage.CrossTies.ToArray();
+        int alongDepth=Math.Max(0,g.Across-2);
+        return (mode=="AlongDepth"?cage.CrossTies.Take(alongDepth):cage.CrossTies.Skip(alongDepth)).ToArray();
+    }
     public static Result Build(Geometry g,int[] bars,Settings s)
     {
         if(!s.Reviewed||!Valid(s.Source)||!new[]{s.MinClear,s.EndCover,s.FirstOffset,s.LastOffset,s.Density}.All(Fin)||
             s.MinClear<=0||s.EndCover<0||s.FirstOffset<=0||s.LastOffset<=0||s.FirstOffset<s.EndCover+g.Hoop/2d||s.LastOffset<s.EndCover+g.Hoop/2d||
             s.FirstOffset+s.LastOffset>=g.Height||s.Density<=0||s.Density>20000)
             throw Bad("reviewed source, explicit spacing, end cover, first/last offsets and density required.");
-        var cage=Positions(g,bars);var points=cage.Points;
-        if(s.MainCuts.Length!=points.Length||s.TieCuts.Length!=cage.Ties)throw Bad("cut-length roster does not match actual bars and ties.");
+        var cage=Positions(g,bars);var points=cage.Points;var pairs=TiePairs(g,cage,s.TieMode);int tieDia=s.CrossTieDia??g.Hoop;
+        if(tieDia<=0||tieDia>g.Hoop)throw Bad("reviewed schematic cross-tie diameter must be eligible and no larger than outer hoop; actual hook/restraint unqualified.");
+        if(s.MainCuts.Length!=points.Length||s.TieCuts.Length!=pairs.Length)throw Bad("cut-length roster does not match actual bars and ties.");
         double min=double.PositiveInfinity,cover=double.PositiveInfinity;
         for(int i=0;i<points.Length;i++)
         {
@@ -74,10 +84,10 @@ internal static class MixedPerimeterReview
         }
         for(int i=0;i<points.Length;i++)Add($"M{i+1:D3}","Longitudinal",points[i].D,1,points[i].X,points[i].Y,null,null,g.Height,s.MainCuts[i]);
         Add("H001","Outer hoop",g.Hoop,levels.Count,null,null,null,null,null,s.HoopCut);
-        for(int i=0;i<cage.Ties;i++)
+        for(int i=0;i<pairs.Length;i++)
         {
-            var pair=cage.CrossTies[i];var a=points[pair.A];var b=points[pair.B];
-            Add($"T{i+1:D3}","Cross tie schematic",g.Hoop,levels.Count,a.X,a.Y,b.X,b.Y,double.Hypot(a.X-b.X,a.Y-b.Y),s.TieCuts[i]);
+            var pair=pairs[i];var a=points[pair.A];var b=points[pair.B];
+            Add($"T{i+1:D3}","Cross tie schematic",tieDia,levels.Count,a.X,a.Y,b.X,b.Y,double.Hypot(a.X-b.X,a.Y-b.Y),s.TieCuts[i]);
         }
         var known=register.AsEnumerable().Where(row=>!row.IsNull("Reviewed mass kg")).ToArray();
         int missing=register.Rows.Count-known.Length;
@@ -86,12 +96,13 @@ internal static class MixedPerimeterReview
             missing==0?"All listed cut groups reviewed; no fabrication approval.":$"{missing} cut groups missing; subtotal is not total reinforcement.");
         basis.Rows.Add("Source",s.Source);basis.Rows.Add("Member",$"{g.Mark} | {g.Kind} | {g.Width} × {g.Depth} mm | height {g.Height} mm");
         basis.Rows.Add("Reviewed minimum spacing",s.MinClear);basis.Rows.Add("Actual all-pair minimum clear",min);basis.Rows.Add("Actual closest main cover",cover);
+        basis.Rows.Add("Reviewed cross-tie option",s.TieMode+" | T"+tieDia+" | schematic pairs; restraint NOT CHECKED");
         basis.Rows.Add("Hoop cover / dia",$"{g.HoopCover} / {g.Hoop} mm");
         basis.Rows.Add("End cover and centre-plane offsets",$"{s.EndCover}; {s.FirstOffset} / {s.LastOffset} mm");
         basis.Rows.Add("Hoop plane roster",string.Join(", ",levels.Select(N)));
         basis.Rows.Add("Zone pitch",$"End max actual {N(ep)} mm; middle actual {N(mp)} mm; full height {g.FullHeight}");
         basis.Rows.Add("Density kg/m³",s.Density);basis.Rows.Add("Scope","Independent reviewed geometry only. Cross-tie centre lines are schematic; no hook, lateral restraint, spacing code, splice, lap, bar fabrication or confinement/capacity approval.");
-        return new(g,points.ToArray(),cage.CrossTies.ToArray(),levels.ToArray(),cage.MainArea,min,cover,ep,mp,register,basis);
+        return new(g,points.ToArray(),pairs,levels.ToArray(),cage.MainArea,min,cover,ep,mp,register,basis,tieDia,s.TieMode);
     }
     private static string N(double d)=>d.ToString("G17",CultureInfo.InvariantCulture);
     private static string H(string? x)=>WebUtility.HtmlEncode(x??"");
@@ -106,6 +117,7 @@ internal static class MixedPerimeterReview
         if(g.Kind=="CircularColumn"){Circle(w/2,d/2,w/2,"concrete","none");Circle(w/2,d/2,w/2-inset,"hoop","none");}
         else{Rect(0,0,w,d,"concrete");Rect(inset,inset,w-2*inset,d-2*inset,"hoop");}
         foreach(var t in r.Ties){var a=r.Points[t.A];var z=r.Points[t.B];Line(a.X,a.Y,z.X,z.Y,"tie");}
+        b.Append($"<text x='0' y='{N(d+pad*.3)}' font-size='{N(pad/8)}'>Tie schematic {H(r.TieMode)} T{r.CrossTieDia}; restraint NOT CHECKED</text>");
         for(int i=0;i<r.Points.Length;i++){var p=r.Points[i];Circle(p.X,p.Y,p.D/2d,"bar","#b65a30");b.Append($"<text x='{N(p.X)}' y='{N(p.Y-p.D/2-3)}' font-size='{N(Math.Max(10,pad/12))}' text-anchor='middle'>M{i+1}:T{p.D}</text>");}
         Rect(off,0,w,height,"elevation");
         foreach(var z in r.Levels)Line(off+inset,height-z,off+w-inset,height-z,"hoop-plane");
@@ -130,7 +142,7 @@ internal static class MixedPerimeterReview
         foreach(var t in r.Ties){var a=r.Points[t.A];var q=r.Points[t.B];Line("TIE",a.X,d-a.Y,q.X,d-q.Y);}
         for(int i=0;i<r.Points.Length;i++){var p=r.Points[i];Circle("BAR",p.X,d-p.Y,p.D/2d);Text(p.X,d-p.Y+p.D/2d+5,$"M{i+1} T{p.D}");}
         Rect("ELEVATION",off,0,w,g.Height);foreach(var z in r.Levels)Line("HOOP_PLANE",off+inset,z,off+w-inset,z);
-        Text(0,Math.Max(d,g.Height)+100,g.Mark+" - NOT FOR CONSTRUCTION - geometry only");
+        Text(0,Math.Max(d,g.Height)+100,g.Mark+" - NOT FOR CONSTRUCTION - geometry only");Text(0,-100,$"Tie schematic {r.TieMode} T{r.CrossTieDia}; restraint NOT CHECKED");
         Text(off,-100,$"H {g.Height} mm; {r.Levels.Length} reviewed planes");P(0,"ENDSEC");P(0,"EOF");return b.ToString();
     }
 }

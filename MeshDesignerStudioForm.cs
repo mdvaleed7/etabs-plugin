@@ -16,6 +16,8 @@ internal sealed class MeshDesignerStudioForm : Form
     private readonly TextBox width=new(){Text="6",Width=55},height=new(){Text="4",Width=55},hole=new(){Width=145,PlaceholderText="u0,u1,v0,v1"};
     private M.Preview? preview;
     private ConformingTensorMesh.Plan? manualPlan;
+    private (System.Data.DataTable Cells,System.Data.DataTable Basis)? frozen;
+    private readonly Button export=new(){Text="Export preview cells + basis…",AutoSize=true,Enabled=false};
     internal MeshDesignerStudioForm(cSapModel? model)
     {
         port=model==null?null:new(model);Text="OptiStruct Mesh Designer / QA • Read-only preview";Width=1120;Height=775;MinimumSize=new(850,600);
@@ -30,7 +32,7 @@ internal sealed class MeshDesignerStudioForm : Form
         var local=Flow();Add(local,"Exact U (m; comma)",u);Add(local,"Exact V (m; comma)",v);Add(local,"U bands (from,to,max; ...)",ub);Add(local,"V bands (from,to,max; ...)",vb);layout.Controls.Add(local,0,2);
         var manual=Flow();Add(manual,"Manual U (m)",width);Add(manual,"V (m)",height);Add(manual,"Opening U0,U1,V0,V1 (optional)",hole);
         var manualRun=new Button{Text="Preview dimensions",AutoSize=true};manual.Controls.Add(manualRun);layout.Controls.Add(manual,0,3);
-        var action=Flow();var run=new Button{Text="Read model + preview",AutoSize=true};action.Controls.Add(run);action.Controls.Add(new Label{Text="U/V measured from first rectangular corner (wall U horizontal, V vertical); geometry axes, not native local 1/2.",AutoSize=true,Padding=new Padding(0,8,0,0)});layout.Controls.Add(action,0,4);
+        var action=Flow();var run=new Button{Text="Read model + preview",AutoSize=true};action.Controls.Add(run);action.Controls.Add(export);action.Controls.Add(new Label{Text="U/V measured from first rectangular corner (wall U horizontal, V vertical); geometry axes, not native local 1/2.",AutoSize=true,Padding=new Padding(0,8,0,0)});layout.Controls.Add(action,0,4);
         var split=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,52));split.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,48));
         split.Controls.Add(drawing,0,0);split.Controls.Add(report,1,0);layout.Controls.Add(split,0,5);Controls.Add(layout);
         foreach(var box in new[]{target,minimum,aspect,cap,u,v,ub,vb,width,height,hole})box.TextChanged+=(_,_)=>Clear("Inputs changed. Read model + preview again.");
@@ -38,13 +40,14 @@ internal sealed class MeshDesignerStudioForm : Form
         reload.Enabled=selected.Enabled=run.Enabled=area.Enabled=port!=null;
         selected.Click+=(_,_)=>{try{area.Text=(port??throw new InvalidOperationException("Connect ETABS first.")).SelectedArea();
             Clear("Selected area ID received. Read model + preview to verify geometry.");}catch(Exception ex){Clear("NOT_CHECKED: "+ex.Message);}};
+        export.Click+=(_,_)=>{if(frozen is {} f)ScheduleExport.Save(this,f.Cells,f.Basis);};
         reload.Click+=(_,_)=>Reload();run.Click+=(_,_)=>Run();manualRun.Click+=(_,_)=>RunManual();
         drawing.Paint+=(_,e)=>Draw(e.Graphics);drawing.Resize+=(_,_)=>drawing.Invalidate();Shown+=(_,_)=>{if(port!=null)Reload();else Clear("Manual preview available without ETABS.");};
         UiTheme.Apply(this);
     }
     private static FlowLayoutPanel Flow()=>new(){Dock=DockStyle.Fill,WrapContents=true,AutoScroll=true};
     private static void Add(FlowLayoutPanel p,string name,Control c){p.Controls.Add(new Label{Text=name,AutoSize=true,Margin=new Padding(5,8,2,2)});p.Controls.Add(c);}
-    private void Clear(string why){preview=null;manualPlan=null;report.Text=why;drawing.Invalidate();}
+    private void Clear(string why){preview=null;manualPlan=null;frozen=null;export.Enabled=false;report.Text=why;drawing.Invalidate();}
     private void Reload()
     {
         Clear("Loading read-only unique area roster...");UseWaitCursor=true;
@@ -70,7 +73,9 @@ internal sealed class MeshDesignerStudioForm : Form
         {
             double[] h=Points(hole.Text);
             if(h.Length!=0&&h.Length!=4)throw new FormatException("Opening requires U0,U1,V0,V1.");
-            manualPlan=M.PreviewRectangle(Value(width.Text),Value(height.Text),h.Length==0?null:(h[0],h[1],h[2],h[3]),ReadRequest());
+            var request=ReadRequest();
+            manualPlan=M.PreviewRectangle(Value(width.Text),Value(height.Text),h.Length==0?null:(h[0],h[1],h[2],h[3]),request);
+            frozen=EvidencePreviewExport.Mesh(manualPlan,request,null,"U="+width.Text+"; V="+height.Text+"; opening="+hole.Text,DateTimeOffset.UtcNow);export.Enabled=true;
             report.Text=$"MANUAL PREVIEW ONLY\r\n{manualPlan.Cells.Count} solid cells; solid {manualPlan.SolidAreaM2:G8} m²; opening {manualPlan.VoidAreaM2:G8} m².\r\nMinimum interval {manualPlan.MinimumIntervalM:G8} m; maximum aspect {manualPlan.LargestAspectRatio:G8}.\r\nNo native connectivity or convergence checked.";
             drawing.Invalidate();
         }
@@ -100,6 +105,7 @@ internal sealed class MeshDesignerStudioForm : Form
                 if(t.Rows.Count>12)text.AppendLine("Additional rows not rendered.");
             }
             text.AppendLine("Curvature, offsets, releases, diaphragms, pier/spandrel mapping, adjacent shell/beam interfaces and required load-path checks need separate native qualification. This is a geometric chord preview, not an engineering acceptance or actual mesh assignment.");
+            frozen=EvidencePreviewExport.Mesh(p,request,preview,"",DateTimeOffset.UtcNow);export.Enabled=true;
             report.Text=text.ToString();drawing.Invalidate();
         }catch(Exception ex){Clear("NOT_CHECKED / HOLD: "+ex.Message);}finally{UseWaitCursor=false;}
     }

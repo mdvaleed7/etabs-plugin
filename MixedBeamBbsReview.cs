@@ -30,18 +30,18 @@ internal static class MixedBeamBbsReview
         if(start>=end||support.FirstOffset>z.Where(v=>v.End>ca&&v.Start<start).Select(v=>support.Pitch[Array.IndexOf(z,v)]).DefaultIfEmpty(0).Min()||
             support.LastOffset>z.Where(v=>v.End>end&&v.Start<cb).Select(v=>support.Pitch[Array.IndexOf(z,v)]).DefaultIfEmpty(0).Min())throw Bad("clear span and terminal link gap inconsistent with reviewed pitch.");
         var list=new List<BarItem>();
-        string Key(MultiLayerBeamReview.Bar a)=>$"{a.Face[0]}-{a.Group[0]}-L{a.Layer:D2}-B{a.Number:D2}";
+        string Key(MultiLayerBeamReview.Bar a)=>$"{a.Face[0]}-{(a.Shared?'S':a.Group[0])}-L{a.Layer:D2}-B{a.Number:D2}";
         foreach(var bar in review.Sections[0].Bars.Where(a=>a.Group=="Through"))
         {
             if(review.Sections.Any(s=>s.Bars.Count(a=>a==bar)!=1))throw Bad("through bar position or diameter differs between zones.");
-            string id="TH-"+Key(bar);list.Add(new(new(id,id,b.Mark,$"0–{N(b.Length)}",Role.Main,1,bar.Dia,b.Length,null,null,0,0,null),bar.Face,bar.Group,bar.Layer,bar.Number,bar.Y,bar.Z,0,b.Length,[]));
+            string id="TH-"+Key(bar);list.Add(new(new(id,id,b.Mark,$"0–{N(b.Length)}",Role.Main,1,bar.Dia,b.Length,null,null,0,0,null),bar.Face,bar.Shared?"Shared extra":bar.Group,bar.Layer,bar.Number,bar.Y,bar.Z,0,b.Length,[]));
         }
         for(int k=0;k<3;k++)
         {
             foreach(var bar in review.Sections[k].Bars.Where(a=>a.Group=="Extra"))
             {
                 string id=$"Z{k+1}-"+Key(bar);double x1=z[k].Start,x2=z[k].End;
-                list.Add(new(new(id,id,b.Mark,$"{N(x1)}–{N(x2)}",Role.Main,1,bar.Dia,x2-x1,null,null,0,0,null),bar.Face,bar.Group,bar.Layer,bar.Number,bar.Y,bar.Z,x1,x2,[]));
+                list.Add(new(new(id,id,b.Mark,$"{N(x1)}–{N(x2)}",Role.Main,1,bar.Dia,x2-x1,null,null,0,0,null),bar.Face,bar.Shared?"Shared extra":bar.Group,bar.Layer,bar.Number,bar.Y,bar.Z,x1,x2,[]));
             }
             double lo=Math.Max(start,z[k].Start),hi=Math.Min(end,z[k].End);
             if(hi<lo||Math.Abs(hi-lo)<1e-7)continue;
@@ -99,8 +99,8 @@ internal static class MixedBeamBbsReview
         var b=r.Source.Beam;var s=new StringBuilder($"<svg xmlns='http://www.w3.org/2000/svg' viewBox='-20 -20 {N(b.Width+40)} {N(b.Depth+40)}'><title>{WebUtility.HtmlEncode(b.Mark)} zone {zone+1} NOT FOR CONSTRUCTION</title><rect width='{N(b.Width)}' height='{N(b.Depth)}' fill='none' stroke='#667788'/>");
         foreach(var a in r.Review.Sections[zone].Bars)
         {
-            string id=(a.Group=="Through"?"TH-":$"Z{zone+1}-")+$"{a.Face[0]}-{a.Group[0]}-L{a.Layer:D2}-B{a.Number:D2}";
-            s.Append($"<circle data-bar-id='{id}' data-role='{a.Group}' cx='{N(a.Y)}' cy='{N(b.Depth-a.Z)}' r='{N(a.Dia/2d)}' fill='{(a.Group=="Through"?"#174785":"#bc641b")}'/>");
+            string id=(a.Group=="Through"?"TH-":$"Z{zone+1}-")+$"{a.Face[0]}-{(a.Shared?'S':a.Group[0])}-L{a.Layer:D2}-B{a.Number:D2}";
+            s.Append($"<circle data-bar-id='{id}' data-role='{a.Group}' data-shared='{(a.Shared?"true":"false")}' cx='{N(a.Y)}' cy='{N(b.Depth-a.Z)}' r='{N(a.Dia/2d)}' fill='{(a.Group=="Through"?"#174785":"#bc641b")}'/>");
         }return s.Append("</svg>").ToString();
     }
     internal static string Html(MemberSheet r)

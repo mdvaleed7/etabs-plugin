@@ -11,4 +11,5 @@
 <ItemGroup><Compile Include="../../StagedConstructionPlanning.cs" Link="StagedConstructionPlanning.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../StagedAssignmentEvidence.cs" Link="StagedAssignmentEvidence.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../WallDensityGeometry.cs" Link="WallDensityGeometry.cs"/><Compile Include="../../SignedShearPartition.cs" Link="SignedShearPartition.cs"/><Compile Include="../../NamedMassReview.cs" Link="NamedMassReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../EvidencePreviewExport.cs" Link="EvidencePreviewExport.cs"/><Compile Include="../../MeshDesignerEngine.cs" Link="MeshDesignerEngine.cs"/><Compile Include="../SharedMesh/ConformingTensorMesh.cs" Link="ConformingTensorMesh.cs"/></ItemGroup>
 </Project>

@@ -7,7 +7,9 @@ internal sealed class MixedPerimeterForm:Form
     private readonly Geometry geometry;private int[] diameters;
     private readonly PictureBox canvas=new(){Dock=DockStyle.Fill,BackColor=Color.White};
     private readonly DataGridView main=Grid(),ties=Grid(),schedule=Grid(true);
-    private readonly ComboBox chosen=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=70};
+    private readonly ComboBox chosen=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=70},tieMode=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=115};
+    private readonly TextBox tieDia=new(){Width=65};
+    private (int A,int B)[] tiePairs=[];
     private readonly TextBox source=new(){Width=300},min=new(){Width=70},endCover=new(){Width=70},first=new(){Width=70},last=new(){Width=70},density=new(){Width=70,Text="7850"},hoopCut=new(){Width=90},hoopEvidence=new(){Width=230};
     private readonly CheckBox reviewed=new(){Text="Reviewed geometry, min clear, end offsets and supplied cuts",AutoSize=true};
     private readonly Button export=new(){Text="Export HTML / SVG / DXF…",AutoSize=true,Enabled=false},qty=new(){Text="Export quantities + basis…",AutoSize=true,Enabled=false},use=new(){Text="Use diameters in legacy schedule",AutoSize=true,Enabled=false};
@@ -16,6 +18,8 @@ internal sealed class MixedPerimeterForm:Form
     private DetailEngine.Cage? cage;private Result? result;private bool filling;
     public int[]? AcceptedDiameters {get;private set;}
     internal Result? AcceptedResult {get;private set;}
+    internal Settings? AcceptedSettings {get;private set;}
+    private Settings? builtSettings;
     internal MixedPerimeterForm(Geometry geometry,int[] bars,string sourceBasis,string? acceptLabel=null)
     {
         this.geometry=geometry;diameters=bars.ToArray();if(acceptLabel!=null)use.Text=acceptLabel;source.Text=sourceBasis;Text="Reviewed mixed perimeter cage — column / wall boundary";
@@ -32,6 +36,9 @@ internal sealed class MixedPerimeterForm:Form
         bar.SetFlowBreak(density,true);
         chosen.Items.AddRange(new object[]{8,10,12,16,20,25,32});chosen.SelectedItem=20;bar.Controls.Add(new Label{Text="New dia",AutoSize=true});bar.Controls.Add(chosen);
         Button assign=new Button{Text="Apply diameter to selected bars",AutoSize=true},all=new Button{Text="Select all bars",AutoSize=true};bar.Controls.AddRange([assign,all]);
+        tieMode.Items.AddRange(geometry.Kind=="CircularColumn"?new object[]{"All","None"}:new object[]{"All","AlongWidth","AlongDepth","None"});tieMode.SelectedIndex=0;tieDia.Text=geometry.Hoop.ToString(CultureInfo.CurrentCulture);bar.Controls.Add(new Label{Text="Schematic tie mode",AutoSize=true});bar.Controls.Add(tieMode);Field("Cross-tie dia mm",tieDia);
+        tieMode.SelectedIndexChanged+=(_,_)=>{Dirty();Preview(true);};
+        tieDia.TextChanged+=(_,_)=>{foreach(DataGridViewRow t in ties.Rows){t.Cells[3].Value="";t.Cells[4].Value="";}Dirty();};
         Field("Outer hoop cut mm (optional)",hoopCut);Field("Hoop cut basis",hoopEvidence);
         bar.SetFlowBreak(hoopEvidence,true);
         var build=new Button{Text="Build reviewed geometry",AutoSize=true};bar.Controls.AddRange([reviewed,build,export,qty,use]);
@@ -43,13 +50,13 @@ internal sealed class MixedPerimeterForm:Form
         reviewed.CheckedChanged+=(_,_)=>{if(!reviewed.Checked)Clear();};
         build.Click+=(_,_)=>BuildReview();
         export.Click+=(_,_)=>SaveDrawing();qty.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Schedule,result.Basis);};
-        use.Click+=(_,_)=>{if(result!=null){AcceptedDiameters=diameters.ToArray();AcceptedResult=result;DialogResult=DialogResult.OK;Close();}};
+        use.Click+=(_,_)=>{if(result!=null){AcceptedDiameters=diameters.ToArray();AcceptedResult=result;AcceptedSettings=builtSettings;DialogResult=DialogResult.OK;Close();}};
         Controls.AddRange([tabs,bar,status]);
         filling=true;foreach(int dia in diameters)main.Rows.Add(main.Rows.Count+1,dia);filling=false;
         Preview(true);
     }
     private static DataGridView Grid(bool ro=false)=>new(){Dock=DockStyle.Fill,ReadOnly=ro,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
-    private void Clear(){result=null;schedule.DataSource=null;export.Enabled=qty.Enabled=use.Enabled=false;}
+    private void Clear(){result=null;builtSettings=null;schedule.DataSource=null;export.Enabled=qty.Enabled=use.Enabled=false;}
     private void Dirty(){reviewed.Checked=false;Clear();}
     private void Preview(bool resetTies)
     {
@@ -57,7 +64,7 @@ internal sealed class MixedPerimeterForm:Form
             for(int i=0;i<diameters.Length;i++)main.Rows[i].Cells[1].Value=diameters[i];
             cage=Positions(geometry,diameters);
             for(int i=0;i<cage.Points.Length;i++){main.Rows[i].Cells[2].Value=cage.Points[i].X.ToString("0.###");main.Rows[i].Cells[3].Value=cage.Points[i].Y.ToString("0.###");}
-            if(resetTies){ties.Rows.Clear();foreach(var t in cage.CrossTies)ties.Rows.Add(ties.Rows.Count+1,t.A+1,t.B+1);}
+            tiePairs=TiePairs(geometry,cage,tieMode.Text);if(resetTies){ties.Rows.Clear();foreach(var t in tiePairs)ties.Rows.Add(ties.Rows.Count+1,t.A+1,t.B+1);}
             status.Text=$"{cage.Notation}: As={cage.MainArea:0.###} mm² • geometry preview only. Click bar to select (Ctrl for multiple), review requested minimum/end cover before build.";
         }catch(Exception ex){cage=null;foreach(DataGridViewRow r in main.Rows){r.Cells[2].Value="";r.Cells[3].Value="";}ties.Rows.Clear();status.Text=ex.Message;}
         finally{filling=false;canvas.Invalidate();}
@@ -70,7 +77,7 @@ internal sealed class MixedPerimeterForm:Form
         g.SmoothingMode=SmoothingMode.AntiAlias;float k=Scale();var a=Project(0,0);float w=(float)geometry.Width*k,h=(float)geometry.Depth*k,inset=(geometry.HoopCover+geometry.Hoop/2f)*k;
         if(geometry.Kind=="CircularColumn"){g.DrawEllipse(Pens.Black,a.X,a.Y,w,h);g.DrawEllipse(Pens.SteelBlue,a.X+inset,a.Y+inset,w-2*inset,h-2*inset);}
         else{g.DrawRectangle(Pens.Black,a.X,a.Y,w,h);g.DrawRectangle(Pens.SteelBlue,a.X+inset,a.Y+inset,w-2*inset,h-2*inset);}
-        foreach(var t in cage.CrossTies){var p=cage.Points[t.A];var q=cage.Points[t.B];g.DrawLine(Pens.SlateGray,Project(p.X,p.Y),Project(q.X,q.Y));}
+        foreach(var t in tiePairs){var p=cage.Points[t.A];var q=cage.Points[t.B];g.DrawLine(Pens.SlateGray,Project(p.X,p.Y),Project(q.X,q.Y));}
         for(int i=0;i<cage.Points.Length;i++){var p=cage.Points[i];var q=Project(p.X,p.Y);float rad=p.D*k/2;g.FillEllipse(main.Rows[i].Selected?Brushes.Orange:Brushes.Firebrick,q.X-rad,q.Y-rad,2*rad,2*rad);g.DrawString($"{i+1}:T{p.D}",Font,Brushes.Black,q.X+rad,q.Y-rad-13);}
         g.DrawString("Local schematic section • select actual bar",Font,Brushes.Black,10,10);
     }
@@ -82,7 +89,8 @@ internal sealed class MixedPerimeterForm:Form
             if(!main.EndEdit()||!ties.EndEdit()||cage==null)throw new InvalidDataException("Complete actual bar geometry and cut inputs.");
             var cuts=main.Rows.Cast<DataGridViewRow>().Select(row=>CutValue(row.Cells[4].Value,row.Cells[5].Value)).ToArray();
             var tc=ties.Rows.Cast<DataGridViewRow>().Select(row=>CutValue(row.Cells[3].Value,row.Cells[4].Value)).ToArray();
-            result=Build(geometry,diameters,new Settings(source.Text,Parse(min.Text),Parse(endCover.Text),Parse(first.Text),Parse(last.Text),Parse(density.Text),cuts,CutValue(hoopCut.Text,hoopEvidence.Text),tc,reviewed.Checked));
+            var settings=new Settings(source.Text,Parse(min.Text),Parse(endCover.Text),Parse(first.Text),Parse(last.Text),Parse(density.Text),cuts,CutValue(hoopCut.Text,hoopEvidence.Text),tc,reviewed.Checked,int.Parse(tieDia.Text,CultureInfo.CurrentCulture),tieMode.Text);
+            result=Build(geometry,diameters,settings);builtSettings=settings;
             schedule.DataSource=result.Schedule;tabs.SelectedIndex=2;export.Enabled=qty.Enabled=use.Enabled=true;
             status.Text=$"All-pair minimum clear {result.MinClear:0.###} mm; closest main cover {result.MinMainCover:0.###} mm; {result.Levels.Length} hoop planes. Reviewed geometry only. Legacy schedule accepts diameters only, not these reviewed cuts/offsets.";
         }catch(Exception ex){status.Text=ex.Message;}

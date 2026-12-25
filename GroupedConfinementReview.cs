@@ -20,8 +20,38 @@ internal static class GroupedConfinementReview
     {
         var c=m.Cage;
         // Exact geometric/reinforcement equivalence, not rough rounded dimensions or steel area.
-        var o=new{m.Material,m.Axes,Geometry=c.Geometry with{Mark=""},c.Points,Ties=c.Ties.Select(x=>new{x.A,x.B}).ToArray(),c.Levels,c.Area,c.MinClear,c.MinMainCover,c.EndSpacing,c.MidSpacing};
+        var o=new{m.Material,m.Axes,Geometry=c.Geometry with{Mark=""},c.Points,c.CrossTieDia,c.TieMode,Ties=c.Ties.Select(x=>new{x.A,x.B}).ToArray(),c.Levels,c.Area,c.MinClear,c.MinMainCover,c.EndSpacing,c.MidSpacing};
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o,new JsonSerializerOptions{IncludeFields=true}))));
+    }
+    // Atomic common cage option; retain immutable member identity/source and never transfer cut claims.
+    internal static Member[] ApplyCommonCage(Member[] members,string[] selectedIds,string expectedSignature,
+        MixedPerimeterReview.Geometry proposed,int[] diameters,MixedPerimeterReview.Settings settings,string revision,bool approved)
+    {
+        if(!approved||!Valid(revision)||selectedIds.Length<2||selectedIds.Distinct(StringComparer.Ordinal).Count()!=selectedIds.Length||
+            members.Select(m=>m.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=members.Length||
+            !Valid(expectedSignature))throw Bad("explicit common revision and at least two distinct approved members required.");
+        var target=members.Where(m=>selectedIds.Contains(m.Id,StringComparer.Ordinal)).ToArray();
+        if(target.Length!=selectedIds.Length||target.Any(m=>Signature(m)!=expectedSignature)||!target.Any(m=>m.Id==proposed.Mark))
+            throw Bad("stale or incompatible group; rebuild and select exact accepted members.");
+        var old=target[0].Cage.Geometry;
+        if(proposed.Kind!=old.Kind||proposed.Width!=old.Width||proposed.Depth!=old.Depth||proposed.Height!=old.Height)
+            throw Bad("member section dimensions, type and height cannot change through common cage edit.");
+        if(!settings.Reviewed||settings.MainCuts.Any(c=>c.Length.HasValue)||settings.HoopCut.Length.HasValue||settings.TieCuts.Any(c=>c.Length.HasValue))
+            throw Bad("common options may not propagate reviewed cut lengths; re-review each member separately.");
+        var output=members.ToArray();
+        foreach(var m in target)
+        {
+            var cage=MixedPerimeterReview.Build(proposed with{Mark=m.Id},diameters,settings with{Source=revision+" | member source: "+m.Source});
+            cage.Basis.Rows.Add("Common cage revision",revision);
+            cage.Basis.Rows.Add("Prior exact cage signature",expectedSignature);
+            cage.Basis.Rows.Add("Prior reviewed member source",m.Source);
+            cage.Basis.Rows.Add("Prior cage evidence",string.Join("; ",m.Cage.Basis.AsEnumerable().Select(x=>x[0]+"="+x[1])));
+            cage.Basis.Rows.Add("Option scope","Common reviewed geometry only. All prior individual cuts cleared; original member action rows unchanged and must be reviewed against proposed reinforcement.");
+            output[Array.IndexOf(members,m)]=m with{Cage=cage};
+        }
+        if(output.Where(m=>selectedIds.Contains(m.Id,StringComparer.Ordinal)).Select(Signature).Distinct().Count()!=1)
+            throw Bad("proposed exact compatibility failed.");
+        return output;
     }
     public static Result Build(Member[] members,Key[] expected,Action[] actions,string reviewBasis,bool reviewed)
     {

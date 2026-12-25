@@ -24,7 +24,7 @@ namespace ETABSv1
 }
 namespace CSiNET8PluginExample1
 {
-    internal static class ModelAssignmentReview { internal static DataTable Mass(ETABSv1.cSapModel m)=>throw new NotSupportedException(); }
+    internal static class ModelAssignmentReview { internal static DataTable NamedMassEvidence(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable EffectiveModifiers(ETABSv1.cSapModel m)=>throw new NotSupportedException(); internal static DataTable Mass(ETABSv1.cSapModel m)=>throw new NotSupportedException(); }
     internal sealed class GravityUnits { public double Metres=>throw new NotSupportedException(); public double Kilonewtons=>throw new NotSupportedException();public static GravityUnits From(string s)=>throw new NotSupportedException(); public static GravityUnits From(ETABSv1.eUnits u)=>throw new NotSupportedException(); }
     internal sealed partial class SetupReviewForm:Form
     {

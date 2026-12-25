@@ -42,6 +42,34 @@ internal static class WallWebChecks
         Reject(()=>Build(g,left,right,w with{HorizontalCut=new(1600,"short")}));Reject(()=>Build(g,left,right,w with{VerticalCut=new(3100,"")}));
         var m=Build(g,left,right,w with{VerticalCut=new(null,"")});Need(m.Schedule.AsEnumerable().Single(row=>row["Zone"].Equals("Web")&&row["Mark"].Equals("Vertical")).IsNull("Reviewed mass kg"),"Missing cuts do not fabricate mass");
         if(Environment.GetEnvironmentVariable("HELPER_WALL_WITNESS") is {Length:>0} path)File.WriteAllText(path,Dxf(r));
+        int old=n;
+        var r2=Build(g with{Mark="W2"},Cage("W2L",500,0),Cage("W2R",650,1),w with{Source="W2 independent",VerticalCut=new(3100,"W2 reviewed longer cut")});
+        var r3=Build(g with{Mark="W3"},Cage("W3L",500,0),Cage("W3R",650,1),w with{Source="W3 independent",VerticalPitch=150});
+        var r4=Build(g with{Mark="W4"},Cage("W4L",500,1),Cage("W4R",650,1),w with{Source="W4 independent"});
+        WallAssemblyGroupReview.WallMember M(WallWebReview.Result v)=>new(v.Geometry.Mark,"Story","M30 Fe500","Local wall 2/3",v.Inputs.Source,v);
+        var members=new[]{M(r),M(r2),M(r3),M(r4)};
+        Need(WallAssemblyGroupReview.Signature(members[0])==WallAssemblyGroupReview.Signature(members[1])&&WallAssemblyGroupReview.Signature(members[0])!=WallAssemblyGroupReview.Signature(members[2])&&WallAssemblyGroupReview.Signature(members[0])!=WallAssemblyGroupReview.Signature(members[3]),"Exact full-wall geometry/web/boundary signature, differing individual cuts still grouped");
+        GroupedConfinementReview.Key[] k=[new("ULS","Single","Bottom"),new("ULS2","Single","Top")];
+        var a=members.SelectMany((m,i)=>k.Select((key,j)=>new GroupedConfinementReview.Action(m.Id,key,i<2&&j==0?-800:100+i+j,20+i,30+j,10,-100+i,50+10*i+j,"Source "+m.Id))).ToArray();
+        var grouped=WallAssemblyGroupReview.Build(members,k,a,"Reviewed full assembly basis",true);
+        Need(grouped.Groups.Length==3&&grouped.Groups[0].Members.Length==2&&grouped.Register.Rows.Count==4&&grouped.Actions.Rows.Count==8,"Exact whole-wall groups and all original concurrent actions");
+        var min=grouped.Envelope.AsEnumerable().Where(x=>x["Group"].Equals("W001")&&x["Component"].Equals("P")&&x["Sense"].Equals("Min")).ToArray();
+        Need(min.Length==2&&min.All(x=>Convert.ToDouble(x["Value"])==-800)&&min.Select(x=>Convert.ToDouble(x["V2 kN"])).Order().SequenceEqual(new[]{20d,21d}),"Tied signed extrema retain distinct actual concurrent vectors");
+        var q=grouped.Quantities.AsEnumerable().Single(x=>x["Group"].Equals("W001")&&x["Member"].Equals("GROUP SUBTOTAL"));
+        Need(Near(Convert.ToDouble(q["Reviewed length m"]),22*3+32*1.9+22*3.1+32*1.9)&&q["Review basis"].ToString()!.Contains("partial"),"Independent per-wall cut quantity sum, missing boundary cuts remain partial");
+        Need(WallAssemblyGroupReview.Build(members,[],[],"Geometry only",true).Envelope.AsEnumerable().All(x=>x["Source"].ToString()!.Contains("NOT CHECKED")),"No inferred actions for geometry only");
+        Reject(()=>WallAssemblyGroupReview.Build(members,k,a.Skip(1).ToArray(),"Basis",true));
+        Reject(()=>WallAssemblyGroupReview.Build(members,k,[..a,a[0]],"Basis",true));
+        Reject(()=>WallAssemblyGroupReview.Build(members,k,a,"Basis",false));
+        Reject(()=>WallAssemblyGroupReview.Build([members[0],members[0]],[],[],"Basis",true));
+        Reject(()=>WallAssemblyGroupReview.Build([members[0] with{Wall=r with{WebBars=r.WebBars.Skip(1).ToArray()}}],[],[],"Basis",true));
+        using var zipBytes=new MemoryStream();WallAssemblyGroupReview.Package(zipBytes,grouped);zipBytes.Position=0;
+        using var zip=new System.IO.Compression.ZipArchive(zipBytes,System.IO.Compression.ZipArchiveMode.Read,true);
+        string Read(string name){using var sr=new StreamReader(zip.GetEntry(name)!.Open());return sr.ReadToEnd();}
+        Need(zip.Entries.Count==11&&Read("W001-section-elevation.dxf").Contains("$INSUNITS\n70\n4")&&Read("index.html").Contains("W&lt;&amp;&gt;1"),"Representative full-wall CAD/SVG and exact grouped review report");
+        using var manifest=System.Text.Json.JsonDocument.Parse(Read("manifest.json"));
+        Need(manifest.RootElement.GetProperty("Files").EnumerateArray().All(x=>{using var z=zip.GetEntry(x.GetProperty("Name").GetString()!)!.Open();return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(z))==x.GetProperty("Sha256").GetString();}),"Whole-wall export hashes");
+        Console.WriteLine($"PASS {n-old} new exact whole-wall assembly grouping checks.");
         Console.WriteLine($"PASS {n} fresh full wall/boundary/web checks.");
     }
 }

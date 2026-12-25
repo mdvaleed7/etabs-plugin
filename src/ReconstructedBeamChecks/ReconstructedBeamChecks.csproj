@@ -12,4 +12,9 @@
 <ItemGroup><Compile Include="../../GroupedConfinementReview.cs" Link="GroupedConfinementReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../ConnectedConfinementReview.cs" Link="ConnectedConfinementReview.cs"/><Compile Include="../../ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../MixedBeamBbsReview.cs" Link="MixedBeamBbsReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedLayerProfile.cs" Link="MixedLayerProfile.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedCodeChecks.cs" Link="ConnectedCodeChecks.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamContinuityReview.cs" Link="BeamContinuityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupCageOptions.cs" Link="GroupCageOptions.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
 </Project>

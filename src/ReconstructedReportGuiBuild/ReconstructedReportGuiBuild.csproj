@@ -28,4 +28,14 @@
 <ItemGroup><Compile Include="../../StagedAssignmentEvidence.cs" Link="StagedAssignmentEvidence.cs"/><Compile Include="../../StagedAssignmentNative.cs" Link="StagedAssignmentNative.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../MixedBeamBbsReview.cs" Link="MixedBeamBbsReview.cs"/><Compile Include="../../MixedBeamBbsForm.cs" Link="MixedBeamBbsForm.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../BarScheduleForm.cs" Link="BarScheduleForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedLayerProfile.cs" Link="MixedLayerProfile.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedCodeChecks.cs" Link="ConnectedCodeChecks.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../EvidencePreviewExport.cs" Link="EvidencePreviewExport.cs"/><Compile Include="../../MeshDesignerEngine.cs" Link="MeshDesignerEngine.cs"/><Compile Include="../SharedMesh/ConformingTensorMesh.cs" Link="ConformingTensorMesh.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ModelEvidenceReviewForm.cs" Link="ModelEvidenceReviewForm.cs"/><Compile Include="../../MeshDesignerStudioForm.cs" Link="MeshDesignerStudioForm.cs"/><Compile Include="../../SetupReviewMath.cs" Link="SetupReviewMath.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamContinuityReview.cs" Link="BeamContinuityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamContinuityForm.cs" Link="BeamContinuityForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupCageOptions.cs" Link="GroupCageOptions.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupCageOptionsForm.cs" Link="GroupCageOptionsForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallAssemblyGroupForm.cs" Link="WallAssemblyGroupForm.cs"/></ItemGroup>
 </Project>

@@ -142,6 +142,11 @@ internal sealed class DetailBeamForm : Form
             using var d=new SaveFileDialog{Filter="Mixed grouped review ZIP|*.zip",FileName="mixed-selected-group-bbs.zip"};if(d.ShowDialog(this)!=DialogResult.OK)return;
             string temp=Path.Combine(Path.GetDirectoryName(d.FileName)!,Path.GetRandomFileName());try{if(!Path.GetExtension(d.FileName).Equals(".zip",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use ZIP extension.");using(var f=File.Create(temp))MixedBeamBbsReview.Package(f,marks.Select(m=>_mixed[m]).ToArray(),package);File.Move(temp,d.FileName,true);}finally{File.Delete(temp);}
         });
+        Button("Reviewed continuous / lap option…",()=>
+        {
+            if(package==null||_line.Length<2||_line.Any(m=>!_mixed.ContainsKey(m)))throw new InvalidOperationException("Select exact continuous beam line and accept reviewed mixed BBS for every member first.");
+            using var dlg=new BeamContinuityForm(_line.Select(m=>_mixed[m]).ToArray(),package);dlg.ShowDialog(this);
+        });
         tools.Controls.Add(_axon);
         Shown += (_, _) => Recalculate();
     }

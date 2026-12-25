@@ -46,7 +46,8 @@ internal sealed class WallWebForm:Form
     private readonly CheckBox reviewed=new(){Text="I reviewed actual wall geometry, both cages, web layout and cut basis",AutoSize=true};
     private readonly Button export=new(){Text="Export HTML / SVG / DXF…",AutoSize=true,Enabled=false},qty=new(){Text="Export quantities + basis…",AutoSize=true,Enabled=false};
     private MixedPerimeterReview.Result? lc,rc;private Result? result;
-    public WallWebForm()
+    internal Result? AcceptedResult{get;private set;}
+    public WallWebForm(bool acceptForGroup=false)
     {
         Text="Full rectangular wall • two boundary cages and web review";
         Size=new(1320,800);MinimumSize=new(900,620);StartPosition=FormStartPosition.CenterParent;
@@ -66,7 +67,7 @@ internal sealed class WallWebForm:Form
                     new(input.VerticalCutMm==0?null:input.VerticalCutMm,input.VerticalCutBasis),new(input.HorizontalCutMm==0?null:input.HorizontalCutMm,input.HorizontalCutBasis),
                     input.ActualSourceRevision,reviewed.Checked));
             table.DataSource=result.Schedule;canvas.Invalidate();export.Enabled=qty.Enabled=true;status.Text=$"{result.WebBars.Length} reviewed web runs, {lc.Points.Length} left / {rc.Points.Length} right boundary bars. Geometry and independent cuts only. Anchorage and code approval held.";});
-        buttons.Controls.AddRange([export,qty]);qty.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Schedule,result.Basis);};export.Click+=(_,_)=>Save();
+        buttons.Controls.AddRange([export,qty]);if(acceptForGroup)Btn("Use reviewed full wall in group",()=>{if(result==null)throw new InvalidDataException("Build current reviewed full wall first.");AcceptedResult=result;DialogResult=DialogResult.OK;Close();});qty.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Schedule,result.Basis);};export.Click+=(_,_)=>Save();
         wall.PropertyValueChanged+=(_,e)=>{string? field=e.ChangedItem?.PropertyDescriptor?.Name;if(field is null or nameof(Inputs.Mark) or nameof(Inputs.LengthMm) or nameof(Inputs.ThicknessMm) or nameof(Inputs.HeightMm) or nameof(Inputs.LeftWidthMm) or nameof(Inputs.RightWidthMm) or nameof(Inputs.ActualSourceRevision)){lc=rc=null;}Clear();};lp.PropertyValueChanged+=(_,_)=>{lc=null;Clear();};rp.PropertyValueChanged+=(_,_)=>{rc=null;Clear();};
         reviewed.CheckedChanged+=(_,_)=>{if(!reviewed.Checked)Clear(false);};
         canvas.Paint+=(_,e)=>PaintWall(e.Graphics);canvas.Resize+=(_,_)=>canvas.Invalidate();Controls.AddRange([views,fields,buttons,status]);

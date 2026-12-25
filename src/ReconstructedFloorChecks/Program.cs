@@ -41,3 +41,4 @@ StagedChecks.Run();
 StagedAssignmentChecks.Run();
 
 RecoveryMergeChecks.Run();
+EvidenceMeshExportChecks.Run();

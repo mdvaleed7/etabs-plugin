@@ -53,6 +53,49 @@ internal static class MixedBeamBbsChecks
         var badSupport=su2 with{JWidth=400};var bad=MixedBeamBbsReview.Build(s2,badSupport,Inputs(MixedBeamBbsReview.Roster(s2,badSupport)),7850,true);
         Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[result,bad],plan));Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[result,r2],plan with{Source="Stale"}));
         if(Environment.GetEnvironmentVariable("HELPER_MIXED_BBS_WITNESS") is {Length:>0} path)File.WriteAllBytes(path,ms.ToArray());
+        int old=n;
+        // Independently reviewed geometric witnesses, not code-prescribed embed/lap lengths.
+        BeamInput cb=new("C1B",600,650,5000,[new(0,50,50,50),new(2500,50,50,50),new(5000,50,50,50)]);
+        var cp=p with{Cover=30};var cc=new ML.Cage([[20,20]],[[20,20]],[[],[],[]],[[],[],[]]);
+        var cs=new Source(cb,cp,adds,cc,source.Reference);
+        var csa=new Supports("A",400,false,"B",600,false,50,50,[100,150,75],0,"Reviewed supports");
+        var csb=csa with{IName="B",IWidth=600,JName="C",JWidth=400};
+        MemberSheet Sheet(Source src,Supports sup)
+        {
+            var roster=MixedBeamBbsReview.Roster(src,sup);
+            var ins=Inputs(roster);
+            foreach(var t in roster.Where(x=>x.Group=="Through"))ins[t.Item.Id]=Main(100,100);
+            // Larger cage hoop geometry needs reviewed hook envelope; same bend radius is independently explicit.
+            return MixedBeamBbsReview.Build(src,sup,ins,7850,true);
+        }
+        var c1=Sheet(cs,csa);var c2=Sheet(cs with{Beam=cb with{Mark="C2B"}},csb);
+        var line=new BeamDrawingPackage.Plan(cs.Reference,"L1",new string('B',64),"kN_m_C","exact",[
+            new("C1B","C1Native","Rect","JA","JB",0,0,5000,0,false),
+            new("C2B","C2Native","Rect","JB","JC",5000,0,10000,0,false)]);
+        BeamContinuityReview.Rule[] limits=[new(20,250,250,150,12000,"Independent synthetic geometry limits; not code",4800,5200)];
+        var joined=BeamContinuityReview.Build([c1,c2],line,limits,[],false,50,"Reviewed identical local section axes and elevation",true);
+        Need(joined.Through.Length==4&&joined.Through.All(x=>x.Replaces.Length==2&&Near(x.X1-x.X0,10200)),"Four independent continuous exact-lane stock pieces, two source IDs each");
+        Need(Near(joined.Through.Sum(x=>x.Kg),4*10.2*7850*Math.PI*.02*.02/4),"Independent continuous geometric mass (no double-counting internal extensions)");
+        Need(joined.Register.Rows.Count==4&&joined.Svg.Contains("CHAIN-001")&&joined.Basis.AsEnumerable().Any(x=>x[0].Equals("Source plan")),"Alternative schedule, exact provenance, longitudinal drawing");
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line,[limits[0] with{Stock=9000}],[],false,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line,[limits[0] with{IEmbed=350}],[],false,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line,limits,[],false,150,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line with{Spans=[line.Spans[0],line.Spans[1] with{Xj=5000,Yj=5000}]},limits,[],false,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line with{Source="Other"},limits,[],false,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line,limits,[],false,50,"Review",false));
+        var shifted=Sheet(cs with{Beam=cb with{Mark="C2B"},Policy=cp with{Cover=90}},csb);
+        var left=c1.Roster.Where(x=>x.Group=="Through").ToArray();var right=shifted.Roster.Where(x=>x.Group=="Through").ToArray();
+        var pairs=left.Zip(right).Select(x=>new BeamContinuityReview.Pair("C1B/"+x.First.Item.Id,"C2B/"+x.Second.Item.Id)).ToArray();
+        var lapped=BeamContinuityReview.Build([c1,shifted],line,[limits[0] with{Stock=6000}],pairs,true,50,"Reviewed aligned physical section coordinate system and distinct straight offset paths",true);
+        Need(lapped.Through.Length==8&&lapped.Through.All(x=>Near(x.X1-x.X0,5200))&&lapped.Basis.AsEnumerable().Count(x=>x[0].ToString()!.StartsWith("Lap "))==4,"Existing offset lap paths, 200 mm overlapping straight lengths and individual IDs retained");
+        Need(Near(lapped.Through.Sum(x=>x.Kg),8*5.2*7850*Math.PI*.02*.02/4),"Independent lap geometry quantity");
+        Reject(()=>BeamContinuityReview.Build([c1,shifted],line,[limits[0] with{Lap=250}],pairs,true,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,shifted],line,[limits[0] with{AllowedLapFrom=5100}],pairs,true,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,shifted],line,[limits[0] with{AllowedLapFrom=null}],pairs,true,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,shifted],line,limits,pairs.Skip(1).ToArray(),true,50,"Review",true));
+        Reject(()=>BeamContinuityReview.Build([c1,c2],line,limits,pairs,true,50,"Review",true)); // same-lane overlap collision
+        Reject(()=>BeamContinuityReview.Build([c1,shifted],line,limits,[],false,50,"Review",true)); // differing lanes cannot be silently merged
+        Console.WriteLine($"PASS {n-old} new continuous straight chain and reviewed lap geometry checks.");
         Console.WriteLine($"PASS {n} fresh mixed individual BBS and grouped package checks.");
     }
 }
