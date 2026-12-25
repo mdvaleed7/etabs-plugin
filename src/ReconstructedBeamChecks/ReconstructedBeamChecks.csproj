@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+<ItemGroup><Compile Include="../../BeamLongitudinalReview.cs" Link="BeamLongitudinalReview.cs"/><Compile Include="../../DetailEngine.cs" Link="DetailEngine.cs"/><Compile Include="../../ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs"/><Compile Include="../../ReportEvidence.cs" Link="ReportEvidence.cs"/><Compile Include="../../ReportCapture.cs" Link="ReportCapture.cs"/><Compile Include="../../ReportDrawing.cs" Link="ReportDrawing.cs"/><Compile Include="../../SlabData.cs" Link="SlabData.cs"/><Compile Include="../ReconstructedReportChecks/Fixture.cs" Link="Fixture.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamBendingReview.cs" Link="BeamBendingReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MultiLayerBeamReview.cs" Link="MultiLayerBeamReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamCageReview.cs" Link="BeamCageReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamDrawingPackage.cs" Link="BeamDrawingPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedPerimeterReview.cs" Link="MixedPerimeterReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedJointReview.cs" Link="ConnectedJointReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallWebReview.cs" Link="WallWebReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedConfinementReview.cs" Link="GroupedConfinementReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedConfinementReview.cs" Link="ConnectedConfinementReview.cs"/><Compile Include="../../ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedBeamBbsReview.cs" Link="MixedBeamBbsReview.cs"/></ItemGroup>
+</Project>

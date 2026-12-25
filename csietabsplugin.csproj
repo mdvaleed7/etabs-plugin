@@ -31,6 +31,10 @@
   <ItemGroup>
     <Compile Remove="src\EtabsWindAutomation\cPlugin.cs" />
     <Compile Remove="src\EtabsWindAutomation.SmokeTests\**\*.cs" />
+    <Compile Remove="src\ReconstructedReportChecks\**\*.cs" />
+    <Compile Remove="src\ReconstructedReportGuiBuild\**\*.cs" />
+    <Compile Remove="src\ReconstructedBeamChecks\**\*.cs" />
+    <Compile Remove="src\ReconstructedFloorChecks\**\*.cs" />
     <Compile Remove="src\Launcher\**\*.cs" />
     <Page Remove="src\Launcher\**\*.xaml" />
     <ApplicationDefinition Remove="src\Launcher\**\*.xaml" />

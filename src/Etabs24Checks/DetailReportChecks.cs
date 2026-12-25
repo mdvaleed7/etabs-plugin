@@ -30,11 +30,12 @@ internal static class DetailReportChecks
         try
         {
             using(var image=new Bitmap(2,2))image.Save(imagePath,System.Drawing.Imaging.ImageFormat.Png);
-            var drawing=ReportDrawing.Read(imagePath);
+            var original=File.ReadAllBytes(imagePath);
+            var drawing=ReportDrawing.Take(original,original,"QA drawing","synthetic fixture",imagePath,null,true,at);
             var illustrated=bundle with{Drawings=new[]{drawing}};
             Check(illustrated.BundleDigest!=bundle.BundleDigest,"drawing changes bundle digest");
             var drawingHtml=HtmlReportGenerator.Build(at,null,null,null,[],"QA",sections:new[]{illustrated});
-            Check(drawingHtml.Contains("data:image/png;base64,")&&drawingHtml.Contains(drawing.ImageHash),"drawing embedded in HTML");
+            Check(drawingHtml.Contains("data:image/png;base64,")&&drawingHtml.Contains(drawing.PngDigest),"drawing embedded in HTML");
             var wordHtml=WordReportExporter.LocalImages(drawingHtml,imagePath,imageFiles);
             Check(imageFiles.Count==1&&File.Exists(imageFiles[0])&&!wordHtml.Contains("data:image/png;base64,"),"Word local image materialization");
         }

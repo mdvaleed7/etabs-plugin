@@ -100,6 +100,7 @@ internal sealed partial class SetupReviewForm : Form
         {
             case 1:
                 View("Mass source", Mass);
+                View("Named mass plans", NamedMassPlans);
                 View("Load patterns", Patterns);
                 View("Static earthquake", StaticSeismic);
                 View("Vertical acceleration", Vertical);
@@ -112,6 +113,7 @@ internal sealed partial class SetupReviewForm : Form
             case 7:
                 View("Function and case", Spectrum);
                 View("Base shear scaling", ShearScaling);
+                View("Measured scaling iterations", SpectrumIterations);
                 View("Analysis", Analysis);
                 break;
         }

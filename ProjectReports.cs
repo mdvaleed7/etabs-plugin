@@ -24,7 +24,7 @@ internal static partial class ScheduleExport
             bar.Controls.AddRange([save, add, cancel]);
             choice.Controls.AddRange([new Label
             {
-                Dock = DockStyle.Fill, Text = "Save a separate file or keep a copy of this table in the Reports tab for this session."
+                Dock = DockStyle.Fill, Text = "Save a separate file or keep the result and supplied calculation basis together in the Reports tab for this session."
             }, bar]);
             choice.AcceptButton = save;
             choice.CancelButton = cancel;
@@ -59,25 +59,19 @@ public partial class Form1
 
     internal void AddToReport(DataTable table, DataTable? inputs)
     {
-        // Acquisition provenance belongs to the table, not whichever model is active at export.
-        var at = DateTimeOffset.Now;
-        var main = ReportSection.CaptureBundle(table, inputs, at);
-        _sections.SelectedIndex = _sections.Items.Add(main);
+        // Preserve the result and its supplied basis in ONE immutable list entry.
+        var capture=ReportCapture.Take(table,inputs,DateTimeOffset.UtcNow);
+        _sections.SelectedIndex=_sections.Items.Add(capture);
     }
 
-    private void EditReportDrawings()
+    private void AddDrawing()
     {
-        if (_sections.SelectedItem is not ReportSection section)
-        {
-            MessageBox.Show(this, "Select a captured report section first.", "Reports");
-            return;
-        }
-        using var dialog = new ReportDrawingsForm(section.Drawings);
-        UiTheme.Apply(dialog);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        int index = _sections.SelectedIndex;
-        _sections.Items[index] = section with { Drawings = dialog.Drawings };
-        _sections.SelectedIndex = index;
+        using var dialog=new ReportDrawingForm(_sections.SelectedItem as ReportCapture);
+        if(dialog.ShowDialog(this)!=DialogResult.OK||dialog.Drawing==null)return;
+        try{
+            ReportDrawing.ValidateRoster(_sections.Items.Cast<object>().Append(dialog.Drawing).ToArray());
+            _sections.SelectedIndex=_sections.Items.Add(dialog.Drawing);
+        }catch(InvalidDataException ex){MessageBox.Show(this,ex.Message,"Reports",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
     }
 
     private void MoveSection(int step)
@@ -85,6 +79,11 @@ public partial class Form1
         int i = _sections.SelectedIndex;
         if (i < 0 || i + step < 0 || i + step >= _sections.Items.Count) return;
         var section = _sections.Items[i];
+        if(step==0&&!ReportDrawing.MayRemove(_sections.Items.Cast<object>().ToArray(),section))
+        {
+            MessageBox.Show(this,"Remove associated drawing(s) before removing this captured result.","Reports",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            return;
+        }
         _sections.Items.RemoveAt(i);
         if (step != 0) _sections.Items.Insert(i + step, section);
         _sections.SelectedIndex = Math.Min(i + step, _sections.Items.Count - 1);

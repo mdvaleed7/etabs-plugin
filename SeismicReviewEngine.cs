@@ -102,26 +102,16 @@ internal static class SeismicReviewEngine
     {
         if (!double.IsFinite(floorArea) || floorArea <= 0)
             throw new InvalidDataException("A positive net floor area is required. Enter the area in m².");
-        if(walls.Any(w=>!double.IsFinite(w.Length)||w.Length<=0||!double.IsFinite(w.Thickness)||w.Thickness<=0))
-            throw new InvalidDataException("Invalid wall length or thickness.");
         var detail = Sheet("Wall panel projections", "Wall", "Length (m)", "Thickness (m)", "L/t",
-            "Included", "X area (m²)", "Y area (m²)", "X1 (m)", "Y1 (m)", "X2 (m)", "Y2 (m)","Owned footprint (m²)");
-        var included=walls.Select((w,i)=>(w,i)).Where(v=>v.w.Include(ratio)).ToArray();
-        var owned=WallDensityGeometry.OwnedAreas(included.Select(v=>v.w).ToArray());
-        var share=included.Select((v,i)=>(v.i,Area:owned[i])).ToDictionary(v=>v.i,v=>v.Area);
-        double xTotal=0,yTotal=0;
-        for(int i=0;i<walls.Length;i++)
-        {
-            var w=walls[i];double area=share.GetValueOrDefault(i),fraction=area/(w.Length*w.Thickness);
-            double x=w.Area(true)*fraction,y=w.Area(false)*fraction;xTotal+=x;yTotal+=y;
+            "Included", "X area (m²)", "Y area (m²)", "X1 (m)", "Y1 (m)", "X2 (m)", "Y2 (m)");
+        foreach (var w in walls)
             detail.Rows.Add(w.Name, w.Length, w.Thickness, w.Length / w.Thickness,
-                w.Include(ratio), x,y, w.StartX, w.StartY, w.StartX + w.Dx, w.StartY + w.Dy,area);
-        }
+                w.Include(ratio), w.Area(true), w.Area(false), w.StartX, w.StartY, w.StartX + w.Dx, w.StartY + w.Dy);
         var summary = Sheet($"Wall density • zone {zone}", "Axis", "Included area (m²)", "Floor area (m²)",
             "Density (%)", "Reference (%)", "Area to reference (m²)");
         foreach (bool x in new[] { true, false })
         {
-            double area = x?xTotal:yTotal;
+            double area = walls.Where(w => w.Include(ratio)).Sum(w => w.Area(x));
             summary.Rows.Add(x ? "X" : "Y", area, floorArea, 100 * area / floorArea,
                 zone == "II" ? null : target, zone == "II" ? null : Math.Max(0, target * floorArea / 100 - area));
         }
@@ -295,71 +285,8 @@ internal static class SeismicReviewEngine
 
     internal static DataTable Drifts((string Name, double Elevation)[] levels,
         IEnumerable<(string Story, string Step, Motion[] Values)> groups, double driftDivisor, double movementDivisor,
-        bool concurrent = false)
-    {
-        if(!double.IsFinite(driftDivisor)||!double.IsFinite(movementDivisor)||driftDivisor<=0||movementDivisor<=0)
-            throw new InvalidDataException("Use positive finite movement reference divisors.");
-        var table = Sheet($"Movement • references 1/{driftDivisor:G6}, 1/{movementDivisor:G6}",
-            "Storey", "Step", "Interval (m)", "Pairs", "Basis", "Peak |u| (mm)", "|u| / H",
-            "Peak Δ|u| (mm)", "Δ|u| / h", "Peak |Δu| (mm)", "|Δu| / h", "Review",
-            "Governing upper joint", "Governing lower joint", "Signed Δu (mm)", "Upper joints", "Matched joints");
-        foreach (var step in groups.GroupBy(g => g.Step))
-        {
-            var byStory = step.ToDictionary(g => g.Story, g => g.Values);
-            for (int i = 1; i < levels.Length; i++)
-            {
-                var (level, z) = levels[i];
-                double h = z - levels[i - 1].Elevation, height = z - levels[0].Elevation;
-                if (h <= 0 || height <= 0) throw new InvalidDataException("Levels must increase from the base.");
-                if (!byStory.TryGetValue(level, out var upper))
-                {
-                    table.Rows.Add(level, step.Key, h, 0, "Upper level absent");
-                    continue;
-                }
-                if(upper.Length==0){table.Rows.Add(level,step.Key,h,0,"Upper joints absent");continue;}
-                double movement = upper.Max(j => Math.Abs(j.U));
-                var lower = byStory.GetValueOrDefault(levels[i - 1].Name, []);
-                // ponytail: 1 micrometre XY tolerance; use a project tolerance only with reviewed geometry.
-                const double tolerance=1e-6;
-                static (double,double) Cell(Motion j)=>(Math.Floor(j.X/tolerance),Math.Floor(j.Y/tolerance));
-                static Dictionary<(double,double),Motion[]> Index(Motion[] items)=>items.GroupBy(Cell).ToDictionary(g=>g.Key,g=>g.ToArray());
-                static Motion[] Matches(Dictionary<(double,double),Motion[]> index,Motion j)
-                {
-                    var (x,y)=Cell(j);var found=new List<Motion>();
-                    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)
-                        if(index.TryGetValue((x+a,y+b),out var candidates))
-                            found.AddRange(candidates.Where(k=>double.Hypot(j.X-k.X,j.Y-k.Y)<=tolerance));
-                    return found.ToArray();
-                }
-                if(upper.Concat(lower).Any(j=>!double.IsFinite(j.X)||!double.IsFinite(j.Y)||!double.IsFinite(j.U)))
-                    throw new InvalidDataException("Nonfinite joint displacement or coordinate.");
-                var below=Index(lower);var above=Index(upper);
-                double? signed = null, magnitude = null, signedWitness=null;
-                string? upperId=null,lowerId=null;
-                int matched = 0;
-                foreach (var j in concurrent?upper:[])
-                {
-                    var matches=Matches(below,j);
-                    if(matches.Length!=1||Matches(above,j).Length!=1)continue;
-                    var k=matches[0];
-                    matched++;
-                    double delta=j.U-k.U;
-                    if(!signed.HasValue||Math.Abs(delta)>signed)
-                    {signed=Math.Abs(delta);signedWitness=delta;upperId=j.Name;lowerId=k.Name;}
-                    magnitude = Math.Max(magnitude ?? 0, Math.Abs(Math.Abs(j.U) - Math.Abs(k.U)));
-                }
-                string basis = !concurrent?"Concurrency unverified":"Unique XY matches within 1 µm";
-                string note = signed is null ? "Drift not checked" :
-                    signed / h > 1 / driftDivisor ? "Signed difference exceeds reference" : "Compare solver drift";
-                if (matched < upper.Length) note += $" • {upper.Length - matched} unmatched upper joint(s)";
-                if (movement / height > 1 / movementDivisor) note += " • Movement exceeds reference";
-                table.Rows.Add(level, step.Key, h, matched, basis, 1000 * movement, movement / height,
-                    1000 * magnitude, magnitude / h, 1000 * signed, signed / h, note,
-                    upperId,lowerId,1000*signedWitness,upper.Length,matched);
-            }
-        }
-        return table;
-    }
+        string caseName = "", bool concurrent = false, IReadOnlyDictionary<string,string[]>? expected = null, double xyToleranceMetres=1e-6)
+        => DriftEvidence.Build(levels,groups,driftDivisor,movementDivisor,caseName,concurrent,expected,xyToleranceMetres);
 
     internal static double Project(double v2, double v3, double projection2, double projection3, bool unsigned)
     {

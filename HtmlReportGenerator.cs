@@ -16,11 +16,9 @@ namespace CSiNET8PluginExample1
 
         internal static ReportSection CaptureBundle(DataTable table, DataTable? inputs, DateTimeOffset at)
         {
-            if (inputs != null && table.ExtendedProperties["report.source"] is string a &&
-                inputs.ExtendedProperties["report.source"] is string b && a != b)
-                throw new InvalidOperationException("Result and input model provenance differ. Capture a matching pair.");
-            var result = Capture(table, at, ReportSource.Describe(table));
-            return result with { Inputs = inputs == null ? null : Capture(inputs, at, ReportSource.Describe(inputs)) };
+            // Compatibility for existing section-based report callers; one capture implementation.
+            var capture=ReportCapture.Take(table,inputs,at);
+            return capture.Result with { Inputs=capture.Basis };
         }
 
         internal static ReportSection Capture(DataTable table, DateTimeOffset at, string context)
@@ -34,7 +32,7 @@ namespace CSiNET8PluginExample1
 
         internal string Digest => ReportEvidence.Digest(Title, Context, Rows);
         internal string BundleDigest => ReportEvidence.Digest(Title, "Report bundle", [
-            [Digest, Inputs?.Digest ?? "", .. Drawings.Select(d => d.Digest)] ]);
+            [Digest, Inputs?.Digest ?? "", .. Drawings.Select(d => ReportEvidence.Digest(d.Caption,d.Source,[[d.OriginalDigest,d.PngDigest]]))] ]);
         internal string Size => Rows.Length == 2 ? "1 row" : $"{Rows.Length - 1} rows";
         public override string ToString() => $"{At:HH:mm:ss}   {Title}   •   {Size}   •   {Context}";
     }
@@ -43,7 +41,7 @@ namespace CSiNET8PluginExample1
     {
         public static string Build(DateTimeOffset createdAt, string? loadLog, string? windLog,
             IReadOnlyList<SlabData>? slabs, IEnumerable<DataTable> tables, string title,
-            ReportHeader? header = null, IEnumerable<ReportSection>? sections = null)
+            ReportHeader? header = null, IEnumerable<ReportSection>? sections = null, IEnumerable<ReportCapture>? captures = null, IEnumerable<object>? items=null,bool wordCompatible=false)
         {
             var html = new StringBuilder();
             using var writer = new StringWriter(html, CultureInfo.InvariantCulture);
@@ -87,17 +85,44 @@ namespace CSiNET8PluginExample1
                 ScheduleExport.WriteReportTable(writer, BeginSection(name), rows, note);
                 html.AppendLine("</section>");
             }
+            void AddCapture(ReportCapture capture)
+            {
+                var result=capture.Result;var basis=capture.Basis;
+                BeginSection(capture.Title);
+                html.AppendLine($"<p>Bound result/basis SHA256={capture.Digest}. {(basis==null?"Calculation basis NOT SUPPLIED.":"Result and supplied basis kept as one capture.")}</p>");
+                void Sub(ReportSection item,string label)
+                {
+                    html.AppendLine($"<h3>{E(label+" • "+item.Title)}</h3>");
+                    ScheduleExport.WriteReportTable(writer,item.Title,item.Rows,
+                        FormattableString.Invariant($"Snapshot {item.At:yyyy-MM-dd HH:mm:ss zzz} · {item.Context} at capture. Snapshot SHA256={item.Digest}."));
+                }
+                Sub(result,"Result");
+                if(basis!=null)Sub(basis,"Calculation inputs / basis");
+                html.AppendLine("</section>");
+            }
+            void AddDrawing(ReportDrawing drawing)
+            {
+                BeginSection("Drawing • "+drawing.Caption);
+                html.AppendLine($"<p>{E(drawing.Source)} · {E(drawing.Filename)} · {drawing.Width}×{drawing.Height} px · Captured {drawing.At:O}.</p>");
+                html.AppendLine($"<p>Original SHA256={drawing.OriginalDigest}; normalized PNG SHA256={drawing.PngDigest}; {(drawing.Association==null?"No result association.":"Associated result SHA256="+drawing.Association)}. Drawing/model identity and engineering approval NOT CHECKED.</p>");
+                if(wordCompatible)html.AppendLine($"<p>{E(drawing.Marker)}</p>");
+                else html.AppendLine($"<img style=\"max-width:100%;height:auto\" alt=\"{E(drawing.Caption)}\" src=\"{drawing.DataUri}\" />");
+                html.AppendLine("</section>");
+            }
+            if(items!=null)
+            {
+                if(captures!=null)throw new InvalidOperationException("Use one report item roster.");
+                var roster=items.ToArray();ReportDrawing.ValidateRoster(roster);
+                foreach(var entry in roster)
+                    if(entry is ReportCapture capture)AddCapture(capture);else AddDrawing((ReportDrawing)entry);
+            }
+            else foreach(var capture in captures??[])AddCapture(capture);
             foreach (var saved in sections ?? [])
             {
                 AddTable(saved.Title, saved.Rows, FormattableString.Invariant($"Snapshot {saved.At:yyyy-MM-dd HH:mm:ss zzz} · {saved.Context} at capture · {saved.Size}. Values were not refreshed. Snapshot SHA256={saved.Digest}; bundle SHA256={saved.BundleDigest}."));
                 if (saved.Inputs is { } inputs)
                     AddTable(inputs.Title, inputs.Rows, $"{inputs.Context}; input snapshot SHA256={inputs.Digest}.");
-                foreach (var drawing in saved.Drawings)
-                {
-                    BeginSection(drawing.Caption);
-                    drawing.WriteHtml(writer);
-                    html.AppendLine("</section>");
-                }
+                foreach (var drawing in saved.Drawings) AddDrawing(drawing);
             }
             foreach (var table in tables)
             {

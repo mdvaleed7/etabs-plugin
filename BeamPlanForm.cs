@@ -67,6 +67,7 @@ internal sealed class BeamPlanForm : Form
         Add("Fit", () => Zoom(1));
         Add("Save PNG…", () => SavePlan(false));
         Add("Export DXF…", () => SavePlan(true));
+        Add("Export SVG…", SavePlanSvg);
         Add("Export design table…", () =>
         {
             if (_list.SelectedIndex < 0 || _results.Rows.Count == 0)
@@ -242,6 +243,9 @@ internal sealed class BeamPlanForm : Form
             var units = _model.GetPresentUnits();
             double mm = GravityUnits.From(units).Metres * 1000;
             var geometry = new GeometricTopologyAnalyzer(_model, GravityUnits.From(units));
+            ReportSource? captured=null;
+            try{captured=ReportSource.Read(_model);}catch(InvalidOperationException){/* existing individual drawings remain available; grouped source is held */}
+            var capturedSpans=new List<BeamDrawingPackage.Span>();
             var input = new List<DetailEngine.BeamInput>();
             var failed = new Dictionary<string, string>();
             var sequence = line ? DetailEngine.LineThrough(_beams.Select((b, i) =>
@@ -261,6 +265,7 @@ internal sealed class BeamPlanForm : Form
                         geometry.ReadPoint(idI) != beam.A || geometry.ReadPoint(idJ) != beam.B)
                         throw new InvalidDataException("Scan again. Geometry or section changed.");
                     input.Add(new(mark, width, depth, beam.A.Distance(beam.B) * 1000, Summary(beam), reversed));
+                    capturedSpans.Add(new(mark,beam.Name,section,beam.A.Id,beam.B.Id,beam.A.X*1000,beam.A.Y*1000,beam.B.X*1000,beam.B.Y*1000,reversed));
                 }
                 catch (Exception ex) { failed[mark] = ex.Message; }
             }
@@ -268,7 +273,14 @@ internal sealed class BeamPlanForm : Form
             UseWaitCursor = false;
             if (line && failed.Count > 0)
                 throw new InvalidDataException($"Incomplete line. {failed.First().Key} • {failed.First().Value}");
-            using var dialog = new DetailBeamForm(_story.Text, input, failed, line);
+            string reference=_model.GetModelFilename(true)+" | story "+_story.Text;
+            BeamDrawingPackage.Plan? package=null;
+            if(captured!=null)
+            {
+                if(captured!=ReportSource.Read(_model))throw new InvalidDataException("Model source changed during detailing read.");
+                if(captured.Locked&&captured.DiskSha256.Length==64)package=new(reference,_story.Text,captured.DiskSha256,captured.Units,_numbering.Description,capturedSpans.ToArray());
+            }
+            using var dialog = new DetailBeamForm(_story.Text, input, failed, line, reference,package);
             dialog.ShowDialog(this);
         }
         catch (Exception ex) { _status.Text = ex.Message; }
@@ -330,6 +342,22 @@ internal sealed class BeamPlanForm : Form
             g.FillRectangle(i == selected ? Brushes.OrangeRed : Brushes.White, box);
             g.DrawString(mark, font, i == selected ? Brushes.White : Brushes.MidnightBlue, box, center);
         }
+    }
+
+    private void SavePlanSvg()
+    {
+        try
+        {
+            var before=ReportSource.Read(_model);Scan();
+            if(_beams.Length==0||before!=ReportSource.Read(_model)||before.DiskSha256.Length!=64)throw new InvalidDataException("Exact saved plan source unavailable or changed.");
+            var spans=_beams.Select((beam,i)=>new BeamDrawingPackage.Span(_list.Items[i]!.ToString()!,beam.Name,beam.Section,beam.A.Id,beam.B.Id,beam.A.X*1000,beam.A.Y*1000,beam.B.X*1000,beam.B.Y*1000,false)).ToArray();
+            var plan=new BeamDrawingPackage.Plan(before.Path+" | story "+_story.Text,_story.Text,before.DiskSha256,before.Units,_numbering.Description,spans);
+            using var dialog=new SaveFileDialog{Filter="Beam plan vector drawing (*.svg)|*.svg",DefaultExt="svg",FileName="Beam-plan"};
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            if(!Path.GetExtension(dialog.FileName).Equals(".svg",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use SVG extension.");
+            File.WriteAllText(dialog.FileName,BeamDrawingPackage.PlanSvg(plan),new UTF8Encoding(false));
+            _status.Text="SVG plan saved; drafting review only.";
+        }catch(Exception ex){_status.Text=ex.Message;}
     }
 
     private void SavePlan(bool dxf)

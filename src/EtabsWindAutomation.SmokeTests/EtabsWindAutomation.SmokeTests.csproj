@@ -28,6 +28,7 @@
     <Compile Include="..\..\PlanUnderlay.cs" Link="PlanUnderlay.cs" />
     <Compile Include="..\..\CadUnderlay.cs" Link="CadUnderlay.cs" />
     <Compile Include="..\..\WallDensityGeometry.cs" Link="WallDensityGeometry.cs" />
+    <Compile Include="../../FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs" />
     <Compile Include="..\..\SignedShearPartition.cs" Link="SignedShearPartition.cs" />
     <Compile Include="..\..\NamedMassReview.cs" Link="NamedMassReview.cs" />
     <Compile Include="..\..\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
@@ -63,4 +64,7 @@
   <ItemGroup><Compile Include="..\..\Issued2025Review.cs" Link="Issued2025Review.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\..\GlobalModalReview.cs" Link="GlobalModalReview.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\..\DiaphragmEvidenceMath.cs" Link="DiaphragmEvidenceMath.cs" /></ItemGroup>
+<ItemGroup><Compile Include="../../ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../ReportCapture.cs" Link="ReportCapture.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../DriftEvidence.cs" Link="DriftEvidence.cs"/></ItemGroup>
 </Project>

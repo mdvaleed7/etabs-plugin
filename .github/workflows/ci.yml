@@ -18,3 +18,12 @@ jobs:
 
       - name: Build and run COM-independent engineering smoke suite
         run: dotnet run --project src/EtabsWindAutomation.SmokeTests/EtabsWindAutomation.SmokeTests.csproj -c Release
+
+      - name: Reconstructed report capture checks
+        run: dotnet run --project src/ReconstructedReportChecks/ReconstructedReportChecks.csproj -c Release
+
+      - name: Reconstructed longitudinal checks
+        run: dotnet run --project src/ReconstructedBeamChecks/ReconstructedBeamChecks.csproj -c Release
+
+      - name: Reconstructed floor and wall geometry checks
+        run: dotnet run --project src/ReconstructedFloorChecks/ReconstructedFloorChecks.csproj -c Release

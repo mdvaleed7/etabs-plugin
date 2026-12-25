@@ -18,6 +18,9 @@ internal sealed class PrincipalAxesForm : Form
     private readonly NumericUpDown _step = new()
         { DecimalPlaces = 1, Minimum = .1m, Maximum = 10, Value = 1, Increment = .1m, Width = 75 };
     private readonly Button _run = new() { Text = "Calculate sweep", AutoSize = true, Enabled = false };
+    private readonly Button _report=new(){Text="Export graphical report…",AutoSize=true,Enabled=false};
+    private ReportSource? _loadedSource;
+    private PrincipalDirectionReport.Frozen? _frozen;
     private readonly Button _expand = new() { Text = "Enlarge charts…", AutoSize = true, Enabled = false };
     private readonly Label _status = new()
         { Dock = DockStyle.Top, Height = 45, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.MidnightBlue };
@@ -60,7 +63,7 @@ internal sealed class PrincipalAxesForm : Form
         var refresh = new Button { Text = "Reload ETABS", AutoSize = true };
         var setup = new Button { Text = "Modal setup and analysis…", AutoSize = true };
         var export = new Button { Text = "Export active table…", AutoSize = true };
-        inputs.Controls.AddRange([refresh, setup, _run, _expand, export]);
+        inputs.Controls.AddRange([refresh, setup, _run, _expand, export,_report]);
         _tabs.TabPages.Add(new TabPage("Modal data") { Controls = { _modes } });
         _tabs.TabPages.Add(new TabPage("Directional sweep") { Controls = { _results } });
         _chart = Chart();
@@ -95,7 +98,7 @@ internal sealed class PrincipalAxesForm : Form
         _step.ValueChanged += (_, _) => ClearSweep();
         _damping.ValueChanged += (_, _) => ClearSweep();
         _spectrum.SelectedIndexChanged += (_, _) => SelectCase();
-        _story.SelectedIndexChanged += (_, _) => LoadPlan();
+        _story.SelectedIndexChanged += (_, _) => {LoadPlan();ClearSweep();};
         _run.Click += async (_, _) =>
         {
             inputs.Enabled = false;
@@ -108,6 +111,16 @@ internal sealed class PrincipalAxesForm : Form
                 MinimumSize = new Size(760, 450), StartPosition = FormStartPosition.CenterParent };
             window.Controls.Add(Chart());
             window.ShowDialog(this);
+        };
+        _report.Click+=(_,_)=>{
+            try{
+                if(_frozen==null||_loadedSource==null||ReportSource.Read(_model)!=_loadedSource)throw new InvalidOperationException("Reload and recalculate before exporting.");
+                using var dialog=new SaveFileDialog{Filter="Printable HTML (*.html)|*.html",FileName="Principal-Direction-Review.html",AddExtension=true};
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                if(!Path.GetExtension(dialog.FileName).Equals(".html",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use HTML extension.");
+                File.WriteAllText(dialog.FileName,PrincipalDirectionReport.Html(_frozen),new System.Text.UTF8Encoding(false));
+                _status.Text="Frozen graphical report saved; open in browser to print or save as PDF.";
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,Text);}
         };
         export.Click += (_, _) =>
         {
@@ -133,6 +146,7 @@ internal sealed class PrincipalAxesForm : Form
                 row["Index at refined axis"] = DBNull.Value;
             }
         _result = null;
+        _frozen=null;_report.Enabled=false;
         _status.ForeColor = Color.MidnightBlue;
         _expand.Enabled = false;
         _results.DataSource = null;
@@ -148,12 +162,15 @@ internal sealed class PrincipalAxesForm : Form
         _story.Items.Add("None");
         _story.SelectedIndex = 0;
         _case.Items.Clear();
-        _cases.Clear();
+        _cases.Clear();_loadedSource=null;
         SelectCase();
         try
         {
             UseWaitCursor = true;
+            var before=ReportSource.Read(_model);
             _cases = DirectionSweep.Load(_model);
+            if(before!=ReportSource.Read(_model))throw new InvalidOperationException("Model changed during modal capture.");
+            _loadedSource=before;
             _case.Items.AddRange(_cases.Where(c => c.Value.Length > 0).Select(c => c.Key).ToArray());
             if (_case.Items.Count == 0) throw new InvalidOperationException("No modal results found. Check ETABS analysis and table display filters.");
             _case.SelectedIndex = Math.Max(0, _case.Items.IndexOf(previous));
@@ -282,8 +299,12 @@ internal sealed class PrincipalAxesForm : Form
         _status.Text = "Calculating directional response…";
         try
         {
+            if(_loadedSource==null||ReportSource.Read(_model)!=_loadedSource)throw new InvalidOperationException("Reload the unchanged locked model before calculating.");
+            var current=DirectionSweep.Load(_model);
+            if(!current.TryGetValue(name,out var verify)||!verify.SequenceEqual(modes))throw new InvalidOperationException("Modal values changed; reload.");
             var result = await Task.Run(() => DirectionSweep.Calculate(modes, limit, cqc, damping, step, spectrum));
             if (IsDisposed) return;
+            if(ReportSource.Read(_model)!=_loadedSource)throw new InvalidOperationException("Model changed during sweep.");
             var peak = result.Peak;
             var normal = result.Perpendicular;
             if (result.Samples.Length < 2 || !double.IsFinite(result.Spread) || peak.Reaction <= 0 ||
@@ -298,9 +319,17 @@ internal sealed class PrincipalAxesForm : Form
             table.Columns.Add("Result");
             table.Columns.Add("Angle CCW from +X (°)", typeof(double));
             table.Columns.Add("Relative reaction index (model basis)", typeof(double));
-            table.Rows.Add(ambiguous ? "Refined peak (ambiguous)" : "Refined peak", peak.Angle, peak.Reaction);
-            table.Rows.Add("Perpendicular", normal.Angle, normal.Reaction);
+            table.Rows.Add(ambiguous ? "Maximum index; axis NOT CHECKED" : "Refined peak", ambiguous?null:peak.Angle, peak.Reaction);
+            if(!ambiguous)table.Rows.Add("Perpendicular", normal.Angle, normal.Reaction);
             foreach (var sample in result.Samples) table.Rows.Add("Grid", sample.Angle, sample.Reaction);
+            var source=_loadedSource!;
+            if(source.DiskSha256.Length==64)
+            {
+                var reportBasis=new PrincipalDirectionReport.Basis(source.Path,source.Version,source.Units,source.DiskSha256,name,method,damping,step,basis,limit,modes.Length,_story.Text,DateTimeOffset.UtcNow.ToString("O"));
+                var modeRows=modes.OrderBy(m=>m.Number).Take(limit).Select(m=>new PrincipalDirectionReport.Mode(m.Number,m.Period,m.X,m.Y,m.Rz,m.Mass,m.Ordinate(spectrum),m.X==0&&m.Y==0?null:m.Angle,ambiguous?null:m.Reaction(peak.Angle,spectrum)));
+                _frozen=PrincipalDirectionReport.Capture(reportBasis,modeRows,result.Samples.Select(s=>new PrincipalDirectionReport.Sample(s.Angle,s.Reaction)),new(peak.Angle,peak.Reaction),new(normal.Angle,normal.Reaction),result.Spread,_plan.Select(p=>new PrincipalDirectionReport.PlanLine(p.A.X,p.A.Y,p.B.X,p.B.Y,p.Kind.ToString())));
+                _report.Enabled=true;
+            }
             _result = result;
             if (_modes.DataSource is DataTable data && !ambiguous)
             {
@@ -313,7 +342,7 @@ internal sealed class PrincipalAxesForm : Form
             }
             _status.ForeColor = ambiguous ? Color.DarkRed : Color.MidnightBlue;
             _status.Text = $"{verdict}  •  Spread {result.Spread:P3}  •  CCW from global +X\r\n" +
-                $"Refined peak {peak.Reaction:G7} at {peak.Angle:0.###}°  •  Perpendicular {normal.Reaction:G7} at {normal.Angle:0.###}°";
+                (ambiguous?$"Maximum relative index {peak.Reaction:G7}; principal angle and perpendicular NOT CHECKED.":$"Refined peak {peak.Reaction:G7} at {peak.Angle:0.###}°  •  Perpendicular {normal.Reaction:G7} at {normal.Angle:0.###}°")+(_frozen==null?" • Save model and reload for graphical report.":"");
             _results.DataSource = table;
             _tabs.SelectedIndex = 1;
             _expand.Enabled = true;
@@ -368,6 +397,9 @@ internal sealed class PrincipalAxesForm : Form
         }
         if (_result == null) return;
         double max = _result.Peak.Reaction;
+        var polar=_result.Samples.Concat(_result.Samples.Skip(1).Select(s=>s with{Angle=s.Angle+180})).Select(s=>{
+            double a=s.Angle*Math.PI/180,r=radius*s.Reaction/max;return new PointF(cx+(float)(r*Math.Cos(a)),cy-(float)(r*Math.Sin(a)));}).ToArray();
+        if(polar.Length>=2)g.DrawLines(curve,polar);
         float Y(double value) => bottom - (bottom - top) * (float)(value / max);
         for (int i = 0; i <= 4; i++)
         {

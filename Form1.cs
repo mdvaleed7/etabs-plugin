@@ -479,6 +479,7 @@ namespace CSiNET8PluginExample1
             });
             Tool("16B  IS 13920 Confinement & Wall BE", "Rect/circular column hoops, auto <=300 mm cross-ties, Cl. 7.5 capacity shear, Cl. 10.4 wall BE sizing & GDI+ cage.", () => Open(new ConfinementWallStudioForm(_sapModel)));
             Tool("Construction sequence", "Build a calendar of pours, finishes and occupancy from storey levels.", () => Open(new LoadStudiesForm(_sapModel, 18)));
+            Tool("Staged case and material plan", "Review exact groups, concrete ageing, creep/shrinkage, stage loads and paired cases; export only.", () => Open(new StagedConstructionPlanForm(_sapModel)));
             Tool("Differential shortening", "Compare post-cast joint movements across analysed construction stages.", () => Open(new LoadStudiesForm(_sapModel, 17)));
             Tool("Time-dependent axial shortening", "fib MC2010 & IS 456 AAEM elastic/creep/shrinkage shortening, column-wall tilt & camber presetting charts.", () => Open(new AxialShorteningStudioForm()));
             Tool("Diaphragm eccentricity", "Compare centres and eccentricities at each diaphragm.", () => Open(new SeismicReviewForm(_sapModel, 0)));
@@ -617,13 +618,12 @@ namespace CSiNET8PluginExample1
                 return panel;
             }
             _tabReports.Controls.Add(_sections);
-            _tabReports.Controls.Add(Row(Caption("Captured tables in report order"), ActionButton("Move up", () => MoveSection(-1)),
-                ActionButton("Move down", () => MoveSection(1)), ActionButton("Remove", () => MoveSection(0)),
-                ActionButton("Drawings…", EditReportDrawings)));
+            _tabReports.Controls.Add(Row(Caption("Captured result + basis and drawings in report order"), ActionButton("Add reviewed drawing…",AddDrawing), ActionButton("Move up", () => MoveSection(-1)),
+                ActionButton("Move down", () => MoveSection(1)), ActionButton("Remove", () => MoveSection(0))));
             _tabReports.Controls.Add(Row(Caption("Append"), _includeTables, _includeSlabs, _includeLogs));
             _tabReports.Controls.Add(Row(Caption("Document"), _reference, Caption("Revision"), _revision, Caption("Prepared by"), _author));
             _tabReports.Controls.Add(Row(Caption("Report title"), _reportTitle, Caption("Project"), _project));
-            _tabReports.Controls.Add(Row(Caption("Choose Export → Add to report in a tool. Captured tables stay unchanged until this session closes.")));
+            _tabReports.Controls.Add(Row(Caption("Choose Export → Add to report in a tool. Captured results and supplied basis stay together and unchanged until this session closes.")));
             _tabReports.Controls.Add(Row(Caption("Word and PDF require desktop Word. DXF includes uniform shell loads plus joint and level frame forces and moments.")));
             _tabReports.Controls.Add(Row(ActionButton("Export project report…", ExportSessionReport),
                 ActionButton("Floor & wall loads (DXF / Print PDF)…", ExportAreaLoadDiagrams)));
@@ -650,11 +650,11 @@ namespace CSiNET8PluginExample1
                     _includeLogs.Checked ? rtbLog.Text : null, _includeLogs.Checked ? _rtbWindLog.Text : null,
                     _includeSlabs.Checked ? _currentSlabs : null, _includeTables.Checked ? _modelTables.ReadChecked() : [],
                     _reportTitle.Text, new ReportHeader(_project.Text, _reference.Text, _revision.Text, _author.Text),
-                    _sections.Items.Cast<ReportSection>());
+                    items: _sections.Items.Cast<object>(), wordCompatible: extension!=".html");
                 if (extension == ".html")
                     File.WriteAllText(dialog.FileName, html);
                 else
-                    WordReportExporter.Save(dialog.FileName, html);
+                    WordReportExporter.Save(dialog.FileName, html, _sections.Items.OfType<ReportDrawing>().ToArray());
                 MessageBox.Show(this, "Report saved.", "Reports", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -716,27 +716,31 @@ namespace CSiNET8PluginExample1
                     if (list.CheckedItems.Count < n)
                         selected = list.CheckedItems.Cast<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
                 }
+                var includeCad=MessageBox.Show(this,"Include a reviewed DXF architectural underlay for one exact floor plan?","Loading diagrams",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+                if(includeCad==DialogResult.Cancel)return;
+                Func<IReadOnlyDictionary<double,IReadOnlyCollection<CadUnderlay.Point>>,CadUnderlay.Registration>? review=
+                    includeCad==DialogResult.Yes?plans=>CadUnderlayForm.Review(this,plans):null;
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 bool print = Path.GetExtension(dialog.FileName).Equals(".html", StringComparison.OrdinalIgnoreCase);
                 if (!print && !Path.GetExtension(dialog.FileName).Equals(".dxf", StringComparison.OrdinalIgnoreCase))
                     throw new ArgumentException("Select a .dxf drawing or .html print sheets.");
                 var underlays=new Dictionary<double,PlanUnderlay>();
-                var cad=new Dictionary<double,CadUnderlay>();
-                var cadChoice=MessageBox.Show(this,"Include a calibrated DXF underlay?", "CAD underlay",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
+                var cad=new Dictionary<double,CadPreviewUnderlay>();
+                var cadChoice=review!=null?DialogResult.No:MessageBox.Show(this,"Include a visual-only two-point DXF underlay preview (alignment NOT CHECKED)?", "CAD preview",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
                 if(cadChoice==DialogResult.Cancel)return;
                 if(cadChoice==DialogResult.Yes)
                 {
                     var floors=GravityInventory.Floors(_sapModel).Select(f=>(f.Name,f.ElevationM)).ToArray();
                     do
                     {
-                        using var picker=new CadUnderlayForm(floors);
+                        using var picker=new CadPreviewUnderlayForm(floors);
                         if(picker.ShowDialog(this)!=DialogResult.OK)return;
                         var overlay=picker.Result??throw new InvalidOperationException("No CAD alignment selected.");
                         if(cad.ContainsKey(overlay.LevelMm))throw new InvalidOperationException("Choose a different storey for each CAD underlay.");
                         cad.Add(overlay.LevelMm,overlay);
                     }while(MessageBox.Show(this,"Add a DXF underlay for another storey?","CAD underlay",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes);
                 }
-                if(print)
+                if(print && review==null)
                 {
                     var choice=MessageBox.Show(this,"Include a calibrated architectural plan underlay in the print sheets?",
                         "Plan underlay",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
@@ -760,14 +764,15 @@ namespace CSiNET8PluginExample1
                     }
                 }
                 int omitted;
-                string drawing = print ? FloorLoadDiagramExporter.BuildPrintSheets(_sapModel, out omitted, selected,underlays.Values.ToArray(),cad.Values.ToArray())
-                    : FloorLoadDiagramExporter.BuildDxf(_sapModel, out omitted, selected,cad.Values.ToArray());
+                string drawing = print ? FloorLoadDiagramExporter.BuildPrintSheets(_sapModel, out omitted, selected, underlays.Values.ToArray(), cad.Values.ToArray(), review)
+                    : FloorLoadDiagramExporter.BuildDxf(_sapModel, out omitted, selected, cad.Values.ToArray(), review);
                 File.WriteAllText(dialog.FileName, drawing, new System.Text.UTF8Encoding(false));
                 string saved = print ? "Open the saved HTML in a browser and choose Print / Save as PDF." : "DXF saved.";
                 MessageBox.Show(this,
                     $"{saved}\r\nUniform area loads, level frame loads and joint forces and moments. Omitted {omitted} unsupported areas. Review other loads in ETABS.",
                     "Area Load Diagrams", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 MessageBox.Show(this, $"Could not export the diagrams.\r\n{ex.Message}",

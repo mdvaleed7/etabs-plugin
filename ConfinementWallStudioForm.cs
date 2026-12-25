@@ -73,7 +73,8 @@ internal sealed class ConfinementWallStudioForm : Form
                 [new(_last.Input.MemberMark, "Boundary hoops", "Enter verified shape and count", _last.HoopDiaMm, 1, "", "")]);
             form.ShowDialog(this);
         };
-        bar.Controls.AddRange([btnEtabs, _reviewed, btnDesign, _export, _report, bbs]);
+        var btnConnected=MakeBtn("Connected column trial…",Color.White,Color.FromArgb(24,58,93));btnConnected.Enabled=_model!=null;btnConnected.Click+=(_,_)=>{if(_model!=null){using var f=new ConnectedConfinementForm(_model);f.ShowDialog(this);}};
+        bar.Controls.AddRange([btnEtabs, btnConnected, _reviewed, btnDesign, _export, _report, bbs]);
 
         _propGrid.SelectedObject = _modelInput;
         _propGrid.PropertyValueChanged += (_, _) => ClearResults();
