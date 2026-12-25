@@ -1,3 +1,9 @@
+# StructDesk reference review validation
+
+The ETABS Helper Release build completed with 0 warnings and 0 errors against the local ETABS 24 API. The COM-independent smoke suite passed, including signed 7.8.2 eccentricity candidates and overflow rejection. The WPF hub offline suite passed 41 checks, including multi-word search. No ETABS session was attached or modified. The mass-source and diaphragm reads remain compile-checked only in this change.
+
+See [reference review](STRUCTDESK_REFERENCE_REVIEW.md) for sources, assumptions and unqualified workflows.
+
 # Current source-development preview validation (2026-12-24)
 
 This snapshot supersedes earlier broad feature and compliance wording. It is NOT FOR CONSTRUCTION and is not a production release. Twenty reference workflows are represented; no complete end-to-end reference parity row is qualified.

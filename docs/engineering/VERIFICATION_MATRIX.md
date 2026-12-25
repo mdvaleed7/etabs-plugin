@@ -1,3 +1,13 @@
+# StructDesk reference review
+
+| Scope | Reference and benchmark | Status |
+|---|---|---|
+| Directional eccentricity candidates | IS 1893 (Part 1):2016 7.8.2. At 2 m offset and 20 m transverse width, candidates are 4 m and 1 m. At zero offset they are ±1 m. | Offline arithmetic and overflow checks passed. Native centre and width applicability remain unverified. |
+| Mass self-weight overlap | CSI mass-source options and GetMassSource_1 / GetSelfWTMultiplier. Element mass plus a contributing self-weight pattern prompts review. | Existing offline mass-rule fixtures passed. New native read view compiled; live source association not checked. |
+| Hub search | Multi-word section search, 41 offline navigation/setup checks. | Passed offscreen. |
+
+See [reference review](STRUCTDESK_REFERENCE_REVIEW.md) for scope and sources.
+
 # Current preview verification summary
 
 | ID | Test scope | Current status |

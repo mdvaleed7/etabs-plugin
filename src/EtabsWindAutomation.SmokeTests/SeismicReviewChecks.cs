@@ -34,6 +34,9 @@ internal static class SeismicReviewChecks
         Check(Near((double)density.Rows[0]["Density (%)"], 1) && Near((double)density.Rows[1]["Density (%)"], 0),
             "projected wall areas");
         Check(Eccentricity(-1, 10) == (-2, -.5, 2) && Eccentricity(0, 10) == (.5, -.5, .5), "signed eccentricity");
+        Check(Eccentricity(2, 20) == (4, 1, 4) && Eccentricity(-2, 20) == (-4, -1, 4), "transverse eccentricity candidates");
+        try { Eccentricity(double.MaxValue, 20); throw new Exception("Overflowing eccentricity accepted."); }
+        catch (InvalidDataException) { }
         Check(Extents([(-6, 1), (-2, 1), (-2, 8)]) == (4d, 7d) && Extents([]) == (0d, 0d),
             "assigned point spans, missing geometry");
         Check(GlobalMode([0, 1, 0, -1, 0, 0, 0, 0, 1], 3, -2, 0) == (2d, 3d), "rotated joint mode shape");

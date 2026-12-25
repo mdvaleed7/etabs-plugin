@@ -176,6 +176,7 @@ internal static class SeismicReviewEngine
             throw new InvalidDataException("Check signed centre offset and transverse extent.");
         double accidental = Math.CopySign(.05 * width, signed == 0 ? 1 : signed);
         double a = 1.5 * signed + accidental, b = signed - accidental;
+        if (!double.IsFinite(a) || !double.IsFinite(b)) throw new InvalidDataException("Eccentricity exceeds numerical range.");
         return (a, b, Math.Max(Math.Abs(a), Math.Abs(b)));
     }
 

@@ -128,6 +128,8 @@ internal sealed partial class SetupReviewForm
         }
         string source = "";
         Command("View named definitions", () => Present(ModelAssignmentReview.Mass(_model), "Current mass definitions."));
+        Command("Review self-weight overlap", () => Present(ModelAssignmentReview.MassEvidence(_model),
+            "Read-only unnamed source evidence. Confirm the source used by each case and reconcile total mass."));
         Command("Read editable factors", () =>
         {
             initial = null;

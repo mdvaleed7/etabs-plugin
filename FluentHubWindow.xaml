@@ -89,7 +89,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" x:Name="SearchPanel" VerticalAlignment="Center">
                             <TextBlock Text="Search this section" FontSize="11" Margin="0,0,0,4"/>
-                            <TextBox x:Name="TxtSearch" AutomationProperties.Name="Search engineering workflows" ToolTip="Search within the selected section" TextChanged="TxtSearch_TextChanged"/>
+                            <TextBox x:Name="TxtSearch" AutomationProperties.Name="Search engineering workflows" ToolTip="Search this section by words. Ctrl+K focuses search; Escape clears it." TextChanged="TxtSearch_TextChanged"/>
                         </StackPanel>
                     </Grid>
                 </Border>

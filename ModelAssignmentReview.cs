@@ -5,6 +5,37 @@ namespace CSiNET8PluginExample1;
 
 internal static class ModelAssignmentReview
 {
+    internal static DataTable MassEvidence(cSapModel model)
+    {
+        var table = Review(model, "Mass-source self-weight review");
+        foreach (string c in new[] { "Pattern", "Mass factor", "Self-weight multiplier", "Evidence" }) table.Columns.Add(c);
+        bool elements = false, added = false, loads = false;
+        int count = 0;
+        string[] names = [];
+        double[] factors = [];
+        if (model.PropMaterial.GetMassSource_1(ref elements, ref added, ref loads, ref count, ref names, ref factors) != 0 ||
+            count < 0 || count > 10000 || count > 0 && (names?.Length != count || factors?.Length != count))
+            throw new InvalidDataException("Mass-source flags or terms unavailable.");
+        List<TallAuditMath.MassTerm> terms = [];
+        for (int i = 0; i < count; i++)
+        {
+            double selfWeight = double.NaN;
+            if (string.IsNullOrWhiteSpace(names[i]) || model.LoadPatterns.GetSelfWTMultiplier(names[i], ref selfWeight) != 0)
+                throw new InvalidDataException("Cannot read self-weight for a mass-source pattern.");
+            terms.Add(new(names[i], factors[i], selfWeight));
+        }
+        var review = TallAuditMath.ReviewMass(elements, added, loads, terms);
+        table.Rows.Add("(unnamed API source)", "", "", review.Valid
+            ? $"Elements={elements}; added={added}; loads={loads}. {review.Message}"
+            : "NOT CHECKED: " + review.Message);
+        foreach (var term in terms)
+            table.Rows.Add(term.Pattern, term.Factor, term.SelfWeightMultiplier,
+                review.Valid && review.PossibleDoubleCount && term.Factor > 0 && term.SelfWeightMultiplier != 0
+                    ? "REVIEW: possible overlap" : "Observed term only");
+        table.Rows.Add("(scope)", "", "", "Named source and case association, total mass and joint mass distribution require separate verification.");
+        return table;
+    }
+
     private static DataTable Review(cSapModel model, string title)
     {
         var table = new DataTable(title);

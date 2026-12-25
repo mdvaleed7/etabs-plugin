@@ -34,6 +34,8 @@ internal static class HubNavigationChecks
             Must(Cards().Count(x => Name(x).Contains("Stiffness")) == 1, "one stiffness workflow");
             hub.TxtSearch.Text = "upper/lower";
             Must(Cards().Length == 1 && Name(Cards()[0]).Contains("Stiffness"), "upper/lower search routes to stiffness");
+            hub.TxtSearch.Text = "stiffness upper/lower";
+            Must(Cards().Length == 1 && Name(Cards()[0]).Contains("Stiffness"), "search matches all words regardless of order");
             hub.TxtSearch.Text = "no such tool";
             Must(Cards().Length == 0 && hub.EmptyState.Visibility == Visibility.Visible, "explicit empty search state");
             hub.TxtSearch.Text = "";

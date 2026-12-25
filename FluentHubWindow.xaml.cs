@@ -34,6 +34,19 @@ public partial class FluentHubWindow : Window
         ToolCardsPanel.SizeChanged += (_, e) => FitCardWidths(e.NewSize.Width);
         _initializing = false; RefreshModelTelemetry();
         Loaded += (_, _) => NativeWindowFit.FitInitialWindow(this);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+            {
+                if (_activeCategory == "Home")
+                    _categoryButtons.Single(b => (string)b.Tag == "Seismic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                TxtSearch.Focus(); TxtSearch.SelectAll(); e.Handled = true;
+            }
+            else if (e.Key == System.Windows.Input.Key.Escape && TxtSearch.IsKeyboardFocusWithin)
+            {
+                TxtSearch.Clear(); _categoryButtons.Single(b => (string)b.Tag == _activeCategory).Focus(); e.Handled = true;
+            }
+        };
 
         Closed += (_, _) =>
         {
@@ -309,7 +322,8 @@ public partial class FluentHubWindow : Window
         foreach (var (card, cat, meta, open, needsModel) in _toolCards)
         {
             bool catOk = !home && string.Equals(cat, _activeCategory, StringComparison.OrdinalIgnoreCase);
-            bool textOk = q.Length == 0 || meta.Contains(q, StringComparison.OrdinalIgnoreCase);
+            bool textOk = q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .All(term => meta.Contains(term, StringComparison.OrdinalIgnoreCase));
             card.Visibility = catOk && textOk ? Visibility.Visible : Visibility.Collapsed;
             if (catOk && textOk) shown++;
             open.IsEnabled = !needsModel || _sapModel != null;

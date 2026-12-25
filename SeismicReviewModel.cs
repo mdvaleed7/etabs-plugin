@@ -217,6 +217,7 @@ internal sealed partial class SeismicReviewForm
     {
         var source=Read(_model,"Centers Of Mass And Rigidity");CheckUnits(source,false,"XCM","YCM","XCR","YCR");
         var data=Sheet("Native centre observations","Storey","Diaphragm","Rigidity type","CM X (m)","CM Y (m)","Native CR X (m)","Native CR Y (m)","CM-CR X (m)","CM-CR Y (m)","Physical span X (m)","Physical span Y (m)","Review");
+        var candidates=Sheet("IS 1893 eccentricity candidates","Storey","Diaphragm","Force direction","Signed static offset (m)","Transverse width (m)","1.5e + 0.05b (m)","e - 0.05b (m)","Review");
         var rows=source.AsEnumerable().Where(r=>_scope.SelectedIndex==0||Required(r,"Story")==_scope.Text).ToArray();
         var plans=new List<(string,List<Stroke>)>();
         if(rows.GroupBy(r=>(Required(r,"Story"),Required(r,"Diaphragm"))).Any(g=>g.Count()!=1))throw new InvalidDataException("Repeated centre records for story/diaphragm; cannot identify one native CR result.");
@@ -228,12 +229,27 @@ internal sealed partial class SeismicReviewForm
                     double m1=Value(row,"XCM")*_units.Metres,m2=Value(row,"YCM")*_units.Metres;double? r1=string.IsNullOrWhiteSpace(row["XCR"].ToString())?null:Value(row,"XCR")*_units.Metres;double? r2=string.IsNullOrWhiteSpace(row["YCR"].ToString())?null:Value(row,"YCR")*_units.Metres;
                     if(!double.IsFinite(m1)||!double.IsFinite(m2)||r1.HasValue&&!double.IsFinite(r1.Value)||r2.HasValue&&!double.IsFinite(r2.Value))throw new InvalidDataException("Nonfinite native centre result");
                     var span=Extents(partition.Members.Select(id=>(roster.Points[id].X,roster.Points[id].Y)));if(span.Width<=0||span.Depth<=0)throw new InvalidDataException("Degenerate physical diaphragm geometry.");
+                    // Global X force uses the Y offset/width; global Y force uses X.
+                    // A native CR observation alone does not establish code applicability.
+                    foreach (var (axis, offset, width) in new (string, double?, double)[] {
+                        ("X", r2.HasValue ? m2-r2.Value : null, span.Depth),
+                        ("Y", r1.HasValue ? m1-r1.Value : null, span.Width) })
+                    {
+                        if (semi || !offset.HasValue)
+                            candidates.Rows.Add(story.Name,name,axis,offset,width,null,null,"NOT CHECKED: rigid diaphragm and both native centres required.");
+                        else
+                        {
+                            var e=Eccentricity(offset.Value,width);
+                            candidates.Rows.Add(story.Name,name,axis,offset,width,e.First,e.Second,
+                                "Conditional 7.8.2 candidates. Verify CR, width, applicability and member effects; no governing force or ETABS assignment inferred.");
+                        }
+                    }
                     var marks=partition.Members.Select(id=>{var p=roster.Points[id];return new Stroke(p.X,p.Y,p.X,p.Y);}).ToList();marks.Add(Mark(m1,m2,"Native CM"));if(r1 is double cx&&r2 is double cy){marks.Add(new(m1,m2,cx,cy,Layer.Solid));marks.Add(Mark(cx,cy,"Native CR"));}plans.Add(($"{story.Name} / {name} physical shell joint roster",marks));
                     data.Rows.Add(story.Name,name,semi?"Semi-rigid":"Rigid",m1,m2,r1,r2,m1-r1,m2-r2,span.Width,span.Depth,
                         r1.HasValue&&r2.HasValue?"OBSERVED native CM/CR numbers only. Computed-CR option/result provenance and current resistance-centre/force-effect applicability not verified.":"NOT CHECKED: native CR unavailable.");}
-            }catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException){data.Rows.Add(story.Name,"",null,null,null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);}}
+            }catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException){data.Rows.Add(story.Name,"",null,null,null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);candidates.Rows.Add(story.Name,"","",null,null,null,null,"NOT CHECKED: "+ex.Message);}}
         if(_model.GetModelFilename()!=_file||_model.GetPresentUnits()!=_display||!_model.GetModelIsLocked())throw new InvalidDataException("Model or result state changed during centre review.");
-        ShowTable("Native diaphragm centres",data);if(plans.Count>0)Plot("Native centres", "Physical shell membership points and observed native CM/CR; no inferred design eccentricity",plans);_status.Text="Exact physical diaphragm shell membership required; no whole-storey or manual-width substitute. Native CM/CR offsets are observations, not automatic design eccentricity. Current code branch and controlling member-force effects require independent review; no model writes.";
+        ShowTable("Native diaphragm centres",data);ShowTable("IS 1893 eccentricity candidates",candidates);if(plans.Count>0)Plot("Native centres", "Physical shell membership points and observed native CM/CR; no inferred design eccentricity",plans);_status.Text="Exact physical diaphragm shell membership required; no whole-storey or manual-width substitute. Native CM/CR offsets are observations, not automatic design eccentricity. Current code branch and controlling member-force effects require independent review; no model writes.";
     }
     private void Geometry(double height, Mode[] modes)
     {
