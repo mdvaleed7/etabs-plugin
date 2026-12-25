@@ -5,6 +5,25 @@ namespace CSiNET8PluginExample1;
 
 internal static class ModelAssignmentReview
 {
+    internal static DataTable EffectiveModifiers(cSapModel model)
+    {
+        var raw = Modifiers(model);
+        string[] frame = ["A","As2","As3","J","I22","I33","Mass","Weight"];
+        string[] shell = ["F11","F22","F12","M11","M22","M12","V13","V23","Mass","Weight"];
+        var rows = raw.AsEnumerable().Select(r => {
+            string Text(string field) => Convert.ToString(r[field]) ?? "";
+            string scope = Text("Scope");
+            return new TallAuditMath.ModRow(scope,Text("Name"),Text("Section"),Text("Auto select"),Text("Read notes"),
+                (scope.StartsWith("Frame",StringComparison.Ordinal) ? frame : shell).Select(f=>TallLiveEvidence.Parse(r[f])).ToArray());
+        });
+        var result = new DataTable("Effective modifier review");
+        foreach (string name in new[] {"Scope","Object","Status","Section x object factors","Review"}) result.Columns.Add(name);
+        foreach (var row in TallAuditMath.Effective(rows))
+            result.Rows.Add(row.Scope,row.Name,row.Status,row.Effective == null ? "" :
+                string.Join("; ",(row.Scope=="Frame object"?frame:shell).Zip(row.Effective,(k,v)=>$"{k}={v:G8}")),row.Note);
+        return result;
+    }
+
     internal static DataTable MassEvidence(cSapModel model)
     {
         var table = Review(model, "Mass-source self-weight review");

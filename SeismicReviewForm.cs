@@ -15,6 +15,8 @@ internal sealed partial class SeismicReviewForm : Form
     private readonly Button _export = new() { Text = "Export active table…", AutoSize = true, Enabled = false };
     private readonly ComboBox _modal = Choice(), _load = Choice(), _floor = Choice(), _scope = Choice(), _direction = Choice("X", "Y"),
         _zone = Choice("II", "III", "IV", "V"), _sx = Systems(), _sy = Systems();
+    private readonly TextBox _eccX = new(){Width=130,PlaceholderText="Exact X target names"}, _eccY = new(){Width=130,PlaceholderText="Exact Y target names"};
+    private readonly ComboBox _eccSide = Choice("Both candidates","First candidate","Second candidate");
     private readonly NumericUpDown _height = Number(0, 0, 3000), _dx = Number(0), _dy = Number(0),
         _area = Number(0), _ratio = Number(4, 1, 100), _target = Number(2, 0, 100), _rotation = Number(5, 0, 100),
         _limit = Number(1.5m, 1, 3), _drift = Number(250, 1), _displacement = Number(250, 1), _shape = Number(1, 1, 9999, 0);
@@ -70,6 +72,11 @@ internal sealed partial class SeismicReviewForm : Form
         if (step is 8 or 9 or 10) { Field("Output case", _load); Field("Axis", _direction); }
         if (step is 5 or 9 or 10 or 11) Field(step == 10 ? "Storey" : "Base", _floor);
         if (step is 0 or 4 or 8) Field(step == 4 ? "Shape plan" : "Storey", _scope);
+        if (step==0)
+        {
+            Field("X targets (comma-separated)",_eccX);Field("Y targets",_eccY);Field("Export side",_eccSide);
+            _eccX.TextChanged+=(_,_)=>ResetResults();_eccY.TextChanged+=(_,_)=>ResetResults();
+        }
         if (step is 4 or 11) Field("Zone", _zone);
         if (step is 4 or 5) Field("Height (m) • 0 auto", _height);
         if (step == 4)

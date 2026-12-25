@@ -67,6 +67,10 @@ internal static class DetailReportChecks
         bool[] i=[false,false,false,false,false,true],j=new bool[6];
         var (pi,pj)=ReleasePreview.Build(m,i,j,ReleaseEdit.Add);
         Check(pi[5]&&!pj[5]&&!m.IEnd[5],"release preview no mutation");
+        ReleasePreview.ValidateAssignment(pi,pj);
+        Reject(()=>ReleasePreview.ValidateAssignment(new[]{true,false,false,false,false,false},new[]{true,false,false,false,false,false}));
+        Reject(()=>ReleasePreview.ValidateAssignment(new[]{false,false,true,false,true,false},new[]{false,false,false,false,true,false}));
+        Reject(()=>ReleasePreview.ValidateAssignment(new[]{false,true,false,false,false,true},new[]{false,false,false,false,false,true}));
         m.JEnd[5]=true; m.IEnd[0]=true;
         var (si,sj)=ReleasePreview.BuildSecondary(m,true,false,false,true,ReleaseEdit.Add);
         Check(si[5]&&si[0]&&sj[5]&&!m.IEnd[5],"I-only selected moment, preserve opposite and translations");

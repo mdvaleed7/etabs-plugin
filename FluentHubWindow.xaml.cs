@@ -193,8 +193,9 @@ public partial class FluentHubWindow : Window
         AddTool("13  Load combinations", "Loads", loads, "Review factors, directional cases, envelopes and scoped confirmation.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)), scope: "Setup review");
         AddTool("14  Loading diagrams", "Loads", loads, "Export selected floor and wall loads in DXF or printable sheets.", OpenLoadingDiagrams, scope: "Export");
         AddTool("Equivalent loads & thickness", "Loads", loads, "Inspect gravity cases, floor areas and equivalent storey loads.", () => OpenLiveForm(sap => new EquivalentLoadsForm(sap)), scope: "Results required");
-        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Plan local floor/wall meshes, retain geometry and read native analysis elements; no apply.", () => OpenLiveForm(sap => new MeshDesignerStudioForm(sap)));
+        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Preview manual rectangles or read local floor/wall meshes and native elements; no apply.", () => OpenWinForm(new MeshDesignerStudioForm(_sapModel)), false, "Preview");
         AddTool("Member selection & releases", "Model Tools", model, "Filter exact members and review releases before any confirmed action.", () => OpenLiveForm(sap => new MemberSelectionReleasesForm(sap)), scope: "Setup review");
+        AddTool("Model evidence review", "Model Tools", model, "Review mass overlap, effective modifiers, modal ratios and advisory base-shear scaling.", () => OpenWinForm(new ModelEvidenceReviewForm(_sapModel)), false, "Review only");
         AddTool("Model tables", "Model Tools", model, "Inspect available database tables with current model context.", () => OpenClassicWorkspace("Model Tables"));
         AddTool("15  RC beam detailing", "Detailing", detail, "Read demands and prepare review drawings and schedules.", () => OpenLiveForm(sap => new BeamPlanForm(sap)), scope: "Drafting aid");
         AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenWinForm(new ColumnScheduleForm(_sapModel)), false, "Drafting aid");

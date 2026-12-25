@@ -170,3 +170,10 @@ Peak summaries keep one original row for each component and case group. Do not c
 **Slab identity.** Both plugins failed the same overwrite fixture before the change. Both now pass SlabChecks.cs and all five existing wind comparisons; both root builds passed against ETABS 24. The smoke project links the production updater to a simulated case-insensitive CSI property table, not a live model. Seed two existing M40 sections at 180 and 190 mm. Four panels (200/M25, 200/M30, 200.4/M25, 200/M25) must create exactly three new definitions, preserve both originals and reuse the first assignment. Check changed cached definitions, list/write failures, retry, absent material, invalid thickness and unknown units. Independently, 304.8 mm = 30.48 cm = 0.3048 m = 12 in = 1 ft (absolute tolerance 1e-10 in display units).
 
 Interface invariant only; no load case, code edition or amendment involved. No live round trip, concurrency, rollback, analysis or design approval tested. Wind comparisons are not independent standard validation.
+
+## StructDesk reference integration, 2026-12-25
+
+- ETABS Helper Release build against the local ETABS 24 API passed with zero warnings and errors.
+- The COM-independent engineering smoke program passed. The mesh suite passed 10 checks, hub/setup passed 41, and the typed-result and detail/report suites passed. These include manual opening geometry and CSI release-pattern rejection fixtures.
+- Native release assignment is compiled against the installed API and requires an unlocked model, reviewed local axes, explicit confirmation and readback. It has not been exercised in ETABS. No ETABS session, analysis, save or model modification was performed in this pass.
+- Eccentricity proposals and evidence tables are review outputs. Static auto-seismic, floor override and staged construction write parity remain incomplete. See the [coverage table](STRUCTDESK_PARITY.md).

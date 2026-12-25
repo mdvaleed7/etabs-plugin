@@ -37,3 +37,13 @@ No test row constitutes production qualification. Earlier matrix below is histor
 | EP-08 | Ductile column confinement, shear wall BE & beam detailing | IS 13920:2016 Cl. 6.2.3, 6.3.5, 7.4, 7.6.1(c), 10.4.1; IS 456 Cl. 26.2.1 | `ConfinementWallEngine.cs`, `DetailEngine.cs` | `800×800` M40 col (`T12 @ 100 mm`, `V = 194.44 kN`); `5000×300` wall BE (`Lb = 1450 mm`); `Ld = 970.98 mm` (T20/M25/Fe500) | `<= 0.1 mm` | **PASS (Offline/CI)** (`ConfinementShorteningChecks`, `DetailChecks`) |
 | EP-09 | Time-dependent axial shortening & presetting camber | fib Model Code 2010 & IS 456:2000 Cl. 6.2.3–6.2.5 | `AxialShorteningEngine.cs` | 20-storey column-vs-wall stack: `ColPost = 32.3 mm > WallPost`, grouped presetting residual `4.2 mm` | `<= 0.1 mm` | **PASS (Offline/CI)** (`ConfinementShorteningChecks`) |
 | EP-10 | Slab property writeback, unit scaling & HTML/XLSX/DXF export | CSI ETABS OAPI (`ETABSv1.dll` v24) | `EtabsModelUpdater.cs`, `GravityUnits.cs`, `HtmlReportGenerator.cs`, `FloorLoadDiagramExporter.cs` | Mocked CSI property-table invariants, `304.8 mm = 1 ft` (`1e-10`), `WebUtility.HtmlEncode` escaping | `1e-10` | **PASS (Mocked CI)** / **NOT CHECKED (Live ETABS 24 Writeback)** |
+
+## StructDesk integration checks, 2026-12-25
+
+| Scope | Evidence | Status |
+|---|---|---|
+| Manual rectangular mesh with an interior opening | 4 × 3 m panel with 1 × 1 m opening, plus invalid geometry rejection | PASS (Offline mesh suite) |
+| Release pattern exclusions | Reject both-end U1 and CSI-described R2/U3 and R3/U2 combinations | PASS (Offline detail/report suite) |
+| Release assignment | ETABS 24 SetReleases signature and readback compiled; no model used | COMPILE ONLY |
+| Evidence review and eccentricity proposals | Release build and existing analytical smoke fixtures | COMPILE / OFFLINE ONLY; native outputs not checked |
+| Hub navigation | 32 unique routes and 41 navigation/setup checks | PASS (Offline hub suite) |

@@ -19,4 +19,15 @@ The eccentricity arithmetic uses the signed global transverse CM minus CR offset
 - [CSI diaphragm centres of rigidity](https://docs.csiamerica.com/help-files/etabs/Menus/Analyze/Set_Load_Cases_to_Run.htm) explains how ETABS obtains CR. Native output provenance, physical width, code applicability and member effects require project review.
 - [CSI modifier multiplication](https://docs.csiamerica.com/help-files/etabs/Menus/Define/Property_Stiffness_Modification_Factors_Form.htm) supports the existing product review. It does not establish the appropriate stiffness factors for a project.
 
-Helper already has separate routes for modal and spectrum studies, drift, torsion, shear share, wall density, wind, combinations, loading diagrams, detailing, shortening, member selection, mesh planning and reports. Automatic eccentricity assignment, general mesh writes, release qualification, complete code coverage and end-to-end reference parity remain open. No live ETABS writes or engineering approval are implied by this review.
+## Additional implementation
+
+| Workflow | Helper behavior |
+|---|---|
+| Evidence review | Consolidates mass overlap, effective modifier products, selected finished modal results and advisory base-shear scaling. Tables can be exported. |
+| Mesh | Supports a manual rectangular panel and optional opening without a connected model, alongside the read-only ETABS geometry preview. |
+| Member releases | Adds reviewed, explicitly confirmed add, replace and clear operations on an already unlocked model. Rejects partial fixity and CSI-documented unstable release patterns. Reads back each assignment and stops on failure. |
+| Eccentricity | Exports proposed floor and diaphragm values for user-supplied directional target names. It does not write eccentricity overrides to ETABS. |
+
+The [coverage table](STRUCTDESK_PARITY.md) records remaining differences. Static IS 1893 automatic load generation, floor-wise eccentricity overrides, and automatic staged construction/material and compensation writes remain incomplete. Reference report layouts, drawing outputs and numerical equivalence have not been established feature by feature. No live ETABS writes or engineering approval are implied by this review.
+
+The release API contract and instability exclusions follow [CSI SetReleases](https://docs.csiamerica.com/help-files/etabs-api-2016/html/967eb7da-6e42-0708-a4e9-00a61d506575.htm), with the signature compiled against ETABS 24. This check does not establish global stability.

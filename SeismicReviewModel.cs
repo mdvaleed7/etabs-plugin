@@ -249,7 +249,24 @@ internal sealed partial class SeismicReviewForm
                         r1.HasValue&&r2.HasValue?"OBSERVED native CM/CR numbers only. Computed-CR option/result provenance and current resistance-centre/force-effect applicability not verified.":"NOT CHECKED: native CR unavailable.");}
             }catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException){data.Rows.Add(story.Name,"",null,null,null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);candidates.Rows.Add(story.Name,"","",null,null,null,null,"NOT CHECKED: "+ex.Message);}}
         if(_model.GetModelFilename()!=_file||_model.GetPresentUnits()!=_display||!_model.GetModelIsLocked())throw new InvalidDataException("Model or result state changed during centre review.");
-        ShowTable("Native diaphragm centres",data);ShowTable("IS 1893 eccentricity candidates",candidates);if(plans.Count>0)Plot("Native centres", "Physical shell membership points and observed native CM/CR; no inferred design eccentricity",plans);_status.Text="Exact physical diaphragm shell membership required; no whole-storey or manual-width substitute. Native CM/CR offsets are observations, not automatic design eccentricity. Current code branch and controlling member-force effects require independent review; no model writes.";
+        var targets=new[]{("X",_eccX.Text), ("Y",_eccY.Text)}.SelectMany(t=>t.Item2.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(n=>(Axis:t.Item1,Name:n))).ToArray();
+        if(targets.Select(t=>t.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=targets.Length)
+            throw new InvalidDataException("Use each target name once and in one direction.");
+        if(targets.Length>0)
+        {
+            var export=Sheet("Proposed eccentricity overwrites","Target name (unverified)","Direction","Storey","Diaphragm","Candidate","Signed eccentricity (m)","Magnitude (m)","Review");
+            foreach(var t in targets)foreach(DataRow r in candidates.Rows.Cast<DataRow>().Where(r=>Equals(r["Force direction"],t.Axis)))
+            {
+                foreach(var (label,column) in new[]{("First","1.5e + 0.05b (m)"),("Second","e - 0.05b (m)")})
+                {
+                    if((_eccSide.SelectedIndex==1&&label!="First")||(_eccSide.SelectedIndex==2&&label!="Second")||r.IsNull(column))continue;
+                    double value=Convert.ToDouble(r[column],System.Globalization.CultureInfo.InvariantCulture);
+                    export.Rows.Add(t.Name,t.Axis,r["Storey"],r["Diaphragm"],label,value,Math.Abs(value),"Proposal only. Verify target, sign, units and governing effects before ETABS entry.");
+                }
+            }
+            if(export.Rows.Count>0)ShowTable("Eccentricity assignment proposals",export);
+        }
+        ShowTable("Native diaphragm centres",data);ShowTable("IS 1893 eccentricity candidates",candidates);if(plans.Count>0)Plot("Native centres", "Physical shell membership points and observed native CM/CR; no inferred design eccentricity",plans);_status.Text="Exact physical diaphragm shell membership required. Target names are user supplied and unverified. Export proposals for independent review; no model writes.";
     }
     private void Geometry(double height, Mode[] modes)
     {
