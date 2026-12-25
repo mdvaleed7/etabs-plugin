@@ -21,4 +21,6 @@
 <ItemGroup><Compile Include="../../SlabMatReview.cs" Link="SlabMatReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabOpeningReview.cs" Link="SlabOpeningReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabNativeStripReview.cs" Link="SlabNativeStripReview.cs"/></ItemGroup>
 </Project>

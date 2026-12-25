@@ -44,3 +44,4 @@ Console.WriteLine($"PASS {n} total reconstructed report checks.");
 SlabPackageChecks.Run();
 CantileverPackageChecks.Run();
 FlatSlabPackageChecks.Run();
+OpeningPackageChecks.Run();

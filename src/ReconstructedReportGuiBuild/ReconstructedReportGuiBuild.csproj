@@ -59,4 +59,6 @@
 <ItemGroup><Compile Include="../../SlabCantileverForm.cs" Link="SlabCantileverForm.cs"/><Compile Include="../../SlabCantileverPackage.cs" Link="SlabCantileverPackage.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../SlabFlatStripForm.cs" Link="SlabFlatStripForm.cs"/><Compile Include="../../SlabFlatStripPackage.cs" Link="SlabFlatStripPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabOpeningReview.cs" Link="SlabOpeningReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabOpeningForm.cs" Link="SlabOpeningForm.cs"/><Compile Include="../../SlabOpeningPackage.cs" Link="SlabOpeningPackage.cs"/></ItemGroup>
 </Project>

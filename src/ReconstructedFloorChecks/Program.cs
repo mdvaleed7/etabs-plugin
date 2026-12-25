@@ -52,3 +52,6 @@ IsTallStabilityChecks.Run();
 SlabMatChecks.Run();
 SlabCantileverChecks.Run();
 FlatSlabStripChecks.Run();
+SlabOpeningChecks.Run();
+
+SlabNativeStripChecks.Run();

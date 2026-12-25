@@ -8,7 +8,7 @@ internal static class SlabMatReview
 {
     internal const string Notice="REVIEWED GEOMETRY ONLY — NOT FOR CONSTRUCTION. No adopted code compliance, anchorage, lap, punching or native results qualification.";
     internal record Panel(string Id,string Story,string Property,string SourceHash,string Code,string GeometryBasis,string AxesBasis,string SupportBasis,
-        string ActionType,double X,double Y,double D,double Cover,double Fck,double Fy,double MinimumClear,double Density,bool Reviewed);
+        string ActionType,double X,double Y,double D,double Cover,double Fck,double Fy,double MinimumClear,double Density,bool Reviewed,bool OpeningBase=false);
     internal record ActionRow(string Key,double Mx,double My,double Vx,double Vy,double XBottom,double XTop,double YBottom,double YTop,string Basis);
     internal record MatInput(string Id,double Diameter,double MaxPitch,double MinSteel,double? ReviewedCut,string Basis);
     internal record Mat(string Id,double Dia,double Pitch,double Provided,double Required,string Governing,int Count,double FaceDepth,double InPanelLength,double? Cut,double? Mass,double InPanelMass,double EdgeOffset);
@@ -23,7 +23,7 @@ internal static class SlabMatReview
     {
         Need(p.Reviewed&&new[]{p.Id,p.Story,p.Property,p.Code,p.GeometryBasis,p.AxesBasis,p.SupportBasis}.All(Named)
             &&p.SourceHash.Length==64&&p.SourceHash.All(Uri.IsHexDigit),"Review exact panel ID, property, model SHA256, code and geometry/axis/support provenance.");
-        Need(p.ActionType is "OneWay" or "TwoWay","Only reviewed rectangular beam-supported one/two way panels; no flat slab, openings, cantilever or irregular geometry.");
+        Need(p.ActionType is "OneWay" or "TwoWay","Only reviewed rectangular beam-supported one/two way panels; no flat slab, cantilever or irregular geometry. Openings require explicit separate clipping and trim review.");
         Need(new[]{p.X,p.Y,p.D,p.Cover,p.Fck,p.Fy,p.MinimumClear,p.Density}.All(Positive)&&p.X>2*p.Cover&&p.Y>2*p.Cover&&p.X<=30000&&p.Y<=30000,
             "Invalid or unsupported rectangular geometry/materials.");
         Need(roster.Length is >0 and <=10000&&roster.All(Named)&&roster.Distinct(StringComparer.Ordinal).Count()==roster.Length
@@ -57,15 +57,16 @@ internal static class SlabMatReview
             mats.Add(new(id,dia,pitch,provided,req,Ask(gov)>=i.MinSteel?gov.Key:"REVIEWED MINIMUM",intervals+1,depth,length,i.ReviewedCut,
                 i.ReviewedCut is double c?c*(intervals+1)*unitMass:null,length*(intervals+1)*unitMass,offset));
         }
-        var t=new DataTable("Rectangular slab reviewed mats — draft");
+        var t=new DataTable(p.OpeningBase?"UNCUT opening baseline — NOT EXPORTABLE":"Rectangular slab reviewed mats — draft");
         foreach(var col in new[]{"Mat","Dia mm","Actual pitch mm","Provided mm²/m","Reviewed required mm²/m","Governing source","Count","Depth from face mm","In-panel length each mm","In-panel kg","Reviewed cut each mm","Reviewed cut kg","Status"}) t.Columns.Add(col);
         string N(double v)=>v.ToString("0.###",CultureInfo.InvariantCulture);
         foreach(var m in mats)t.Rows.Add(m.Id,N(m.Dia),N(m.Pitch),N(m.Provided),N(m.Required),m.Governing,m.Count,N(m.FaceDepth),N(m.InPanelLength),N(m.InPanelMass),
-            m.Cut is double c?N(c):"NOT CHECKED",m.Mass is double mass?N(mass):"NOT CHECKED","Meets supplied steel/spacing only");
+            m.Cut is double c?N(c):"NOT CHECKED",m.Mass is double mass?N(mass):"NOT CHECKED",p.OpeningBase?"UNCUT BASELINE — not valid opening detail":"Meets supplied steel/spacing only");
         var b=new DataTable("Source, concurrent signed actions and limits");
         b.Columns.Add("Evidence");b.Columns.Add("Reviewed value");b.Columns.Add("Basis");
         b.Rows.Add("Panel",p.Id+" / "+p.Story+" / "+p.Property,p.SourceHash);
         b.Rows.Add("Code",p.Code,"Adopted code verification NOT CHECKED");
+        if(p.OpeningBase)b.Rows.Add("Opening base","UNCUT theoretical grid only","Actual open slab demand must be independently reviewed; opening/trim route required; uncut package blocked.");
         b.Rows.Add("Geometry",N(p.X)+" × "+N(p.Y)+" × "+N(p.D)+" mm; clear cover "+N(p.Cover),p.GeometryBasis);
         b.Rows.Add("Supports",p.ActionType,p.SupportBasis);b.Rows.Add("Axes/sign", "Positive bottom tension; negative top; transformed effective moments incl twisting as reviewed",p.AxesBasis);
         b.Rows.Add("Materials",$"fck {N(p.Fck)} MPa; fy {N(p.Fy)} MPa; minimum clear {N(p.MinimumClear)} mm; density {N(p.Density)} kg/m³","Reviewed, not verified code");

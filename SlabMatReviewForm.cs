@@ -35,6 +35,8 @@ internal sealed class SlabMatReviewForm:Form
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=70};
     private readonly CheckBox reviewed=new(){Text="I reviewed full rectangular beam-supported geometry (no openings), complete signed concurrent action roster, effective moment transformation, all steel/spacing requirements and cut basis.",AutoSize=true,MaximumSize=new Size(1000,0)};
     private readonly Button export=new(){Text="Export SVG + DXF + XLSX review ZIP…",AutoSize=true,Enabled=false};
+    private readonly CheckBox openingMode=new(){Text="Actual slab has reviewed interior openings — build UNCUT baseline only",AutoSize=true};
+    private readonly Button openingReview=new(){Text="Openings / clip and trim…",AutoSize=true,Enabled=false};
     private Result? result;
     private static TextBox Box()=>new(){Dock=DockStyle.Fill,Multiline=true,ScrollBars=ScrollBars.Both,WordWrap=false,Font=new Font("Consolas",10)};
     internal SlabMatReviewForm(SlabData? slab=null)
@@ -51,13 +53,15 @@ internal sealed class SlabMatReviewForm:Form
         Tab("Reinforcement schedule",schedule,Notice);
         Tab("Physical bar plans",canvas,"Bottom left, top right. Red X bars, blue Y bars. Actual equalized pitch and count, in-panel extents only. NOT FOR CONSTRUCTION.");
         var fields=new TabControl{Dock=DockStyle.Left,Width=335};fields.TabPages.Add(new TabPage("Actual panel basis"){Controls={props}});
-        var controls=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(5)};var build=new Button{Text="Calculate reviewed steel and detail",AutoSize=true};controls.Controls.AddRange([reviewed,build,export]);
-        build.Click+=(_,_)=>{try{Clear(false);result=Build(new(input.PanelId,input.Story,input.Property,input.ModelSha256,input.AdoptedCode,input.GeometryBasis,input.AxisAndSignBasis,input.ExactSupportIdsAndBasis,input.ActionType,input.PanelXmm,input.PanelYmm,input.ThicknessMm,input.ClearCoverMm,input.FckMPa,input.FyMPa,input.MinimumClearMm,input.RebarDensityKgM3,reviewed.Checked),
+        var controls=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(5)};var build=new Button{Text="Calculate reviewed steel and detail",AutoSize=true};controls.Controls.AddRange([openingMode,reviewed,build,export,openingReview]);
+        build.Click+=(_,_)=>{try{Clear(false);result=Build(new(input.PanelId,input.Story,input.Property,input.ModelSha256,input.AdoptedCode,input.GeometryBasis,input.AxisAndSignBasis,input.ExactSupportIdsAndBasis,input.ActionType,input.PanelXmm,input.PanelYmm,input.ThicknessMm,input.ClearCoverMm,input.FckMPa,input.FyMPa,input.MinimumClearMm,input.RebarDensityKgM3,reviewed.Checked,openingMode.Checked),
             Rows(roster).Select(a=>a.Length==1?a[0]:throw new InvalidDataException("One identity per line.")).ToArray(),
             Rows(actions).Select(a=>a.Length==10?new ActionRow(a[0],D(a[1]),D(a[2]),D(a[3]),D(a[4]),D(a[5]),D(a[6]),D(a[7]),D(a[8]),a[9]):throw new InvalidDataException("Each action row has 10 tab-separated fields.")).ToArray(),
             Rows(mat).Select(a=>a.Length==6?new MatInput(a[0],D(a[1]),D(a[2]),D(a[3]),a[4]=="NA"?null:D(a[4]),a[5]):throw new InvalidDataException("Each mat row has 6 tab-separated fields.")).ToArray());
-            schedule.DataSource=result.Schedule;canvas.Invalidate();tabs.SelectedIndex=3;export.Enabled=true;status.Text="Four mats meet supplied steel/spacing basis only. Code strength, shear, deflection, crack width, corner/lap/anchorage NOT CHECKED.";
+            schedule.DataSource=result.Schedule;canvas.Invalidate();tabs.SelectedIndex=3;export.Enabled=!openingMode.Checked;openingReview.Enabled=openingMode.Checked;status.Text=openingMode.Checked?"UNCUT opening baseline only; use opening/trim route; export blocked.":"Four mats meet supplied steel/spacing basis only. Code strength, shear, deflection, crack width, corner/lap/anchorage NOT CHECKED.";
         }catch(Exception ex){status.Text=ex.Message;}};
+        openingMode.CheckedChanged+=(_,_)=>{reviewed.Text=openingMode.Checked?"Reviewed actual opening-specific geometry, complete signed action roster and steel outside openings. Uncut grid is baseline ONLY.":"I reviewed full rectangular beam-supported geometry (no openings), complete signed concurrent action roster, effective moment transformation, all steel/spacing requirements and cut basis.";Clear();};
+        openingReview.Click+=(_,_)=>{if(result!=null&&result.Panel.OpeningBase){using var review=new SlabOpeningForm(result);review.ShowDialog(this);}};
         export.Click+=(_,_)=>{try{if(result!=null)Save(result);}catch(Exception ex){status.Text=ex.Message;}};
         props.PropertyValueChanged+=(_,_)=>Clear();roster.TextChanged+=(_,_)=>Clear();actions.TextChanged+=(_,_)=>Clear();mat.TextChanged+=(_,_)=>Clear();reviewed.CheckedChanged+=(_,_)=>{if(!reviewed.Checked)Clear(false);};
         canvas.Paint+=(_,e)=>PaintPlans(e.Graphics);canvas.Resize+=(_,_)=>canvas.Invalidate();
@@ -65,13 +69,13 @@ internal sealed class SlabMatReviewForm:Form
     }
     private static string[][] Rows(TextBox t)=>t.Lines.Where(l=>!string.IsNullOrWhiteSpace(l)).Select(l=>l.Split('\t').Select(v=>v.Trim()).ToArray()).ToArray();
     private static double D(string s)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out double d)&&double.IsFinite(d)?d:throw new InvalidDataException("Supply finite numbers (decimal point, no thousands separator); NA only for cut.");
-    private void Clear(bool uncheck=true){if(uncheck)reviewed.Checked=false;result=null;schedule.DataSource=null;export.Enabled=false;canvas.Invalidate();}
+    private void Clear(bool uncheck=true){if(uncheck)reviewed.Checked=false;result=null;schedule.DataSource=null;export.Enabled=false;openingReview.Enabled=false;canvas.Invalidate();}
     private void PaintPlans(Graphics g)
     {
         if(result==null)return;var p=result.Panel;double gap=Math.Max(500,p.X*.15),w=2*p.X+gap;
         double k=Math.Max(.001,Math.Min((canvas.Width-40)/w,(canvas.Height-80)/p.Y));
         foreach(var l in Drawing(result)){using var pen=new Pen(l.Layer.EndsWith("PANEL")?Color.Black:l.Layer.StartsWith("X")?Color.Firebrick:Color.SteelBlue);g.DrawLine(pen,(float)(20+l.X*k),(float)(45+(p.Y-l.Y)*k),(float)(20+l.X2*k),(float)(45+(p.Y-l.Y2)*k));}
-        g.DrawString("BOTTOM — "+p.Id,Font,Brushes.Black,20,15);g.DrawString("TOP — NOT FOR CONSTRUCTION",Font,Brushes.Black,(float)(20+(p.X+gap)*k),15);
+        g.DrawString((p.OpeningBase?"UNCUT BASELINE — ":"BOTTOM — ")+p.Id,Font,Brushes.Black,20,15);g.DrawString("TOP — NOT FOR CONSTRUCTION",Font,Brushes.Black,(float)(20+(p.X+gap)*k),15);
     }
     private void Save(Result r)
     {

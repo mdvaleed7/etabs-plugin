@@ -5,6 +5,7 @@ internal static class SlabMatPackage
 {
     internal static void Write(Stream output,SlabMatReview.Result r)
     {
+        if(r.Panel.OpeningBase)throw new InvalidDataException("Opening baseline cannot be exported as uncut slab detail. Use opening/trim review.");
         using var zip=new ZipArchive(output,ZipArchiveMode.Create,leaveOpen:true);
         void WriteText(string name,string content){using var s=zip.CreateEntry(name).Open();using var w=new StreamWriter(s,new UTF8Encoding(false));w.Write(content);}
         WriteText("slab-plan.svg",SlabMatReview.Svg(r));WriteText("slab-plan.dxf",SlabMatReview.Dxf(r));

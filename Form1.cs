@@ -943,6 +943,14 @@ namespace CSiNET8PluginExample1
                 review.ShowDialog(this);
             };
             leftPanel.Controls.Add(btnFlatSlab);
+            var btnNativeStrips = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Read native slab strip design outputs…" };
+            btnNativeStrips.Click += (s, e) =>
+            {
+                using var review = new SlabNativeStripForm(_sapModel);
+                review.ShowDialog(this);
+            };
+            leftPanel.Controls.Add(btnNativeStrips);
+
 
 
 
