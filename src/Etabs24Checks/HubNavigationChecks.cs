@@ -28,7 +28,7 @@ internal static class HubNavigationChecks
             Must(hub.CategoryPanel.Children.OfType<Button>().Select(x => (string)x.Content).SequenceEqual(FluentHubWindow.Categories), "exact navigation categories");
             Must(Cards().Length == 0 && hub.HomeDashboard.Visibility == Visibility.Visible && hub.SearchPanel.Visibility == Visibility.Collapsed && hub.EmptyState.Visibility == Visibility.Collapsed, "Home dashboard only; no duplicate cards or search");
             var all = hub.ToolCardsPanel.Children.OfType<Border>().ToArray();
-            Must(all.Length == 38 && all.Select(Name).Distinct().Count() == all.Length, "38 unique route titles");
+            Must(all.Length == 39 && all.Select(Name).Distinct().Count() == all.Length, "39 unique route titles");
             Must(all.Any(x => !Open(x).IsEnabled) && all.Any(x => Open(x).IsEnabled), "offline availability gate");
             Select("Seismic"); Must(Cards().Length == 15 && Cards().All(x => !Open(x).IsEnabled), "seismic routes; disconnected native tools disabled");
             Must(Cards().Count(x => Name(x).Contains("Stiffness")) == 1, "one stiffness workflow");
@@ -42,7 +42,7 @@ internal static class HubNavigationChecks
             Select("Loads"); Must(Cards().Length == 4, "four loads workflows");
             Select("Model Tools"); Must(Cards().Length == 4, "four model tools");
             Select("Detailing"); Must(Cards().Length == 5, "five detailing tools");
-            Select("Advanced"); Must(Cards().Length == 8, "eight advanced tools");
+            Select("Advanced"); Must(Cards().Length == 9, "nine advanced tools");
             Select("Reports"); Must(Cards().Length == 2, "reports plus worksheets");
             Select("Home"); Must(Cards().Length == 0 && hub.HomeDashboard.Visibility == Visibility.Visible, "return Home hides all route cards");
             Select("Seismic");
