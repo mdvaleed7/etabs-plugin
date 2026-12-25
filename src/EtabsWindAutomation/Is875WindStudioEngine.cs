@@ -655,6 +655,38 @@ public static class Is875WindStudioEngine
         };
     }
 
+    public sealed record WindPath(string Story,string Zone,string Path,double AreaM2,double AlongShare,double AcrossShare);
+
+    public static DataTable AllocatePaths(WindStudioDirectionResult result,WindPath[] paths)
+    {
+        static bool Close(double a,double b)=>double.IsFinite(a)&&double.IsFinite(b)&&Math.Abs(a-b)<=1e-8*Math.Max(1,Math.Abs(b));
+        static bool Share(double x)=>x>=0&&x<=1;
+        var stories=result.Stories.Select(s=>s.StoryName).ToHashSet(StringComparer.Ordinal);
+        if(stories.Count!=result.Stories.Count||paths.Length is 0 or >10000||
+            paths.Any(p=>!stories.Contains(p.Story)||string.IsNullOrWhiteSpace(p.Zone)||string.IsNullOrWhiteSpace(p.Path)||
+                !double.IsFinite(p.AreaM2)||p.AreaM2<=0||!Share(p.AlongShare)||!Share(p.AcrossShare))||
+            paths.Select(p=>(p.Story,p.Zone,p.Path)).Distinct().Count()!=paths.Length)
+            throw new InvalidDataException("Use unique storey/zone/path rows, positive areas and fractions between zero and one.");
+        var data=new DataTable("Wind transfer review - "+result.Direction);
+        foreach(string field in new[]{"Storey","Zone","Receiving path"})data.Columns.Add(field);
+        foreach(string field in new[]{"Height above base m","Tributary area m²","Storey static Pd Pa","Along fraction","Across fraction",
+            "Along kN","Across kN","Along moment kNm","Across moment kNm"})data.Columns.Add(field,typeof(double));
+        var grouped=paths.ToLookup(p=>p.Story);
+        foreach(var s in result.Stories)
+        {
+            var rows=grouped[s.StoryName];
+            if(!Close(rows.Sum(p=>p.AreaM2),s.TributaryAreaAz_M2)||!Close(rows.Sum(p=>p.AlongShare),1)||!Close(rows.Sum(p=>p.AcrossShare),1))
+                throw new InvalidDataException($"Check area and both sets of fractions at {s.StoryName}. Every storey requires complete coverage.");
+            foreach(var p in rows)
+            {
+                double a=s.FinalAlongForceKN*p.AlongShare,b=s.FinalAcrossForceKN*p.AcrossShare,z=s.ElevationAboveBaseM;
+                if(!double.IsFinite(a*z)||!double.IsFinite(b*z)||!double.IsFinite(s.StaticPdPa))throw new InvalidDataException("Nonfinite wind action.");
+                data.Rows.Add(s.StoryName,p.Zone,p.Path,z,p.AreaM2,s.StaticPdPa,p.AlongShare,p.AcrossShare,a,b,a*z,b*z);
+            }
+        }
+        return data;
+    }
+
     public static DataTable ToStoreyDataTable(WindStudioDirectionResult r)
     {
         var t = new DataTable($"Wind {r.Direction} • {r.ReturnPeriod.Years} yr ({(r.UsedStaticMethod ? "Static Cl. 7.4.2" : "Gust Factor Cl. 10.2/10.3")})");

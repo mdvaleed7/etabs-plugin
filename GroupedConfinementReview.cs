@@ -8,7 +8,66 @@ using System.Text.Json;
 namespace CSiNET8PluginExample1;
 internal static class GroupedConfinementReview
 {
-    internal sealed record Member(string Id,string Story,string Material,string Axes,string Source,MixedPerimeterReview.Result Cage);
+    internal sealed record Member(string Id,string Story,string Material,string Axes,string Source,MixedPerimeterReview.Result Cage,
+        WallWebReview.Result? Wall=null,string SeparateGroup="")
+    {
+        internal string Svg()=>Wall==null?MixedPerimeterReview.Svg(Cage):WallWebReview.Svg(Wall);
+        internal string Dxf()=>Wall==null?MixedPerimeterReview.Dxf(Cage):WallWebReview.Dxf(Wall);
+    }
+    internal sealed record CageData(MixedPerimeterReview.Geometry Geometry,int[] Bars,MixedPerimeterReview.Settings Inputs)
+    {
+        internal static CageData From(MixedPerimeterReview.Result c)=>new(c.Geometry,c.Points.Select(x=>x.D).ToArray(),c.Inputs);
+        internal MixedPerimeterReview.Result Restore()=>MixedPerimeterReview.Build(Geometry,Bars,Inputs);
+    }
+    internal sealed record SavedMember(string Id,string Story,string Material,string Axes,string Source,string SeparateGroup,
+        CageData Cage,WallWebReview.Wall? Wall,CageData? Right,WallWebReview.Web? Web)
+    {
+        internal static SavedMember From(Member m)=>new(m.Id,m.Story,m.Material,m.Axes,m.Source,m.SeparateGroup,
+            CageData.From(m.Cage),m.Wall?.Geometry,m.Wall==null?null:CageData.From(m.Wall.Right),m.Wall?.Inputs);
+        internal Member Restore()
+        {
+            if((Wall==null)!=(Right==null)||(Wall==null)!=(Web==null))throw Bad("incomplete wall assembly.");
+            var c=Cage.Restore();
+            return new(Id,Story,Material,Axes,Source,c,Wall==null?null:WallWebReview.Build(Wall,c,Right!.Restore(),Web!),SeparateGroup);
+        }
+    }
+    internal sealed record Project(int Version,SavedMember[] Members,string Expected,string Rows,string Basis);
+    internal static Member[] Propagate(Member[] members,string from,string[] ids)
+    {
+        var template=members.Single(m=>m.Id==from);
+        if(ids.Length==0||ids.Distinct().Count()!=ids.Length||ids.Any(id=>!members.Any(m=>m.Id==id)))throw Bad("select distinct known members.");
+        MixedPerimeterReview.Result Copy(MixedPerimeterReview.Result a,MixedPerimeterReview.Result b)
+        {
+            if(a.Geometry.Kind!=b.Geometry.Kind||a.Geometry.Width!=b.Geometry.Width||a.Geometry.Depth!=b.Geometry.Depth||
+               a.Geometry.Height!=b.Geometry.Height||a.Geometry.HoopCover!=b.Geometry.HoopCover)
+                throw Bad("member kind, dimensions, height or cover differ.");
+            var g=a.Geometry with{Mark=b.Geometry.Mark};
+            var bars=a.Points.Select(x=>x.D).ToArray();
+            var missing=new MixedPerimeterReview.Cut(null,"");
+            var settings=b.Inputs with{Source=b.Inputs.Source+" | Shared reinforcement from "+from,
+                MainCuts=Enumerable.Repeat(missing,bars.Length).ToArray(),HoopCut=missing,
+                TieCuts=Enumerable.Repeat(missing,a.Ties.Length).ToArray()};
+            return MixedPerimeterReview.Build(g,bars,settings);
+        }
+        return members.Select(m=>{
+            if(!ids.Contains(m.Id)||m==template)return m;
+            if(m.Material!=template.Material||m.Axes!=template.Axes||(m.Wall==null)!=(template.Wall==null))
+                throw Bad("material, local axes or assembly type differ.");
+            var c=Copy(template.Cage,m.Cage);
+            WallWebReview.Result? wall=null;
+            if(m.Wall!=null)
+            {
+                var w=template.Wall!;
+                if(w.Geometry with{Mark=m.Id}!=m.Wall.Geometry||w.Inputs.Cover!=m.Wall.Inputs.Cover)
+                    throw Bad("wall extents or web cover differ.");
+                var web=w.Inputs with{Source=m.Wall.Inputs.Source+" | Shared web from "+from,
+                    Density=m.Wall.Inputs.Density,MinimumClear=m.Wall.Inputs.MinimumClear,
+                    VerticalCut=new(null,""),HorizontalCut=new(null,"")};
+                wall=WallWebReview.Build(m.Wall.Geometry,c,Copy(w.Right,m.Wall.Right),web);
+            }
+            return m with{Cage=c,Wall=wall,SeparateGroup=template.SeparateGroup};
+        }).ToArray();
+    }
     internal sealed record Key(string Case,string Step,string Station);
     internal sealed record Action(string Member,Key Key,double P,double V2,double V3,double T,double M2,double M3,string Basis)
     {public double[] Vector=>[P,V2,V3,T,M2,M3];}
@@ -18,15 +77,17 @@ internal static class GroupedConfinementReview
     private static bool Valid(string s)=>!string.IsNullOrWhiteSpace(s)&&!s.Any(char.IsControl);
     internal static string Signature(Member m)
     {
-        var c=m.Cage;
-        // Exact geometric/reinforcement equivalence, not rough rounded dimensions or steel area.
-        var o=new{m.Material,m.Axes,Geometry=c.Geometry with{Mark=""},c.Points,Ties=c.Ties.Select(x=>new{x.A,x.B}).ToArray(),c.Levels,c.Area,c.MinClear,c.MinMainCover,c.EndSpacing,c.MidSpacing};
+        static object Detail(MixedPerimeterReview.Result c)=>new{Geometry=c.Geometry with{Mark=""},c.Points,
+            Ties=c.Ties.Select(x=>new{x.A,x.B}).ToArray(),c.Levels,c.Area,c.MinClear,c.MinMainCover,c.EndSpacing,c.MidSpacing};
+        var o=new{m.Material,m.Axes,m.SeparateGroup,Left=Detail(m.Cage),Wall=m.Wall==null?null:new{
+            Geometry=m.Wall.Geometry with{Mark=""},Right=Detail(m.Wall.Right),m.Wall.WebBars,
+            Web=m.Wall.Inputs with{Source="",VerticalCut=new(null,""),HorizontalCut=new(null,"")}}};
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o,new JsonSerializerOptions{IncludeFields=true}))));
     }
     public static Result Build(Member[] members,Key[] expected,Action[] actions,string reviewBasis,bool reviewed)
     {
         if(!reviewed||!Valid(reviewBasis)||members.Length is <1 or >50||members.Select(m=>m.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=members.Length||
-            members.Any(m=>new[]{m.Id,m.Story,m.Material,m.Axes,m.Source,m.Cage.Geometry.Mark}.Any(x=>!Valid(x))||m.Cage.Geometry.Mark!=m.Id||m.Cage.Points.Length<3||m.Cage.Levels.Length==0||
+            members.Any(m=>new[]{m.Id,m.Story,m.Material,m.Axes,m.Source,m.Cage.Geometry.Mark}.Any(x=>!Valid(x))||(m.Wall?.Geometry.Mark??m.Cage.Geometry.Mark)!=m.Id||m.Wall!=null&&m.Cage!=m.Wall.Left||m.Cage.Points.Length<3||m.Cage.Levels.Length==0||
                 !new[]{m.Cage.Area,m.Cage.MinClear,m.Cage.MinMainCover}.All(double.IsFinite)))throw Bad("reviewed unique member identity, source, material/local axes and accepted cage required.");
         if(expected.Length>2000||expected.Distinct().Count()!=expected.Length||expected.Any(k=>new[]{k.Case,k.Step,k.Station}.Any(x=>!Valid(x)))||
             actions.Length>100000||actions.Any(a=>!Valid(a.Basis)||!a.Vector.All(double.IsFinite))||
@@ -46,10 +107,17 @@ internal static class GroupedConfinementReview
         {
             foreach(var m in g.Members)
             {
-                var c=m.Cage;reg.Rows.Add(g.Id,m.Id,m.Story,c.Geometry.Kind,c.Geometry.Width,c.Geometry.Depth,c.Geometry.Height,m.Material,m.Axes,g.Signature,c.Area,c.MinClear,c.Levels.Length,m.Source);
-                foreach(DataRow row in c.Basis.Rows)basis.Rows.Add(m.Id+" | "+row[0],row[1]);
-                foreach(DataRow row in c.Schedule.Rows)if(row["Mark"].ToString()!="TOTAL")
-                    qty.Rows.Add(g.Id,m.Id,row["Mark"],row["Role"],row["Diameter mm"],row["Count"],row["Nominal centreline mm"],row["Reviewed cut each mm"],row["Reviewed total length m"],row["Reviewed mass kg"],row["Review / cut basis"]);
+                var c=m.Cage;var wall=m.Wall;
+                reg.Rows.Add(g.Id,m.Id,m.Story,wall==null?c.Geometry.Kind:"Full wall",wall?.Geometry.Length??c.Geometry.Width,
+                    wall?.Geometry.Thickness??c.Geometry.Depth,c.Geometry.Height,m.Material,m.Axes,g.Signature,
+                    wall==null?c.Area:null,wall==null?c.MinClear:null,wall==null?c.Levels.Length:null,m.Source);
+                foreach(DataRow row in (wall?.Basis??c.Basis).Rows)basis.Rows.Add(m.Id+" | "+row[0],row[1]);
+                foreach(DataRow row in (wall?.Schedule??c.Schedule).Rows)
+                {
+                    if(wall==null?row["Mark"].Equals("TOTAL"):row["Zone"].Equals("TOTAL"))continue;
+                    string mark=wall==null?(string)row["Mark"]:row["Zone"]+" / "+row["Mark"];
+                    qty.Rows.Add(g.Id,m.Id,mark,row["Role"],row["Diameter mm"],row["Count"],row[wall==null?"Nominal centreline mm":"Nominal centreline each mm"],row["Reviewed cut each mm"],row["Reviewed total length m"],row["Reviewed mass kg"],row["Review / cut basis"]);
+                }
                 foreach(var a in actions.Where(a=>a.Member==m.Id))vectors.Rows.Add(g.Id,a.Member,a.Key.Case,a.Key.Step,a.Key.Station,a.P,a.V2,a.V3,a.T,a.M2,a.M3,a.Basis);
             }
             var known=qty.AsEnumerable().Where(q=>q["Group"].Equals(g.Id)&&!q.IsNull("Reviewed mass kg")).ToArray();
@@ -77,7 +145,7 @@ internal static class GroupedConfinementReview
     public static string Html(Result r)
     {
         var b=new StringBuilder("<!doctype html><html><meta charset='utf-8'><title>Grouped cage review</title><style>svg{width:100%;max-height:600px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #aab;overflow-wrap:anywhere}</style><h1>Grouped reviewed confinement cages — NOT FOR CONSTRUCTION</h1>");
-        foreach(var g in r.Groups)b.Append("<h2>"+g.Id+" — "+WebUtility.HtmlEncode(string.Join(", ",g.Members.Select(m=>m.Id)))+"</h2>"+MixedPerimeterReview.Svg(g.Members[0].Cage));
+        foreach(var g in r.Groups)b.Append("<h2>"+g.Id+" — "+WebUtility.HtmlEncode(string.Join(", ",g.Members.Select(m=>m.Id)))+"</h2>"+g.Members[0].Svg());
         using var writer=new StringWriter(b,CultureInfo.InvariantCulture);
         foreach(var t in new[]{r.Register,r.Envelope,r.Actions,r.Quantities,r.Basis})ScheduleExport.WriteReportTable(writer,t.TableName,ScheduleExport.Rows(t),"Reviewed inputs / geometry / original actions only.");
         return b.Append("</html>").ToString();
@@ -91,7 +159,12 @@ internal static class GroupedConfinementReview
         Text("index.html",Html(r));Excel("groups.xlsx",r.Register,r.Basis);Excel("signed-envelope.xlsx",r.Envelope,r.Actions);Excel("quantities.xlsx",r.Quantities,r.Basis);
         foreach(var g in r.Groups)
         {
-            var c=g.Members[0].Cage;Text(g.Id+"-section-elevation.svg",MixedPerimeterReview.Svg(c));Text(g.Id+"-section-elevation.dxf",MixedPerimeterReview.Dxf(c));
+            var c=g.Members[0];Text(g.Id+"-section-elevation.svg",c.Svg());Text(g.Id+"-section-elevation.dxf",c.Dxf());
+            for(int i=0;i<g.Members.Length;i++)
+            {
+                string prefix=$"{g.Id}/member-{i+1:D2}";
+                Text(prefix+".svg",g.Members[i].Svg());Text(prefix+".dxf",g.Members[i].Dxf());
+            }
         }
         Text("manifest.json",JsonSerializer.Serialize(new{Scope="Geometry and source review only. NOT FOR CONSTRUCTION.",Groups=r.Groups.Select(g=>new{g.Id,g.Signature,Members=g.Members.Select(m=>m.Id)}),Files=manifest.ToArray()},new JsonSerializerOptions{WriteIndented=true}));
     }

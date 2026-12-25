@@ -68,6 +68,18 @@ internal static class WindStudioChecks
         var r10 = report.ReturnPeriodResults[2];
         var r5 = report.ReturnPeriodResults[3];
 
+        var oneFloor=r50.X with {Stories=[r50.X.Stories[0] with{StoryName="L1",TributaryAreaAz_M2=40,ElevationAboveBaseM=3,FinalAlongForceKN=80,FinalAcrossForceKN=-20}]};
+        Is875WindStudioEngine.WindPath[] paths=[new("L1","A","D1",10,.25,.6),new("L1","B","D2",30,.75,.4)];
+        var splitRows=Is875WindStudioEngine.AllocatePaths(oneFloor,paths);
+        Verify((double)splitRows.Rows[0]["Along kN"]==20&&(double)splitRows.Rows[1]["Across kN"]==-8&&
+            (double)splitRows.Rows[0]["Across moment kNm"]==-36,"Two paths preserve signs and separate wind shares");
+        foreach(var bad in new[]{paths[1] with{AreaM2=29},paths[1] with{AlongShare=.8},paths[1] with{AcrossShare=double.NaN},paths[1] with{Zone="A",Path="D1"}})
+        {
+            bool blocked=false;
+            try{Is875WindStudioEngine.AllocatePaths(oneFloor,[paths[0],bad]);}catch(System.IO.InvalidDataException){blocked=true;}
+            Verify(blocked,"Reject inconsistent wind area, shares or identity");
+        }
+
         var mixed = r50 with { X = r50.X with { UsedStaticMethod = true } };
         var preview = mixed.Plan("W50", true);
         Verify(preview.Patterns.Length == 6 && preview.Combinations.Length == 2 &&

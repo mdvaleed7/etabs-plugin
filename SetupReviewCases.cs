@@ -1,9 +1,120 @@
 using ETABSv1;
+using NativeTable=CSiNET8PluginExample1.EccentricityWriteForm.Table;
 
 namespace CSiNET8PluginExample1;
 
 internal sealed partial class SetupReviewForm
 {
+    internal static NativeTable AssignMass(NativeTable table,string name,string mass,string[] available)
+    {
+        int c=Array.IndexOf(table.Fields,"Name"),m=Array.IndexOf(table.Fields,"MassSource");
+        if(c<0||m<0||!table.Importable[m]||string.IsNullOrWhiteSpace(name)||string.IsNullOrWhiteSpace(mass)||
+            !available.Contains(mass)||!table.Rows.Any(r=>r[c]==name)||
+            table.Rows.Where(r=>r[c]==name).Select(r=>r[m]).Distinct().Count()!=1)
+            throw new InvalidDataException("Require exact modal case, defined mass source and consistent editable MassSource rows.");
+        var rows=table.Rows.Select(row=>{
+            var copy=(string[])row.Clone();
+            if(row[c]==name)copy[m]=mass;
+            return copy;
+        }).ToArray();
+        return table with{Rows=rows};
+    }
+
+    internal static bool[] ModalFlags(string[] names,bool[] flags,string[] modal,string selected)
+    {
+        if(names.Length!=flags.Length||names.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=names.Length||
+            !modal.Contains(selected)||modal.Except(names).Any()||modal.Distinct().Count()!=modal.Length)
+            throw new InvalidDataException("Incomplete or ambiguous analysis case roster.");
+        return names.Select((c,i)=>modal.Contains(c)?c==selected:flags[i]).ToArray();
+    }
+
+    private void ModalAssignments(ComboBox name)
+    {
+        NextLine();
+        var mass=Choice("Mass source",[""],editable:true);
+        const string sources="Mass Source Definition";
+        Command("List sources",()=>{
+            var t=ModelAssignmentReview.NamedMassEvidence(_model);
+            mass.Items.Clear();
+            mass.Items.AddRange(t.Rows.Cast<System.Data.DataRow>().Select(r=>r["Source"].ToString()!).Distinct().ToArray());
+            Present(t,"Choose a reviewed source. Check self-weight and multipliers before assignment.");
+        });
+        Command("Preview mass assignment",()=>{
+            Snapshot();
+            var saved=ReportSource.Read(_model);
+            ModelWriteGuard.Model(_model,saved);
+            string c=NameOf(name),selected=NameOf(mass);
+            string key="Modal Case Definitions - "+(IsRitz(c)?"Ritz":"Eigen");
+            NativeTable Read(string k)=>EccentricityWriteForm.ReadTable(_model,k);
+            var available=Read(sources);
+            int id=Array.IndexOf(available.Fields,"Name");
+            Require(id>=0,"No source name field.");
+            var before=Read(key);
+            var after=AssignMass(before,c,selected,available.Rows.Select(r=>r[id]).ToArray());
+            int col=Array.IndexOf(before.Fields,"MassSource"),index=Array.IndexOf(before.Fields,"Name");
+            var t=Table("Modal mass assignment","Case","Current","Proposed");
+            t.Rows.Add(c,before.Rows.First(r=>r[index]==c)[col],selected);
+            Present(t,$"Set mass source of {c} to {selected}. Other pending table edits may apply. Review stiffness dependencies.",()=>{
+                Require(saved==ReportSource.Read(_model)&&EccentricityWriteForm.Same(available,Read(sources))&&
+                    EccentricityWriteForm.Same(before,Read(key)),"Sources or modal cases changed.");
+                EccentricityWriteForm.Import(_model,key,before,after.Rows);
+                Require(EccentricityWriteForm.Same(after,Read(key)),"Modal table readback differs.");
+            });
+        });
+        var initial=Choice("Initial case",[""],editable:true);
+        Command("List nonlinear cases",()=>{
+            var names=CaseNames(eLoadCaseType.NonlinearStatic);
+            initial.Items.Clear();initial.Items.AddRange(names);
+            _status.Text="Select a reviewed nonlinear static case for initial stiffness.";
+        });
+        Command("Preview stiffness",()=>{
+            Snapshot();
+            var saved=ReportSource.Read(_model);
+            ModelWriteGuard.Model(_model,saved);
+            string c=NameOf(name),start=NameOf(initial);
+            bool ritz=IsRitz(c);
+            string Read()
+            {
+                Require(IsRitz(c)==ritz&&CaseNames(eLoadCaseType.NonlinearStatic).Contains(start),"Case or method changed.");
+                string value="";
+                Check(ritz?_model.LoadCases.ModalRitz.GetInitialCase(c,ref value):_model.LoadCases.ModalEigen.GetInitialCase(c,ref value),"Read initial stiffness");
+                return value;
+            }
+            string before=Read();
+            var t=Table("Modal stiffness","Case","Current initial case","Proposed");
+            t.Rows.Add(c,before,start);
+            Present(t,$"Use stiffness from {start} for {c}. Check dependencies and mass source.",()=>{
+                Require(saved==ReportSource.Read(_model)&&before==Read(),"Source or initial case changed.");
+                Check(ritz?_model.LoadCases.ModalRitz.SetInitialCase(c,start):_model.LoadCases.ModalEigen.SetInitialCase(c,start),"Assign initial stiffness");
+                Require(Read()==start,"Initial stiffness mismatch.");
+            });
+        });
+        Command("Preview sole active modal case",()=>{
+            Snapshot();
+            var saved=ReportSource.Read(_model);
+            ModelWriteGuard.Model(_model,saved);
+            string c=NameOf(name);
+            var modal=CaseNames(eLoadCaseType.Modal);
+            (string[] Names,bool[] Flags) Read()
+            {
+                string[] cases=[];bool[] flags=[];int count=0;
+                Check(_model.Analyze.GetRunCaseFlag(ref count,ref cases,ref flags),"Read run flags");
+                Require(count>0&&cases.Length==count&&flags.Length==count&&modal.SequenceEqual(CaseNames(eLoadCaseType.Modal)),"Run roster changed.");
+                return (cases,flags);
+            }
+            var before=Read();
+            var after=ModalFlags(before.Names,before.Flags,modal,c);
+            var t=Table("Modal run selection","Modal case","Run now","Proposed");
+            for(int i=0;i<after.Length;i++)if(modal.Contains(before.Names[i]))t.Rows.Add(before.Names[i],before.Flags[i],after[i]);
+            Present(t,$"Flag only {c} among modal cases. Preserve other run flags. Check dependent cases separately.",()=>{
+                bool Matches(bool[] expected){var now=Read();return now.Names.SequenceEqual(before.Names)&&now.Flags.SequenceEqual(expected);}
+                Require(saved==ReportSource.Read(_model)&&Matches(before.Flags),"Run flags or source changed.");
+                foreach(int i in Enumerable.Range(0,after.Length).Where(i=>before.Flags[i]!=after[i]).OrderByDescending(i=>after[i]))
+                    Check(_model.Analyze.SetRunCaseFlag(before.Names[i],after[i],false),"Set run flag");
+                Require(Matches(after),"Analysis run flag readback differs.");
+            });
+        });
+    }
     private void ModalSetup()
     {
         _note.Text = "Create an Eigen or Ritz case, or adjust mode counts on a matching case. Updating preserves the existing load vectors, stiffness and advanced settings. New cases use the ETABS mass and stiffness defaults.";
@@ -134,6 +245,7 @@ internal sealed partial class SetupReviewForm
                 Require(IsRitz(c) == ritz && ReadModes(c, ritz) == (min, max), "Modal case differs on readback.");
             });
         });
+        ModalAssignments(name);
     }
 
     private bool IsRitz(string c)

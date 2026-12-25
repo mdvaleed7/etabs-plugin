@@ -24,7 +24,16 @@ internal sealed class ModelEvidenceReviewForm : Form
         bar.Controls.Add(review);bar.Controls.Add(modal);
         void Field(string text,Control box){bar.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(8,7,2,0)});bar.Controls.Add(box);}
         Field("Static shear",staticShear);Field("Dynamic shear",dynamicShear);Field("Target %",target);
-        bar.Controls.Add(read);bar.Controls.Add(export);
+        var only=new CheckBox{Text="Review items only",AutoSize=true};
+        bar.Controls.Add(read);bar.Controls.Add(only);bar.Controls.Add(export);
+        void Display()
+        {
+            if(result==null)return;
+            var shown=only.Checked?ReviewItems(result):result;
+            grid.DataSource=shown;export.Enabled=shown.Rows.Count>0;
+            status.Text=$"{shown.Rows.Count} of {result.Rows.Count} rows shown. Only visible rows will be exported. No model changes or code approval.";
+        }
+        only.CheckedChanged+=(_,_)=>Display();
         Controls.Add(grid);Controls.Add(status);Controls.Add(bar);
         void Reset(){result=null;grid.DataSource=null;export.Enabled=false;status.Text="Read-only screening. Verify project applicability and results independently.";}
         void Scope(){modal.Enabled=review.SelectedIndex==2;staticShear.Enabled=dynamicShear.Enabled=target.Enabled=review.SelectedIndex==3;
@@ -38,7 +47,8 @@ internal sealed class ModelEvidenceReviewForm : Form
                     double Number(TextBox b)=>double.TryParse(b.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out double v)?v:throw new ArgumentException("Use finite numbers with a decimal point.");
                     double factor=SetupReviewMath.ScaleUp(Number(staticShear),Number(dynamicShear),Number(target));
                     result=new DataTable("Advisory base-shear scale");foreach(string c in new[]{"Static shear","Dynamic shear","Target percent","Scale-up only"})result.Columns.Add(c,typeof(double));
-                    result.Rows.Add(Number(staticShear),Number(dynamicShear),Number(target),factor);
+                    result.Columns.Add("Review");
+                    result.Rows.Add(Number(staticShear),Number(dynamicShear),Number(target),factor,factor>1?"REVIEW: scale-up indicated":"Observed only");
                 }else{
                     if(model==null)throw new InvalidOperationException("Connect to ETABS first.");
                     var before=ReportSource.Read(model);
@@ -49,12 +59,25 @@ internal sealed class ModelEvidenceReviewForm : Form
                         _=>throw new InvalidOperationException("Select a review.")};
                     ReportSource.Stamp(result,before,ReportSource.Read(model),DateTimeOffset.Now,review.Text+(review.SelectedIndex==2?" / "+modal.Text.Trim():""));
                 }
-                grid.DataSource=result;export.Enabled=result.Rows.Count>0;
-                status.Text="Review only. No model changes, analysis or code approval. "+result.Rows.Count+" row(s).";
+                Display();
             }catch(Exception ex){Reset();status.Text="NOT CHECKED: "+ex.Message;}
         };
-        export.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result);};
+        export.Click+=(_,_)=>{if(grid.DataSource is DataTable shown)ScheduleExport.Save(this,shown);};
         Scope();UiTheme.Apply(this);
+    }
+
+    internal static DataTable ReviewItems(DataTable source)
+    {
+        var filtered=source.Clone();
+        filtered.TableName+=" - review items only";
+        foreach(DataRow row in source.Rows)
+        {
+            string state=Convert.ToString(row[source.Columns.Contains("Status")?"Status":"Review"])??"";
+            if((state!="REVIEW_ONLY"&&state.Contains("review",StringComparison.OrdinalIgnoreCase))||
+                state.Replace('_',' ').Contains("not checked",StringComparison.OrdinalIgnoreCase))
+                filtered.ImportRow(row);
+        }
+        return filtered;
     }
 
     private static DataTable ReadModal(cSapModel model,string name)

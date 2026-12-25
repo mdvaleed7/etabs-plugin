@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using System.Data;
 using System.Globalization;
 using static CSiNET8PluginExample1.GroupedConfinementReview;
@@ -30,7 +31,7 @@ internal sealed class GroupedConfinementForm:Form
     private readonly Inputs input=new();
     private readonly List<Member> members=[];
     private readonly PropertyGrid editor=new(){Dock=DockStyle.Fill,ToolbarVisible=false};
-    private readonly ListBox list=new(){Dock=DockStyle.Fill,HorizontalScrollbar=true};
+    private readonly CheckedListBox list=new(){CheckOnClick=true,Dock=DockStyle.Fill,HorizontalScrollbar=true};
     private readonly TextBox expected=new(){Dock=DockStyle.Fill,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,AcceptsTab=true},rows=new(){Dock=DockStyle.Fill,Multiline=true,WordWrap=false,ScrollBars=ScrollBars.Both,AcceptsTab=true};
     private readonly TextBox basis=new(){Width=330};
     private readonly CheckBox reviewed=new(){Text="I reviewed roster, material, axes and supplied case/action basis",AutoSize=true};
@@ -40,17 +41,36 @@ internal sealed class GroupedConfinementForm:Form
     private readonly TabControl tabs=new(){Dock=DockStyle.Fill};
     private Result? result;
     private static DataGridView Grid()=>new(){Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
-    public GroupedConfinementForm()
+    public GroupedConfinementForm(ETABSv1.cSapModel? model=null)
     {
         Text="Grouped confinement review • exact compatible sections";Size=new(1320,800);MinimumSize=new(900,620);StartPosition=FormStartPosition.CenterParent;
         editor.SelectedObject=input;
-        var left=new SplitContainer{Dock=DockStyle.Left,Width=400,Orientation=Orientation.Horizontal,SplitterDistance=430};left.Panel1.Controls.Add(editor);left.Panel2.Controls.Add(list);
+        var left=new SplitContainer{Dock=DockStyle.Left,Width=400,Height=640,Orientation=Orientation.Horizontal,SplitterDistance=430};left.Panel1.Controls.Add(editor);left.Panel2.Controls.Add(list);
         tabs.TabPages.Add(new TabPage("Expected case/step/station TSV"){Controls={expected,new Label{Dock=DockStyle.Top,Height=45,Text="Paste exactly 3 tab-separated fields per row (no header): case, step, station. Same reviewed roster required for each member; blank both action inputs for geometry-only."}}});
         tabs.TabPages.Add(new TabPage("Original local action TSV"){Controls={rows,new Label{Dock=DockStyle.Top,Height=45,Text="11 tab-separated fields: member ID | case | step | station | P | V2 | V3 | T | M2 | M3 | source. kN/kNm, original local signs; retain every actual case/step/station row."}}});
         tabs.TabPages.Add(new TabPage("Groups"){Controls={register}});tabs.TabPages.Add(new TabPage("Signed extrema"){Controls={envelope}});tabs.TabPages.Add(new TabPage("Quantities"){Controls={quantity}});
         var tools=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(6)};
         void Btn(string title,System.Action work){var b=new Button{Text=title,AutoSize=true};b.Click+=(_,_)=>{try{work();}catch(Exception ex){status.Text=ex.Message;}};tools.Controls.Add(b);}
-        Btn("Review / add member cage…",Add);Btn("Remove selected member",()=>{if(list.SelectedIndex<0)return;members.RemoveAt(list.SelectedIndex);RefreshList();Clear();});
+        Btn("Review / add member cage…",()=>Add(false));Btn("Review / add full wall…",()=>Add(true));
+        Btn("Load highlighted inputs",()=>{
+            if(list.SelectedIndex<0)return;
+            var m=members[list.SelectedIndex];var g=m.Cage.Geometry;
+            input.MemberId=m.Id;input.Story=m.Story;input.ActualSourceRevision=m.Source;input.MaterialsAndGrades=m.Material;input.ReviewedLocalAxes=m.Axes;
+            input.Kind=g.Kind;input.WidthMm=g.Width;input.DepthMm=g.Depth;input.Across=g.Across;input.Down=g.Down;input.CircularBarCount=g.RoundCount;
+            input.InitialDiaMm=m.Cage.Points[0].D;input.CoverMm=g.HoopCover;input.HoopDiaMm=g.Hoop;input.HeightMm=g.Height;input.EndZoneMm=g.End;
+            input.EndPitchMm=g.EndPitch;input.MidPitchMm=g.MidPitch;input.FullHeight=g.FullHeight;editor.Refresh();
+            status.Text=m.Wall==null?"Use Review / add member cage to edit this member.":"Use Review / add full wall to edit both boundaries and web.";
+        });
+        Btn("Share highlighted cage with checked members…",Share);
+        Btn("Separate checked",()=>Regroup(true));Btn("Regroup checked",()=>Regroup(false));
+        if(model!=null)Btn("Read selected linear static ends…",()=>{
+            if(MessageBox.Show(this,"Read all finished linear static cases selected for output and replace the action inputs? Other case types and combinations are excluded. Check native IDs and storeys.","Read only",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            var read=DetailForceForm.ReadGroup(model,members.ToArray());
+            Clear();expected.Text=read.Keys;rows.Text=read.Actions;basis.Text=read.Source;
+            tabs.SelectedIndex=1;status.Text="Imported original end vectors. Verify case coverage, section geometry, signs and local axes before building.";
+        });
+        Btn("Save inputs…",SaveInputs);Btn("Open inputs…",OpenInputs);
+        Btn("Remove selected member",()=>{if(list.SelectedIndex<0)return;members.RemoveAt(list.SelectedIndex);RefreshList();Clear();});
         tools.Controls.Add(new Label{Text="Overall reviewed source basis",AutoSize=true});tools.Controls.Add(basis);tools.Controls.Add(reviewed);
         Btn("Build exact groups",BuildGroups);tools.Controls.AddRange([save,report]);
         save.Click+=(_,_)=>Save();report.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Register,result.Basis);};
@@ -58,20 +78,76 @@ internal sealed class GroupedConfinementForm:Form
         Controls.AddRange([tabs,left,tools,status]);status.Text="Review each member independently; only exact matching geometry/material/axes are grouped. Trial numbers must be replaced. No code or fabrication approval.";
     }
     private void Clear(bool uncheck=true){if(uncheck)reviewed.Checked=false;result=null;register.DataSource=envelope.DataSource=quantity.DataSource=null;save.Enabled=report.Enabled=false;}
-    private void RefreshList(){list.Items.Clear();foreach(var m in members)list.Items.Add(m.Id+" | "+m.Story+" | "+m.Cage.Geometry.Kind+" | "+m.Cage.Geometry.Width+" x "+m.Cage.Geometry.Depth);}
-    private void Add()
+    private void RefreshList(){list.Items.Clear();foreach(var m in members)list.Items.Add(m.Id+" | "+m.Story+" | "+(m.Wall==null?m.Cage.Geometry.Kind+" | "+m.Cage.Geometry.Width+" x "+m.Cage.Geometry.Depth:"Wall | "+m.Wall.Geometry.Length+" x "+m.Wall.Geometry.Thickness)+(m.SeparateGroup==""?"":" | split "+m.SeparateGroup));}
+    private int[] Checked()=>list.CheckedIndices.Cast<int>().ToArray();
+    private void Regroup(bool separate)
+    {
+        foreach(int i in Checked())members[i]=members[i] with{SeparateGroup=separate?members[i].Id:""};
+        RefreshList();Clear();status.Text="Review the updated roster before rebuilding groups.";
+    }
+    private void Share()
+    {
+        int i=list.SelectedIndex;
+        var ids=Checked().Where(x=>x!=i).Select(x=>members[x].Id).ToArray();
+        if(i<0||ids.Length==0)throw new InvalidDataException("Check targets first, then highlight the source.");
+        string from=members[i].Id;
+        var updated=Propagate(members.ToArray(),from,ids);
+        if(MessageBox.Show(this,$"Copy {from} reinforcement to {string.Join(", ",ids)}? Target cutting lengths will be cleared. Recheck actions and detailing.","Review changes",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        members.Clear();members.AddRange(updated);RefreshList();Clear();status.Text="Rebuilt selected cages. Review cuts, quantities and demands again.";
+    }
+    private void SaveInputs()
+    {
+        using var d=new SaveFileDialog{Filter="Helper group inputs|*.json",FileName="confinement-inputs.json"};
+        if(d.ShowDialog(this)!=DialogResult.OK)return;
+        var data=JsonSerializer.SerializeToUtf8Bytes(new Project(1,members.Select(SavedMember.From).ToArray(),expected.Text,rows.Text,basis.Text));
+        if(data.Length>32_000_000)throw new InvalidDataException("Project exceeds 32 MB.");
+        string tmp=Path.Combine(Path.GetDirectoryName(d.FileName)!,Path.GetRandomFileName());
+        try{File.WriteAllBytes(tmp,data);File.Move(tmp,d.FileName,true);}finally{File.Delete(tmp);}
+        status.Text="Saved member inputs and original actions. Review sign-off is never saved.";
+    }
+    private void OpenInputs()
+    {
+        using var d=new OpenFileDialog{Filter="Helper group inputs|*.json"};
+        if(d.ShowDialog(this)!=DialogResult.OK)return;
+        if(new FileInfo(d.FileName).Length>32_000_000)throw new InvalidDataException("Project exceeds 32 MB.");
+        var p=JsonSerializer.Deserialize<Project>(File.ReadAllBytes(d.FileName));
+        if(p is not {Version:1,Members.Length:<=50,Expected:not null,Rows:not null,Basis:not null})
+            throw new InvalidDataException("Invalid group inputs or unsupported project version.");
+        var restored=p.Members.Select(x=>x.Restore()).ToArray();
+        if(restored.Length>0)Build(restored,[],[],"Restored geometry",true);
+        if((members.Count>0||rows.TextLength+expected.TextLength+basis.TextLength>0)&&MessageBox.Show(this,"Replace the current schedule inputs?","Open inputs",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        Clear();members.Clear();members.AddRange(restored);RefreshList();
+        expected.Text=p.Expected;rows.Text=p.Rows;basis.Text=p.Basis;
+        status.Text="Restored inputs. Check all sources, actions and cuts before rebuilding.";
+    }
+    private void Add(bool fullWall)
     {
         if(new[]{input.MemberId,input.Story,input.ActualSourceRevision,input.MaterialsAndGrades,input.ReviewedLocalAxes}.Any(string.IsNullOrWhiteSpace))throw new InvalidDataException("Explicit member ID, story, material/grades, reviewed local axes and source required.");
         var old=members.SingleOrDefault(m=>m.Id.Equals(input.MemberId,StringComparison.OrdinalIgnoreCase));
+        if(old!=null&&(old.Wall!=null)!=fullWall)throw new InvalidDataException("Use the matching wall or member editor. Remove a member explicitly before changing assembly type.");
         if(old!=null&&MessageBox.Show(this,"Replace this member's reviewed cage?","Existing member",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        if(old==null&&members.Count>=50)throw new InvalidDataException("Up to 50 members per project.");
+        void Store(MixedPerimeterReview.Result cage,WallWebReview.Result? assembly=null)
+        {
+            var member=new Member(input.MemberId,input.Story,input.MaterialsAndGrades,input.ReviewedLocalAxes,input.ActualSourceRevision,cage,assembly,old?.SeparateGroup??"");
+            Build([member],[],[],"Member geometry",true);
+            if(old!=null)members[members.IndexOf(old)]=member;else members.Add(member);
+            RefreshList();Clear();status.Text=$"{members.Count} members captured. Define the exact action roster and build.";
+        }
+        if(fullWall)
+        {
+            using var wall=new WallWebForm(input.MemberId,input.ActualSourceRevision,old?.Source==input.ActualSourceRevision?old.Wall:null);
+            if(wall.ShowDialog(this)==DialogResult.OK&&wall.Accepted is {} w)Store(w.Left,w);
+            return;
+        }
         var geo=new MixedPerimeterReview.Geometry(input.MemberId,input.Kind,input.WidthMm,input.Kind=="CircularColumn"?input.WidthMm:input.DepthMm,input.Across,input.Down,input.CircularBarCount,
             input.CoverMm,input.HoopDiaMm,input.HeightMm,input.EndZoneMm,input.EndPitchMm,input.MidPitchMm,input.FullHeight);
         int count=MixedPerimeterReview.Count(geo);if(count is <3 or >200)throw new InvalidDataException("Invalid mixed cage bar count.");
         int[] dia=old!=null&&old.Cage.Geometry==geo?old.Cage.Points.Select(p=>p.D).ToArray():Enumerable.Repeat(input.InitialDiaMm,count).ToArray();
-        using var d=new MixedPerimeterForm(geo,dia,input.ActualSourceRevision,"Accept reviewed group member");
+        using var d=new MixedPerimeterForm(geo,dia,input.ActualSourceRevision,"Accept reviewed group member",
+            old!=null&&old.Cage.Geometry==geo&&old.Source==input.ActualSourceRevision?old.Cage.Inputs:null);
         if(d.ShowDialog(this)!=DialogResult.OK||d.AcceptedResult==null)return;
-        var m=new Member(input.MemberId,input.Story,input.MaterialsAndGrades,input.ReviewedLocalAxes,input.ActualSourceRevision,d.AcceptedResult);
-        if(old!=null)members[members.IndexOf(old)]=m;else members.Add(m);RefreshList();Clear();status.Text=$"{members.Count} independently reviewed members captured. Add more or define exact action roster and build.";
+        Store(d.AcceptedResult);
     }
     private static string[][] Lines(string text,int count)
     {

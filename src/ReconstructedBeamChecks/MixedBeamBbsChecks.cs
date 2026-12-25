@@ -50,6 +50,16 @@ internal static class MixedBeamBbsChecks
         Need(Read("combined-mixed-detail.dxf").Contains("$INSUNITS\n70\n4")&&Read("combined-mixed-detail.dxf").Contains("Z1-T-E")&&Read("manifest.json").Contains("NativeB2"),"mm CAD and native plan");
         using var doc=JsonDocument.Parse(Read("manifest.json"));Need(doc.RootElement.GetProperty("Files").EnumerateArray().All(x=>{using var s=zip.GetEntry(x.GetProperty("Name").GetString()!)!.Open();return Convert.ToHexString(SHA256.HashData(s))==x.GetProperty("Sha256").GetString();}),"Grouped package hash closure");
         Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[result,r2],null));
+        Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[result,r2],plan,true));
+        var straight=MixedBeamBbsReview.Build(source,supports,Inputs(roster),7850,true);
+        using var full=new MemoryStream();MixedBeamBbsReview.Package(full,[straight,r2],plan,true);
+        full.Position=0;using var both=new ZipArchive(full,ZipArchiveMode.Read,true);
+        using var content=both.GetEntry("group-bbs.xlsx")!.Open();using var workbook=new MemoryStream();content.CopyTo(workbook);workbook.Position=0;
+        using var sheets=new ZipArchive(workbook,ZipArchiveMode.Read);
+        using var xml=new StreamReader(sheets.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var sheet=xml.ReadToEnd();
+        Need(sheet.Contains("10000")&&sheet.Contains("B1/TH-")&&sheet.Contains("B2/TH-"),"10 m through cuts and reversed bar trace");
+        Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[straight,r2],plan with{Spans=[plan.Spans[0],plan.Spans[1] with{Xi=5000,Yi=5000}]},true));
         var badSupport=su2 with{JWidth=400};var bad=MixedBeamBbsReview.Build(s2,badSupport,Inputs(MixedBeamBbsReview.Roster(s2,badSupport)),7850,true);
         Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[result,bad],plan));Reject(()=>MixedBeamBbsReview.Package(new MemoryStream(),[result,r2],plan with{Source="Stale"}));
         if(Environment.GetEnvironmentVariable("HELPER_MIXED_BBS_WITNESS") is {Length:>0} path)File.WriteAllBytes(path,ms.ToArray());

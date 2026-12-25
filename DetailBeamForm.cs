@@ -134,13 +134,16 @@ internal sealed class DetailBeamForm : Form
             int? link=_drawings.TryGetValue(mark,out var trial)?trial.Trial.Link:null;
             using var dialog=new MultiLayerBeamForm(member,_input,modelReference??story,link);if(dialog.ShowDialog(this)==DialogResult.OK&&dialog.AcceptedBbs!=null){_mixed[mark]=dialog.AcceptedBbs;_notice.Text=$"{_mixed.Count} mixed BBS member(s) accepted; capture each selected group member before export."; }
         });
+        var throughLine=new CheckBox{Text="Continuous mixed BBS (reviewed alignment)",AutoSize=true,Checked=false};
+        tools.Controls.Add(throughLine);
         Button("Mixed selected-group BBS ZIP…",()=>
         {
             if(_grid.CurrentRow?.Cells[0].Value is not string mark)throw new InvalidOperationException("Select a member.");
             var marks=_line.Length>0?_line:[mark];
             if(marks.Any(m=>!_mixed.ContainsKey(m)))throw new InvalidOperationException("Review and accept mixed BBS separately for every selected group member first.");
+            if(throughLine.Checked&&MessageBox.Show(this,"Confirm common elevation, aligned section centres and axes, matching grades and continuous straight bars. Group BBS replaces individual member cuts. No automatic laps or anchorage.","Continuous line review",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             using var d=new SaveFileDialog{Filter="Mixed grouped review ZIP|*.zip",FileName="mixed-selected-group-bbs.zip"};if(d.ShowDialog(this)!=DialogResult.OK)return;
-            string temp=Path.Combine(Path.GetDirectoryName(d.FileName)!,Path.GetRandomFileName());try{if(!Path.GetExtension(d.FileName).Equals(".zip",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use ZIP extension.");using(var f=File.Create(temp))MixedBeamBbsReview.Package(f,marks.Select(m=>_mixed[m]).ToArray(),package);File.Move(temp,d.FileName,true);}finally{File.Delete(temp);}
+            string temp=Path.Combine(Path.GetDirectoryName(d.FileName)!,Path.GetRandomFileName());try{if(!Path.GetExtension(d.FileName).Equals(".zip",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use ZIP extension.");using(var f=File.Create(temp))MixedBeamBbsReview.Package(f,marks.Select(m=>_mixed[m]).ToArray(),package,throughLine.Checked);File.Move(temp,d.FileName,true);}finally{File.Delete(temp);}
         });
         tools.Controls.Add(_axon);
         Shown += (_, _) => Recalculate();

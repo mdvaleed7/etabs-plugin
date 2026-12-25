@@ -601,6 +601,12 @@ namespace CSiNET8PluginExample1
             _tabTallBuilding.Controls.Add(header);
         }
 
+        private readonly TextBox _company=new(){AccessibleName="Company",Width=210};
+        private readonly Label _logoName=new(){AutoSize=true,MaximumSize=new(210,40)};
+        private ReportDrawing? _reportLogo;
+        private readonly CheckBox _roundResults=new(){Text="Result decimals",AutoSize=true},_trimResults=new(){Text="Trim trailing zeros",Checked=true,AutoSize=true};
+        private readonly NumericUpDown _reportPlaces=new(){AccessibleName="Decimal places",Minimum=0,Maximum=12,Value=3,Width=55};
+
         private void SetupReportsTab()
         {
             _tabReports = new TabPage("Reports") { Padding = new Padding(16), AutoScroll = true };
@@ -621,6 +627,12 @@ namespace CSiNET8PluginExample1
             _tabReports.Controls.Add(Row(Caption("Captured result + basis and drawings in report order"), ActionButton("Add reviewed drawing…",AddDrawing), ActionButton("Move up", () => MoveSection(-1)),
                 ActionButton("Move down", () => MoveSection(1)), ActionButton("Remove", () => MoveSection(0))));
             _tabReports.Controls.Add(Row(Caption("Append"), _includeTables, _includeSlabs, _includeLogs));
+            var logoButton=ActionButton("Choose logo…",()=>{
+                using var dialog=new ReportDrawingForm(null){Text="Review company logo and source"};
+                if(dialog.ShowDialog(this)==DialogResult.OK&&dialog.Drawing is {} logo){_reportLogo=logo;_logoName.Text=logo.Filename;}
+            });
+            _tabReports.Controls.Add(Row(Caption("Company"),_company,logoButton,_logoName,ActionButton("Remove logo",()=>{_reportLogo=null;_logoName.Text="";})));
+            _tabReports.Controls.Add(Row(_roundResults,_reportPlaces,_trimResults,Caption("Applies to captured floating-point results only")));
             _tabReports.Controls.Add(Row(Caption("Document"), _reference, Caption("Revision"), _revision, Caption("Prepared by"), _author));
             _tabReports.Controls.Add(Row(Caption("Report title"), _reportTitle, Caption("Project"), _project));
             _tabReports.Controls.Add(Row(Caption("Choose Export → Add to report in a tool. Captured results and supplied basis stay together and unchanged until this session closes.")));
@@ -649,7 +661,8 @@ namespace CSiNET8PluginExample1
                 var html = HtmlReportGenerator.Build(DateTimeOffset.Now,
                     _includeLogs.Checked ? rtbLog.Text : null, _includeLogs.Checked ? _rtbWindLog.Text : null,
                     _includeSlabs.Checked ? _currentSlabs : null, _includeTables.Checked ? _modelTables.ReadChecked() : [],
-                    _reportTitle.Text, new ReportHeader(_project.Text, _reference.Text, _revision.Text, _author.Text),
+                    _reportTitle.Text, new ReportHeader(_project.Text, _reference.Text, _revision.Text, _author.Text,
+                        _company.Text,_reportLogo,_roundResults.Checked?(int)_reportPlaces.Value:null,_trimResults.Checked),
                     items: _sections.Items.Cast<object>(), wordCompatible: extension!=".html");
                 if (extension == ".html")
                     File.WriteAllText(dialog.FileName, html);

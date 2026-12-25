@@ -69,6 +69,8 @@ internal static class MeshDesignerChecks
             Test("manual rectangle and opening without a model",()=>{
                 var p=M.PreviewRectangle(4,3,(1,2,1,2),Request());
                 Check(Math.Abs(p.SolidAreaM2-11)<1e-9&&Math.Abs(p.VoidAreaM2-1)<1e-9,"Manual area conservation");
+                var cells=MeshDesignerStudioForm.Cells(p);
+                Check(cells.Rows.Count==p.Cells.Count&&Math.Abs(cells.Rows.Cast<System.Data.DataRow>().Sum(r=>((double)r[2]-(double)r[1])*((double)r[4]-(double)r[3]))-11)<1e-9,"Export excludes voids");
                 Reject(()=>M.PreviewRectangle(4,3,(0,2,1,2),Request()),"boundary opening");
                 Reject(()=>M.PreviewRectangle(double.NaN,3,null,Request()),"nonfinite dimension");});
             Test("four installed ETABS24 mesh assignment schemas",()=>{
@@ -83,7 +85,7 @@ internal static class MeshDesignerChecks
                 using var f=new MeshDesignerStudioForm(null!);
                 IEnumerable<System.Windows.Forms.Control> Walk(System.Windows.Forms.Control c)=>new[]{c}.Concat(c.Controls.Cast<System.Windows.Forms.Control>().SelectMany(Walk));
                 var buttons=Walk(f).OfType<System.Windows.Forms.Button>().Select(b=>b.Text).ToArray();
-                Check(buttons.Order().SequenceEqual(new[]{"Reload area IDs","Use ETABS selection","Preview dimensions","Read model + preview"}.Order()),"Only read-only controls");
+                Check(buttons.Order().SequenceEqual(new[]{"Reload area IDs","Use ETABS selection","Preview dimensions","Read model + preview","Copy U/V sizes","Export cells…"}.Order()),"Only read-only controls");
             });
             Console.WriteLine($"{n} mesh checks passed; no ETABS host attached.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}

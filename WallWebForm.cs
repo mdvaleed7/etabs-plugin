@@ -46,8 +46,30 @@ internal sealed class WallWebForm:Form
     private readonly CheckBox reviewed=new(){Text="I reviewed actual wall geometry, both cages, web layout and cut basis",AutoSize=true};
     private readonly Button export=new(){Text="Export HTML / SVG / DXF…",AutoSize=true,Enabled=false},qty=new(){Text="Export quantities + basis…",AutoSize=true,Enabled=false};
     private MixedPerimeterReview.Result? lc,rc;private Result? result;
-    public WallWebForm()
+    internal Result? Accepted {get;private set;}
+    public WallWebForm(string? mark=null,string? source=null,Result? saved=null)
     {
+        if(mark!=null){input.Mark=mark;input.ActualSourceRevision=source??"";}
+        if(saved!=null)
+        {
+            var g=saved.Geometry;var w=saved.Inputs;
+            input.LengthMm=g.Length;input.ThicknessMm=g.Thickness;input.HeightMm=checked((int)g.Height);
+            input.LeftWidthMm=g.Left;input.RightWidthMm=g.Right;input.CoverMm=w.Cover;input.MinimumClearMm=w.MinimumClear;
+            input.VerticalDiaMm=w.VerticalDia;input.HorizontalDiaMm=w.HorizontalDia;
+            input.VerticalPitchMm=w.VerticalPitch;input.HorizontalPitchMm=w.HorizontalPitch;
+            input.VerticalEdgeOffsetMm=w.VerticalEdgeOffset;input.HorizontalEdgeOffsetMm=w.HorizontalEdgeOffset;
+            input.VerticalEndOffsetMm=w.VerticalEndOffset;input.HorizontalEndOffsetMm=w.HorizontalEndOffset;
+            input.VerticalFaceOffsetMm=w.VerticalFaceOffset;input.HorizontalFaceOffsetMm=w.HorizontalFaceOffset;
+            input.DensityKgM3=w.Density;input.VerticalCutMm=w.VerticalCut.Length??0;input.HorizontalCutMm=w.HorizontalCut.Length??0;
+            input.VerticalCutBasis=w.VerticalCut.Evidence;input.HorizontalCutBasis=w.HorizontalCut.Evidence;
+            static void LoadCage(CageInput c,MixedPerimeterReview.Result cage)
+            {
+                var a=cage.Geometry;c.Across=a.Across;c.Down=a.Down;c.InitialDiaMm=cage.Points[0].D;
+                c.HoopCoverMm=a.HoopCover;c.HoopDiaMm=a.Hoop;c.EndZoneLengthMm=a.End;
+                c.EndPitchMm=a.EndPitch;c.MidPitchMm=a.MidPitch;c.FullHeight=a.FullHeight;
+            }
+            lc=saved.Left;rc=saved.Right;LoadCage(leftInput,lc);LoadCage(rightInput,rc);
+        }
         Text="Full rectangular wall • two boundary cages and web review";
         Size=new(1320,800);MinimumSize=new(900,620);StartPosition=FormStartPosition.CenterParent;
         wall.SelectedObject=input;lp.SelectedObject=leftInput;rp.SelectedObject=rightInput;
@@ -66,11 +88,16 @@ internal sealed class WallWebForm:Form
                     new(input.VerticalCutMm==0?null:input.VerticalCutMm,input.VerticalCutBasis),new(input.HorizontalCutMm==0?null:input.HorizontalCutMm,input.HorizontalCutBasis),
                     input.ActualSourceRevision,reviewed.Checked));
             table.DataSource=result.Schedule;canvas.Invalidate();export.Enabled=qty.Enabled=true;status.Text=$"{result.WebBars.Length} reviewed web runs, {lc.Points.Length} left / {rc.Points.Length} right boundary bars. Geometry and independent cuts only. Anchorage and code approval held.";});
+        if(mark!=null)Btn("Use wall in schedule",()=>{
+            if(result==null||result.Geometry.Mark!=mark||result.Inputs.Source!=source)
+                throw new InvalidDataException("Build and review this member with the original mark and source first.");
+            Accepted=result;DialogResult=DialogResult.OK;Close();
+        });
         buttons.Controls.AddRange([export,qty]);qty.Click+=(_,_)=>{if(result!=null)ScheduleExport.Save(this,result.Schedule,result.Basis);};export.Click+=(_,_)=>Save();
         wall.PropertyValueChanged+=(_,e)=>{string? field=e.ChangedItem?.PropertyDescriptor?.Name;if(field is null or nameof(Inputs.Mark) or nameof(Inputs.LengthMm) or nameof(Inputs.ThicknessMm) or nameof(Inputs.HeightMm) or nameof(Inputs.LeftWidthMm) or nameof(Inputs.RightWidthMm) or nameof(Inputs.ActualSourceRevision)){lc=rc=null;}Clear();};lp.PropertyValueChanged+=(_,_)=>{lc=null;Clear();};rp.PropertyValueChanged+=(_,_)=>{rc=null;Clear();};
         reviewed.CheckedChanged+=(_,_)=>{if(!reviewed.Checked)Clear(false);};
         canvas.Paint+=(_,e)=>PaintWall(e.Graphics);canvas.Resize+=(_,_)=>canvas.Invalidate();Controls.AddRange([views,fields,buttons,status]);
-        status.Text="Illustrative trial numbers only: replace with actual geometry and independent basis; review both boundary cages. No model assignments.";
+        status.Text=saved!=null?"Restored both boundary cages and web. Review the stored cuts and arrangement again.":"Illustrative trial numbers only: replace with actual geometry and independent basis; review both boundary cages. No model assignments.";
     }
     private void Clear(bool uncheck=true){if(uncheck)reviewed.Checked=false;result=null;table.DataSource=null;export.Enabled=qty.Enabled=false;canvas.Invalidate();}
     private void EditCage(bool left)
@@ -79,7 +106,7 @@ internal sealed class WallWebForm:Form
         var geo=new MixedPerimeterReview.Geometry(input.Mark+(left?"-LEFT":"-RIGHT"),"WallBoundary",width,input.ThicknessMm,c.Across,c.Down,0,c.HoopCoverMm,c.HoopDiaMm,input.HeightMm,c.EndZoneLengthMm,c.EndPitchMm,c.MidPitchMm,c.FullHeight);
         int count=MixedPerimeterReview.Count(geo);if(count is <4 or >200)throw new InvalidDataException("Provide valid boundary cage bar counts.");
         var old=left?lc:rc;var diameters=old!=null&&old.Geometry==geo?old.Points.Select(p=>p.D).ToArray():Enumerable.Repeat(c.InitialDiaMm,count).ToArray();
-        using var d=new MixedPerimeterForm(geo,diameters,input.ActualSourceRevision,"Use reviewed cage in wall");
+        using var d=new MixedPerimeterForm(geo,diameters,input.ActualSourceRevision,"Use reviewed cage in wall",old?.Geometry==geo?old.Inputs:null);
         if(d.ShowDialog(this)!=DialogResult.OK||d.AcceptedResult==null)return;
         if(left)lc=d.AcceptedResult;else rc=d.AcceptedResult;Clear();status.Text=$"Left cage {(lc==null?"pending":"reviewed")} | Right cage {(rc==null?"pending":"reviewed")}. Web and full wall review still required.";
     }

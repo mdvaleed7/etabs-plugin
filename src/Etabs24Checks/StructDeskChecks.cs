@@ -15,6 +15,53 @@ internal static class StructDeskChecks
         }
         try
         {
+            var evidence=new System.Data.DataTable("Evidence");evidence.Columns.Add("Status");
+            foreach(var state in new[]{"REVIEW_ONLY","NOT_CHECKED","REVIEW_DOUBLE_REDUCTION","Observed only"})evidence.Rows.Add(state);
+            evidence.ExtendedProperties["source"]="frozen";
+            var filtered=ModelEvidenceReviewForm.ReviewItems(evidence);
+            Check(filtered.Rows.Count==2&&evidence.Rows.Count==4&&Equals(filtered.ExtendedProperties["source"],"frozen"),"filtered review retains source and full original roster");
+            var seismic=new Table(1,["Name","PeriodType","UserT","OverStory"],["","","sec",""],[true,true,true,true],
+                [["EX","User Defined","1","L1"],["EX","User Defined","1","L2"],["EY","Approximate","",""]]);
+            var periodsEdited=NativeSeismicForm.PeriodChanges(seismic,[("EX",1.25)]);
+            Check(periodsEdited.Rows.Select(r=>r[2]).SequenceEqual(["1.25","1.25",""])&&periodsEdited.Rows[1][3]=="L2"&&seismic.Rows[0][2]=="1","period preserves original and overrides");
+            Reject(()=>NativeSeismicForm.PeriodChanges(seismic,[("EY",1)]),"automatic period");
+            Reject(()=>NativeSeismicForm.PeriodChanges(seismic,[("EX",double.NaN)]),"nonfinite period");
+            Reject(()=>NativeSeismicForm.PeriodChanges(seismic,[("EX",1),("EX",2)]),"duplicate pattern");
+            Reject(()=>NativeSeismicForm.PeriodChanges(seismic with{Units=["","","ms",""]},[("EX",1)]),"unknown period units");
+            var modalTable=new Table(1,["Name","MassSource","LoadName"],["","",""],[true,true,true],
+                [["A","M1","UX"],["A","M1","UY"],["B","M1","UZ"]]);
+            var assigned=SetupReviewForm.AssignMass(modalTable,"A","M2",["M1","M2"]);
+            Check(assigned.Rows.Select(r=>r[1]).SequenceEqual(["M2","M2","M1"])&&assigned.Rows[1][2]=="UY"&&modalTable.Rows[0][1]=="M1","all modal rows and isolated source");
+            Reject(()=>SetupReviewForm.AssignMass(modalTable,"A","M2",["M1"]),"unknown mass source");
+            Reject(()=>SetupReviewForm.AssignMass(modalTable with{Importable=[true,false,true]},"A","M2",["M2"]),"readonly mass");
+            Check(SetupReviewForm.ModalFlags(["D","M1","M2","L"],[true,true,false,false],["M1","M2"],"M2").SequenceEqual([true,false,true,false]),"unrelated cases preserved");
+            Reject(()=>SetupReviewForm.ModalFlags(["D","M1"],[true,true],["M1"],"D"),"nonmodal selection");
+            var comboData=new Table(1,["ComboType","ComboName"],["",""],[true,true],[["Strength","ULS 1"]]);
+            Check(LoadStudiesForm.StrengthRoster(comboData,["ULS 1","ULS 2"]).SetEquals(["ULS 1"]),"strength selection readback");
+            Reject(()=>LoadStudiesForm.StrengthRoster(comboData,["ULS 2"]),"unresolved design combo");
+            Reject(()=>LoadStudiesForm.StrengthRoster(comboData with{Rows=[["Service","ULS 1"]]},["ULS 1"]),"unknown design selection type");
+            var optionTable=new Table(1,["Name","ModalCase","ModalCombo","RigidResp","f1","f2","RigidCombo","td","DirCombo","AbsSF","SignMethod","SignUserMode","TransAccSF"],
+                new string[13],Enumerable.Repeat(true,13).ToArray(),
+                [["A","M","CQC","No","","","","","SRSS","","Default","","1"],["B","M","SRSS","No","","","","","SRSS","","Default","","2"]]);
+            var copied=SetupReviewForm.CopySpectrumOptions(optionTable,"A","B");
+            Check(copied.Rows[1][2]=="CQC"&&copied.Rows[1][12]=="2"&&optionTable.Rows[1][2]=="SRSS","copy combination without changing acceleration");
+            optionTable.Rows[1][1]="OTHER";
+            Reject(()=>SetupReviewForm.CopySpectrumOptions(optionTable,"A","B"),"mixed modal basis");
+            using var csv=new StringWriter();
+            ScheduleExport.WriteCsv(csv,[["A,1","=1+2","-2.5","q\"x"]]);
+            Check(csv.ToString().Trim()=="\"A,1\",\"'=1+2\",\"-2.5\",\"q\"\"x\"","CSV escaped text, formula guard and signed numeric field");
+            var forceTable=new System.Data.DataTable();
+            for(int i=0;i<5;i++)forceTable.Columns.Add();
+            var end=forceTable.Rows.Add("C1","L1","D","3 m from I"," 0");
+            var start=forceTable.Rows.Add("C1","L1","D","0 m from I"," 0");
+            var endKey=new GroupedConfinementReview.Key("D","Static","J");
+            Check(DetailForceForm.Match([start,end],endKey,3)==end,"signed frame end by true length");
+            Reject(()=>DetailForceForm.Match([end,end],endKey,3),"duplicate native end");
+            Reject(()=>DetailForceForm.Match([end],endKey,4),"offset native end");
+            end[4]="Max 0";Reject(()=>DetailForceForm.Match([end],endKey,3),"envelope native end");
+            var alternatives=ConfinementWallEngine.HoopOptions(new ConfinementInput{CandidateHoopDiasMm=[12,8,12,10],FixedHoopDiaMm=10});
+            Check(alternatives.Rows.Cast<System.Data.DataRow>().Select(r=>(int)r["Trial mm"]).SequenceEqual([8,10,12])&&
+                alternatives.Rows.Cast<System.Data.DataRow>().All(r=>r["Trial mm"].Equals(r["Reported mm"])),"distinct fixed hoop trial roster");
             Floor[] floors=[new("L1",3,100,1,2,0,0,10,20,"J1"),new("L2",6,100,1,2,0,0,10,20,"J2")];
             var loads=StaticForces(floors,100,80,"EQ",_ => (0,0));
             // Wi hi² gives 1:4. X offsets are 4 m and 1 m, Y offsets 2 m and 0.5 m.
@@ -112,7 +159,10 @@ internal static class StructDeskChecks
             var segments=JointDetailForm.Segments(joint).ToArray();
             Check(segments.Length==2&&segments[1].A.Y==50&&segments[1].B.X==100,"repeated joint bars");
             Reject(()=>JointDetailForm.ParsePoint("0,NaN,0"),"invalid joint coordinate");
-            var forms=new System.Windows.Forms.Form[]{new NativeSeismicForm(null!),new SeismicWriteForm(null!),
+            var forms=new System.Windows.Forms.Form[]{
+                new GroupedConfinementForm(),new WallWebForm("W1","Reviewed revision"),new ModelEvidenceReviewForm(null),
+                new MixedPerimeterForm(new("C1","Column",500,500,4,4,0,40,10,3000,600,100,150,false),Enumerable.Repeat(20,12).ToArray(),"Offline"),
+                new NativeSeismicForm(null!),new SeismicWriteForm(null!),
                 new EccentricityWriteForm(null!),new StagedConstructionForm(null!),new DetailPlanForm(null!),
                 new BarScheduleForm(),new JointDetailForm("test"),new TimeMaterialForm(null!),new StagedGeometryForm(null!),
                 new ConstructionSequenceDialog(),new PlanUnderlayForm([]),new StagedCombinationForm(null!),new NamedMassSourceForm(null!)};

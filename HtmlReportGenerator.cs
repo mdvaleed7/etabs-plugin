@@ -7,10 +7,28 @@ using System.Text;
 
 namespace CSiNET8PluginExample1
 {
-    internal sealed record ReportHeader(string Project, string Reference, string Revision, string Author);
+    internal sealed record ReportHeader(string Project, string Reference, string Revision, string Author,
+        string Company="", ReportDrawing? Logo=null, int? Decimals=null, bool TrimZeros=true);
 
     internal sealed record ReportSection(string Title, DateTimeOffset At, string Context, string[][] Rows)
     {
+        private int[] NumericColumns {get;init;}=[];
+        internal string[][] Display(int? decimals,bool trim)
+        {
+            if(decimals==null)return Rows;
+            if(decimals is <0 or >12)throw new ArgumentOutOfRangeException(nameof(decimals));
+            string format=trim?"0"+(decimals==0?"":"."+new string('#',decimals.Value)):"F"+decimals.Value;
+            var rows=Rows.Select(r=>r.ToArray()).ToArray();
+            foreach(var row in rows.Skip(1))
+                foreach(int i in NumericColumns)
+                    if(double.TryParse(row[i],NumberStyles.Float,CultureInfo.InvariantCulture,out double x)&&double.IsFinite(x))
+                    {
+                        string formatted=x.ToString(format,CultureInfo.InvariantCulture);
+                        // Never present a small nonzero result as zero.
+                        if(x==0||formatted.Any(c=>c>='1'&&c<='9'))row[i]=formatted;
+                    }
+            return rows;
+        }
         internal ReportSection? Inputs { get; init; }
         internal IReadOnlyList<ReportDrawing> Drawings { get; init; } = [];
 
@@ -27,7 +45,9 @@ namespace CSiNET8PluginExample1
             if (rows.Length < 2 || rows[0].Length == 0)
                 throw new InvalidOperationException("Run the tool and populate the table before adding it to Reports.");
             string title = string.IsNullOrWhiteSpace(table.TableName) ? "Schedule" : table.TableName;
-            return new ReportSection(title, at, context, rows);
+            return new ReportSection(title, at, context, rows){
+                NumericColumns=table.Columns.Cast<DataColumn>().Where(c=>c.DataType==typeof(double)||c.DataType==typeof(float)).Select(c=>c.Ordinal).ToArray()
+            };
         }
 
         internal string Digest => ReportEvidence.Digest(Title, Context, Rows);
@@ -62,7 +82,12 @@ namespace CSiNET8PluginExample1
                 </style>
                 """);
             html.AppendLine("</head><body>");
+            if(header?.Logo is {} logo)
+                html.AppendLine($"<img width=\"{Math.Max(1,Math.Min(180,(int)(80.0*logo.Width/logo.Height)))}\" alt=\"{E(logo.Caption)}\" src=\"{logo.DataUri}\">");
+            if(!string.IsNullOrWhiteSpace(header?.Company))html.AppendLine($"<p><strong>{E(header.Company)}</strong></p>");
             html.AppendLine($"<h1>{heading}</h1>");
+            if(header?.Decimals is int places)
+                html.AppendLine($"<p>Captured floating-point results displayed to {places} decimal places. Small nonzero values retain precision. Inputs and snapshot digests use original values.</p>");
             html.AppendLine($"<p>Generated {E(createdAt.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture))}</p>");
             if (header != null)
             {
@@ -93,7 +118,7 @@ namespace CSiNET8PluginExample1
                 void Sub(ReportSection item,string label)
                 {
                     html.AppendLine($"<h3>{E(label+" • "+item.Title)}</h3>");
-                    ScheduleExport.WriteReportTable(writer,item.Title,item.Rows,
+                    ScheduleExport.WriteReportTable(writer,item.Title,ReferenceEquals(item,result)?item.Display(header?.Decimals,header?.TrimZeros??true):item.Rows,
                         FormattableString.Invariant($"Snapshot {item.At:yyyy-MM-dd HH:mm:ss zzz} · {item.Context} at capture. Snapshot SHA256={item.Digest}."));
                 }
                 Sub(result,"Result");

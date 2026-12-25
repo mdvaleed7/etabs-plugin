@@ -12,13 +12,13 @@ internal static partial class ScheduleExport
         {
             Title = "Export schedule",
             Filter = "Excel workbook (*.xlsx)|*.xlsx|Printable HTML (*.html)|*.html|DXF text table (*.dxf)|*.dxf|" +
-                "Word document (*.docx)|*.docx|PDF via desktop Word (*.pdf)|*.pdf",
+                "Word document (*.docx)|*.docx|PDF via desktop Word (*.pdf)|*.pdf|CSV result rows only (*.csv)|*.csv",
             FileName = $"Schedule-{DateTime.Now:yyyyMMdd-HHmm}"
         };
         if (dialog.ShowDialog(owner) != DialogResult.OK) return;
         try
         {
-            string ext = dialog.FilterIndex switch { 2 => ".html", 3 => ".dxf", 4 => ".docx", 5 => ".pdf", _ => ".xlsx" };
+            string ext = dialog.FilterIndex switch { 2 => ".html", 3 => ".dxf", 4 => ".docx", 5 => ".pdf", 6 => ".csv", _ => ".xlsx" };
             if (!Path.GetExtension(dialog.FileName).Equals(ext, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Use the {ext} extension for the selected format.");
             string title = string.IsNullOrWhiteSpace(table.TableName) ? "Member schedule" : table.TableName;
@@ -43,6 +43,7 @@ internal static partial class ScheduleExport
                     {
                         using var writer = new StreamWriter(stream);
                         if (ext == ".html") WriteStandaloneReport(writer, table, inputs, true);
+                        else if(ext==".csv")WriteCsv(writer,rows);
                         else WriteDxf(writer, title, rows);
                     }
                 }
@@ -55,6 +56,18 @@ internal static partial class ScheduleExport
             MessageBox.Show(owner, $"Could not export the schedule.\r\n{ex.Message}",
                 "Schedule export", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+    }
+
+    internal static void WriteCsv(TextWriter writer,string[][] rows)
+    {
+        static string Field(string value)
+        {
+            string text=value.TrimStart();
+            if(text.Length>0&&"=+-@".Contains(text[0])&&
+                !(double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out double number)&&double.IsFinite(number)))value="'"+value;
+            return "\""+value.Replace("\"","\"\"")+"\"";
+        }
+        foreach(var row in rows)writer.WriteLine(string.Join(",",row.Select(Field)));
     }
 
     private static void WriteDxf(TextWriter writer, string title, string[][] rows)

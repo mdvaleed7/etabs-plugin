@@ -33,7 +33,7 @@ internal sealed class AxialShorteningStudioForm : Form
         _numTilt = Num(.002m, .0001m, .02m, 4), _numRound = Num(5, 1, 50, 0);
     private bool _demo, _seeding, _invalidCell;
     private ShorteningAuditReport? _last;
-    private DataTable? _lastTable;
+    private DataTable? _lastTable,_lastBasis;
 
     internal AxialShorteningStudioForm()
     {
@@ -61,7 +61,7 @@ internal sealed class AxialShorteningStudioForm : Form
 
         btnCalc.Click += (_, _) => Calculate();
         btnSample.Click += (_, _) => SeedSample();
-        _exportTable.Click += (_, _) => { if (_lastTable != null) ScheduleExport.Save(this, _lastTable); };
+        _exportTable.Click += (_, _) => { if (_lastTable != null) ScheduleExport.Save(this, _lastTable,_lastBasis); };
         _exportReport.Click += (_, _) => ExportReport();
         _reviewed.CheckedChanged += (_, _) => InvalidateResults();
         foreach(var combo in new[]{_cmbModel,_cmbCement}) combo.SelectedIndexChanged += (_,_)=>SettingsChanged();
@@ -175,7 +175,7 @@ internal sealed class AxialShorteningStudioForm : Form
     }
     private void InvalidateResults()
     {
-        _last=null;_lastTable=null;_resGrid.DataSource=null;
+        _last=null;_lastTable=_lastBasis=null;_resGrid.DataSource=null;
         _exportTable.Enabled=_exportReport.Enabled=false;
         _chart.SetData("No current shortening result","Shortening (mm)",[]);
         _banner.Text=_demo?"SYNTHETIC DEMO loaded — calculate explicitly; not project data.":"NOT CHECKED — enter/review complete bottom-to-top inputs; optional all four stage days per story, otherwise assumed sequence.";
@@ -225,6 +225,10 @@ internal sealed class AxialShorteningStudioForm : Form
                 MaxAllowedTilt=(double)N(_numTilt),CamberRoundingMm=(double)N(_numRound)
             };
             _last=AxialShorteningEngine.Evaluate(set,colStack,wallStack);
+            _lastBasis=_inputTable.Copy();
+            _lastBasis.TableName="Shortening stack inputs and settings";
+            _lastBasis.Columns.Add("Settings (SI, days)");
+            _lastBasis.Rows[0]["Settings (SI, days)"]=System.Text.Json.JsonSerializer.Serialize(set);
             _lastTable=AxialShorteningEngine.ToDataTable(_last);_resGrid.DataSource=_lastTable;
             _banner.Text=$"{set.InputProvenance} | PRELIMINARY ONLY | Max diff {_last.MaxDifferentialMm:F1} mm | Tilt screen {(_last.AllTiltPassed?"within assumed limit":"review required")} | Residual {_last.MaxResidualDiffMm:F1} mm";
             _exportTable.Enabled=_exportReport.Enabled=true;

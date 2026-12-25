@@ -10,18 +10,18 @@ namespace CSiNET8PluginExample1;
 internal static class MultiLayerBeamReview
 {
     internal sealed record WidthLimit(double Width,int Count);
-    internal sealed record Policy(int Cover,int Link,double Horizontal,double Vertical,int MaxLayers,int[] ThroughDiam,int[] ExtraDiam,WidthLimit[] Limits,double MinTop,double MinBottom,int MinThroughCount,string Evidence);
+    internal sealed record Policy(int Cover,int Link,double Horizontal,double Vertical,int MaxLayers,int[] ThroughDiam,int[] ExtraDiam,WidthLimit[] Limits,double MinTop,double MinBottom,int MinThroughCount,string Evidence,
+        bool ShareLastLayer=false, WidthLimit[]? DepthPreferences=null);
     internal sealed record Addition(double Top,double Bottom,string Evidence);
     internal sealed record Cage(int[][] TopThrough,int[][] BottomThrough,int[][][] TopExtra,int[][][] BottomExtra);
     internal sealed record Bar(string Face,string Group,int Layer,int Number,int Dia,double Y,double Z);
     internal sealed record Section(string Name,Bar[] Bars,double TopArea,double BottomArea,double TopHeight,double BottomHeight);
     internal sealed record Review(Section[] Sections,DataTable Summary,DataTable Register,DataTable Basis,double Width,double Depth);
     private sealed record Stack(int[][] Rows,double Area,double Height,int Count);
-    private sealed record FaceChoice(int[][] Through,int[][][] Extra,double Score);
+    private sealed record FaceChoice(int[][] Through,int[][][] Extra,int Excess,double Score);
     static bool Finite(params double[] x)=>x.All(double.IsFinite);
     static double A(int[] row)=>row.Sum(DetailEngine.Area);
     static double A(int[][] rows)=>rows.Sum(A);
-    static double H(int[][] rows,double gap)=>rows.Length==0?0:rows.Sum(r=>r.Max())+(rows.Length-1)*gap;
     static double W(int[] row,double gap)=>row.Sum()+(row.Length-1)*gap;
     static string F(double x)=>x.ToString("G17",CultureInfo.InvariantCulture);
     internal static int[][] Parse(string text)
@@ -30,15 +30,33 @@ internal static class MultiLayerBeamReview
         return text.Split(';').Select(row=>row.Split(',').Select(s=>int.TryParse(s.Trim(),out int d)&&d>0?d:throw new InvalidDataException("Use positive integer diameters separated by commas, layers by semicolons.")).ToArray()).ToArray();
     }
     internal static string Format(int[][] rows)=>rows.Length==0?"-":string.Join("; ",rows.Select(r=>string.Join(",",r)));
+    internal static WidthLimit[] ReadLimits(string text,int maximum)
+    {
+        var limits=text.Split(';').Select(row=>{
+            var a=row.Split(':');
+            if(a.Length!=2||!double.TryParse(a[0],NumberStyles.Float,CultureInfo.InvariantCulture,out double width)||
+               !int.TryParse(a[1],out int count))throw new InvalidDataException("Use minimum mm:count pairs separated by semicolons.");
+            return new WidthLimit(width,count);
+        }).ToArray();
+        ValidateLimits(limits,maximum);
+        return limits;
+    }
+    static void ValidateLimits(WidthLimit[] limits,int maximum)
+    {
+        if(limits.Length is <1 or >20||limits[0].Width!=0||limits.Any(l=>!double.IsFinite(l.Width)||l.Width<0||
+            l.Count<1||l.Count>maximum)||limits.Zip(limits.Skip(1)).Any(x=>x.First.Width>=x.Second.Width))
+            throw new InvalidDataException($"Use increasing thresholds starting at zero and counts from 1 to {maximum}.");
+    }
+    static int Preferred(BeamInput b,Policy p)=>Math.Min(p.MaxLayers,p.DepthPreferences?.Last(l=>l.Width<=b.Depth).Count??p.MaxLayers);
     static int Validate(BeamInput b,Policy p,Addition[] additions)
     {
         if(!Finite(b.Width,b.Depth,p.Horizontal,p.Vertical,p.MinTop,p.MinBottom)||p.Cover<=0||p.Link<=0||p.Horizontal<=0||p.Vertical<=0||p.MaxLayers is <1 or >6||
            p.MinTop<=0||p.MinBottom<=0||p.MinThroughCount is <1 or >40||b.Width<=2*(p.Cover+p.Link)||b.Depth<=2*(p.Cover+p.Link)||
            string.IsNullOrWhiteSpace(p.Evidence)||p.Evidence.Any(char.IsControl))throw new InvalidDataException("Review dimensions, geometry/clearances, continuous area/count and source.");
         bool Diam(int[] d)=>d.Length is >=1 and <=6&&d.Distinct().Count()==d.Length&&d.All(x=>x is >=6 and <=60);
-        if(!Diam(p.ThroughDiam)||!Diam(p.ExtraDiam)||p.Limits.Length is <1 or >20||p.Limits[0].Width!=0||
-           p.Limits.Any(l=>!double.IsFinite(l.Width)||l.Width<0||l.Count is <1 or >40)||p.Limits.Zip(p.Limits.Skip(1)).Any(x=>x.First.Width>=x.Second.Width))
-            throw new InvalidDataException("Review allowed diameter lists (up to 6 each), ascending width thresholds starting at zero and count limits.");
+        if(!Diam(p.ThroughDiam)||!Diam(p.ExtraDiam))throw new InvalidDataException("Review diameter lists.");
+        ValidateLimits(p.Limits,40);
+        if(p.DepthPreferences!=null)ValidateLimits(p.DepthPreferences,6);
         var zones=Envelopes(b);
         if(additions.Length!=3||additions.Any(a=>!Finite(a.Top,a.Bottom)||a.Top<0||a.Bottom<0||string.IsNullOrWhiteSpace(a.Evidence)||a.Evidence.Any(char.IsControl)))
             throw new InvalidDataException("Explicit independently reviewed added longitudinal areas/evidence required in every zone.");
@@ -51,20 +69,58 @@ internal static class MultiLayerBeamReview
         if(rows.Length>6||rows.Any(r=>r.Length<1||r.Length>max||r.Any(x=>!allowed.Contains(x))||W(r,gap)>inner+1e-8))
             throw new InvalidDataException("Layer has unavailable diameter or exceeds reviewed count/width/spacing.");
     }
-    static Bar[] Place(int[][] through,int[][] extra,string face,double width,double depth,Policy p)
+    // Keep through centres fixed. Pack the first extra row in the clear gaps of the innermost through row.
+    static double[]? Shared(int[] fixedRow,int[] extra,int max,double inner,double clear)
     {
-        var rows=through.Concat(extra).ToArray();double inset=p.Cover+p.Link,inner=width-2*inset,used=0;var bars=new List<Bar>();
+        if(fixedRow.Length<2||extra.Length+fixedRow.Length>max)return null;
+        double gap=(inner-fixedRow.Sum())/(fixedRow.Length-1);
+        var centres=new List<double>();
+        double left=0;
+        for(int i=0;i<fixedRow.Length-1&&centres.Count<extra.Length;i++)
+        {
+            left+=fixedRow[i];
+            int first=centres.Count;
+            // Spread bars over the remaining gaps without shifting any continuous steel.
+            int want=(int)Math.Ceiling((extra.Length-first)/(double)(fixedRow.Length-1-i));
+            int used=0,count=0;
+            while(count<want&&used+extra[first+count]+(count+2)*clear<=gap+1e-8)
+                used+=extra[first+count++];
+            double space=(gap-used)/(count+1),cursor=left+space;
+            for(int j=0;j<count;j++)
+            {
+                int d=extra[first+j];centres.Add(cursor+d/2d);cursor+=d+space;
+            }
+            left+=gap;
+        }
+        return centres.Count==extra.Length?centres.ToArray():null;
+    }
+    static (Bar[] Bars,int Layers,double Height) Place(int[][] through,int[][] extra,string face,double width,double depth,Policy p,int max)
+    {
+        double inset=p.Cover+p.Link,inner=width-2*inset,used=0;
+        var bars=new List<Bar>();
+        var shared=p.ShareLastLayer&&extra.Length>0?Shared(through[^1],extra[0],max,inner,p.Horizontal):null;
+        var rows=through.Concat(extra.Skip(shared==null?0:1)).ToArray();
         for(int i=0;i<rows.Length;i++)
         {
             var r=rows[i];double gap=r.Length==1?0:(inner-r.Sum())/(r.Length-1),cursor=inset;
+            void Add(string group,int number,int d,double y)
+            {
+                double z=inset+used+d/2d;
+                bars.Add(new(face,group,i+1,number,d,y,face=="Top"?depth-z:z));
+            }
             for(int j=0;j<r.Length;j++)
             {
-                int d=r[j];double y=r.Length==1?width/2:cursor+d/2d,z=inset+used+d/2d;if(face=="Top")z=depth-z;
-                bars.Add(new(face,i<through.Length?"Through":"Extra",i+1,j+1,d,y,z));cursor+=d+gap;
+                int d=r[j];Add(i<through.Length?"Through":"Extra",j+1,d,r.Length==1?width/2:cursor+d/2d);cursor+=d+gap;
             }
-            used+=r.Max()+p.Vertical;
+            int largest=r.Max();
+            if(i==through.Length-1&&shared!=null)
+            {
+                for(int j=0;j<shared.Length;j++)Add("Extra",j+1,extra[0][j],inset+shared[j]);
+                largest=Math.Max(largest,extra[0].Max());
+            }
+            used+=largest+p.Vertical;
         }
-        return bars.ToArray();
+        return (bars.ToArray(),rows.Length,used-p.Vertical);
     }
     internal static Review Build(BeamInput b,Policy p,Addition[] add,Cage cage,string source,bool reviewed)
     {
@@ -85,10 +141,12 @@ internal static class MultiLayerBeamReview
         {
             var te=cage.TopExtra[i];var be=cage.BottomExtra[i];Check(te,p.ExtraDiam,max,width,p.Horizontal);Check(be,p.ExtraDiam,max,width,p.Horizontal);
             var tr=cage.TopThrough.Concat(te).ToArray();var br=cage.BottomThrough.Concat(be).ToArray();
-            double ta=A(tr),ba=A(br),th=H(tr,p.Vertical),bh=H(br,p.Vertical);
-            if(tr.Length>p.MaxLayers||br.Length>p.MaxLayers||depth-th-bh+1e-8<p.Vertical||ta+1e-8<zones[i].Top.Top+add[i].Top||ba+1e-8<zones[i].Bottom.Bottom+add[i].Bottom)
+            var top=Place(cage.TopThrough,te,"Top",b.Width,b.Depth,p,max);
+            var bottom=Place(cage.BottomThrough,be,"Bottom",b.Width,b.Depth,p,max);
+            double ta=A(tr),ba=A(br),th=top.Height,bh=bottom.Height;
+            if(top.Layers>p.MaxLayers||bottom.Layers>p.MaxLayers||depth-th-bh+1e-8<p.Vertical||ta+1e-8<zones[i].Top.Top+add[i].Top||ba+1e-8<zones[i].Bottom.Bottom+add[i].Bottom)
                 throw new InvalidDataException(zones[i].Name+": unmet area or layer depth; no accepted trial.");
-            var bars=Place(cage.TopThrough,te,"Top",b.Width,b.Depth,p).Concat(Place(cage.BottomThrough,be,"Bottom",b.Width,b.Depth,p)).ToArray();
+            var bars=top.Bars.Concat(bottom.Bars).ToArray();
             for(int j=0;j<bars.Length;j++)
             {
                 var a=bars[j];
@@ -97,11 +155,11 @@ internal static class MultiLayerBeamReview
                 register.Rows.Add(zones[i].Name,a.Face,a.Group,a.Layer,a.Number,a.Dia,F(a.Y),F(a.Z),a.Group=="Through"?$"0–{F(b.Length)}":$"{F(zones[i].Start)}–{F(zones[i].End)}");
             }
             sections.Add(new(zones[i].Name,bars,ta,ba,th,bh));var z=zones[i];
-            summary.Rows.Add(z.Name,$"{F(z.Start)}–{F(z.End)}",F(z.Top.Top),F(add[i].Top),F(ta),F(z.Bottom.Bottom),F(add[i].Bottom),F(ba),$"{tr.Length}/{br.Length}",F(depth-th-bh),F(z.Shear.Shear),$"{F(z.TorsionL)}/{F(z.TorsionT)}","Area and geometric fit MET only, not design PASS.");
+            summary.Rows.Add(z.Name,$"{F(z.Start)}–{F(z.End)}",F(z.Top.Top),F(add[i].Top),F(ta),F(z.Bottom.Bottom),F(add[i].Bottom),F(ba),$"{top.Layers}/{bottom.Layers}",F(depth-th-bh),F(z.Shear.Shear),$"{F(z.TorsionL)}/{F(z.TorsionT)}",Math.Max(top.Layers,bottom.Layers)>Preferred(b,p)?"Depth preference exceeded. Review layering.":"Area and geometry only.");
             basis.Rows.Add(z.Name,$"Top case {z.Top.TopCase} at {F(z.Top.X)}; bottom case {z.Bottom.BottomCase} at {F(z.Bottom.X)}; shear case {z.Shear.ShearCase} at {F(z.Shear.X)}; added demand {F(add[i].Top)}/{F(add[i].Bottom)}: {add[i].Evidence}");
         }
         foreach(var s in b.Rows)basis.Rows.Add("Source demand row",JsonSerializer.Serialize(s));
-        basis.Rows.Add("Layer roster",JsonSerializer.Serialize(cage));basis.Rows.Add("Limits","NOT FOR CONSTRUCTION. Reviewed longitudinal area and geometric clearance only; link/shear/torsion/side-bar design, joint, effective depth, code, actual model geometry and fabrication NOT CHECKED. Single member, through/extra separate layers. Nominal interval register here; separate mixed individual BBS review is available for explicitly reviewed shapes. Not mapped into uniform-layer engine.");
+        basis.Rows.Add("Layer roster",JsonSerializer.Serialize(cage));basis.Rows.Add("Limits","NOT FOR CONSTRUCTION. Reviewed longitudinal area and geometric clearance only; link/shear/torsion/side-bar design, joint, effective depth, code, actual model geometry and fabrication NOT CHECKED. Through centres fixed across zones. See layer numbers for shared rows. Nominal interval register here; separate mixed individual BBS review is available for explicitly reviewed shapes. Not mapped into uniform-layer engine.");
         return new(sections.ToArray(),summary,register,basis,b.Width,b.Depth);
     }
     static int[][] Patterns(int[] diam,int max,double inner,double gap)
@@ -158,24 +216,45 @@ internal static class MultiLayerBeamReview
             foreach(double target in new[]{continuous,Math.Max(continuous,req.Min()),Math.Max(continuous,req.Max())}.Distinct())
             foreach(var t in Find(target,p.MinThroughCount,p.MaxLayers,budget,true).Take(6))
             {
-                var e=new int[3][][];double cost=0;bool ok=true;
+                var e=new int[3][][];double cost=0;int excess=0;bool ok=true;
                 for(int i=0;i<3;i++)
                 {
                     double required=Math.Max(0,req[i]-t.Area);
                     var options=Find(required,0,p.MaxLayers-t.Rows.Length,budget-t.Height-p.Vertical,false);
-                    if(options.Length==0){ok=false;break;}e[i]=options[0].Rows;cost+=(t.Area+options[0].Area)*(z[i].End-z[i].Start);
+                    Stack? choice=options.FirstOrDefault();
+                    int count=t.Rows.Length+(choice?.Rows.Length??0);
+                    if(p.ShareLastLayer&&required>0)
+                    {
+                        foreach(var row in extra)
+                        {
+                            double area=A(row);
+                            if(Shared(t.Rows[^1],row,max,inner,p.Horizontal)==null)continue;
+                            double spare=budget-t.Height-Math.Max(0,row.Max()-t.Rows[^1].Max());
+                            if(spare<0)continue;
+                            var rest=Find(Math.Max(0,required-area),0,p.MaxLayers-t.Rows.Length,spare-p.Vertical,false).FirstOrDefault();
+                            if(rest==null)continue;
+                            int layers=t.Rows.Length+rest.Rows.Length;
+                            if(choice!=null&&Math.Max(0,layers-Preferred(b,p))>=Math.Max(0,count-Preferred(b,p))&&
+                               (layers>count||area+rest.Area>choice.Area||area+rest.Area==choice.Area&&layers==count))continue;
+                            choice=new([row,..rest.Rows],area+rest.Area,budget-spare+rest.Height,row.Length+rest.Count);
+                            count=layers;
+                        }
+                    }
+                    if(choice==null){ok=false;break;}
+                    e[i]=choice.Rows;excess+=Math.Max(0,count-Preferred(b,p));
+                    cost+=(t.Area+choice.Area)*(z[i].End-z[i].Start);
                 }
-                if(ok)choices.Add(new(t.Rows,e,cost));
+                if(ok)choices.Add(new(t.Rows,e,excess,cost));
             }
-            return choices.MinBy(c=>c.Score);
+            return choices.MinBy(c=>(c.Excess,c.Score));
         }
-        Cage? chosen=null;double best=double.PositiveInfinity;
+        Cage? chosen=null;double best=double.PositiveInfinity;int bestExcess=int.MaxValue;
         foreach(double ratio in new[]{.5,.35,.65,.2,.8})
         {
             var t=Face(top,p.MinTop,available*ratio);var d=Face(bottom,p.MinBottom,available*(1-ratio));
-            if(t==null||d==null||t.Score+d.Score>=best)continue;var cage=new Cage(t.Through,d.Through,t.Extra,d.Extra);
+            if(t==null||d==null||t.Excess+d.Excess>bestExcess||t.Excess+d.Excess==bestExcess&&t.Score+d.Score>=best)continue;var cage=new Cage(t.Through,d.Through,t.Extra,d.Extra);
             try{Build(b,p,add,cage,"Internal geometric trial",true);}catch(InvalidDataException){continue;}
-            chosen=cage;best=t.Score+d.Score;
+            chosen=cage;bestExcess=t.Excess+d.Excess;best=t.Score+d.Score;
         }
         return chosen??throw new InvalidDataException("No trial found in bounded symmetric pattern/layer search; not proof of infeasibility. Edit layers explicitly or review options.");
     }
