@@ -102,16 +102,26 @@ internal static class SeismicReviewEngine
     {
         if (!double.IsFinite(floorArea) || floorArea <= 0)
             throw new InvalidDataException("A positive net floor area is required. Enter the area in m².");
+        if(walls.Any(w=>!double.IsFinite(w.Length)||w.Length<=0||!double.IsFinite(w.Thickness)||w.Thickness<=0))
+            throw new InvalidDataException("Invalid wall length or thickness.");
         var detail = Sheet("Wall panel projections", "Wall", "Length (m)", "Thickness (m)", "L/t",
-            "Included", "X area (m²)", "Y area (m²)", "X1 (m)", "Y1 (m)", "X2 (m)", "Y2 (m)");
-        foreach (var w in walls)
+            "Included", "X area (m²)", "Y area (m²)", "X1 (m)", "Y1 (m)", "X2 (m)", "Y2 (m)","Owned footprint (m²)");
+        var included=walls.Select((w,i)=>(w,i)).Where(v=>v.w.Include(ratio)).ToArray();
+        var owned=WallDensityGeometry.OwnedAreas(included.Select(v=>v.w).ToArray());
+        var share=included.Select((v,i)=>(v.i,Area:owned[i])).ToDictionary(v=>v.i,v=>v.Area);
+        double xTotal=0,yTotal=0;
+        for(int i=0;i<walls.Length;i++)
+        {
+            var w=walls[i];double area=share.GetValueOrDefault(i),fraction=area/(w.Length*w.Thickness);
+            double x=w.Area(true)*fraction,y=w.Area(false)*fraction;xTotal+=x;yTotal+=y;
             detail.Rows.Add(w.Name, w.Length, w.Thickness, w.Length / w.Thickness,
-                w.Include(ratio), w.Area(true), w.Area(false), w.StartX, w.StartY, w.StartX + w.Dx, w.StartY + w.Dy);
+                w.Include(ratio), x,y, w.StartX, w.StartY, w.StartX + w.Dx, w.StartY + w.Dy,area);
+        }
         var summary = Sheet($"Wall density • zone {zone}", "Axis", "Included area (m²)", "Floor area (m²)",
             "Density (%)", "Reference (%)", "Area to reference (m²)");
         foreach (bool x in new[] { true, false })
         {
-            double area = walls.Where(w => w.Include(ratio)).Sum(w => w.Area(x));
+            double area = x?xTotal:yTotal;
             summary.Rows.Add(x ? "X" : "Y", area, floorArea, 100 * area / floorArea,
                 zone == "II" ? null : target, zone == "II" ? null : Math.Max(0, target * floorArea / 100 - area));
         }

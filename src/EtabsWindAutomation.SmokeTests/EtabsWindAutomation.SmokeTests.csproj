@@ -27,6 +27,7 @@
     <Compile Include="..\..\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
     <Compile Include="..\..\PlanUnderlay.cs" Link="PlanUnderlay.cs" />
     <Compile Include="..\..\CadUnderlay.cs" Link="CadUnderlay.cs" />
+    <Compile Include="..\..\WallDensityGeometry.cs" Link="WallDensityGeometry.cs" />
     <Compile Include="..\..\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
     <Compile Include="..\..\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
     <Compile Include="..\..\ReportEvidence.cs" Link="ReportEvidence.cs" />

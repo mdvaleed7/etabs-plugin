@@ -286,12 +286,12 @@ internal sealed partial class SeismicReviewForm
         {
             double area = _area.Value > 0 ? (double)_area.Value : measured;
             var density = Density(walls, area, (double)_ratio.Value, (double)_target.Value, _zone.Text);
-            density.Summary.Columns.Add("Evidence status",typeof(string));foreach(DataRow row in density.Summary.Rows)row["Evidence status"]=_area.Value>0?"GEOMETRIC REVIEW ONLY; manually reviewed floor area, wall intersections and code applicability not qualified":"NOT CHECKED: auto area is polygon sum, not proved non-overlapping union";
+            density.Summary.Columns.Add("Evidence status",typeof(string));foreach(DataRow row in density.Summary.Rows)row["Evidence status"]="GEOMETRIC REVIEW ONLY: two-wall overlaps split equally; skew projection and code applicability require review.";
             ShowTable("Projected density (not code compliance)", density.Summary);
             if (walls.Length > 0) ShowTable("Wall inventory", density.Detail);
             _status.Text = $"Cut at {Cut + .02:G6} m • {walls.Length} runs, {walls.Count(w => !w.Include((double)_ratio.Value))} excluded. Area from " +
                 (_area.Value > 0 ? "manual input." : $"floor polygons less openings at {floorLevel:G6} m.") +
-                " Review overlaps, wall openings and elongated columns separately. Minimum thickness 150 mm.";
+                " Floor polygons are unioned and openings removed. Two-wall intersections are split equally. Review wall openings, skew projection and elongated columns separately.";
         }
         else
         {
@@ -324,7 +324,8 @@ internal sealed partial class SeismicReviewForm
             y?.Length != vertices || z?.Length != vertices || ends[^1] < vertices - 1 || ends[^1] > vertices)
             throw new InvalidDataException("A complete area boundary list is required for the selected wall cut.");
         double lower = Cut, upper = _stories.First(f => f.ElevationM > lower).ElevationM;
-        double areaLower = 0, areaUpper = 0;
+        var lowerPolygons=new List<((double X,double Y)[] Points,bool Opening)>();
+        var upperPolygons=new List<((double X,double Y)[] Points,bool Opening)>();
         var lowerEdges = new List<Stroke>();
         var upperEdges = new List<Stroke>();
         double m = _units.Metres, cut = (lower + .02) / m;
@@ -339,7 +340,7 @@ internal sealed partial class SeismicReviewForm
             bool floor = types[i] == eAreaDesignOrientation.Floor;
             if (types[i] != eAreaDesignOrientation.Wall && (!floor || _step != 11 || _area.Value > 0)) continue;
             var crossings = new List<(double X, double Y)>();
-            double twiceArea = 0, zMin = double.PositiveInfinity, zMax = double.NegativeInfinity;
+            double zMin = double.PositiveInfinity, zMax = double.NegativeInfinity;
             for (int j = begin; j < start; j++)
             {
                 int k = j + 1 < start ? j + 1 : begin;
@@ -347,7 +348,6 @@ internal sealed partial class SeismicReviewForm
                     throw new InvalidDataException($"Invalid area boundary {names[i]}.");
                 zMin = Math.Min(zMin, z[j] * m);
                 zMax = Math.Max(zMax, z[j] * m);
-                twiceArea += (x[j] - x[begin]) * (y[k] - y[begin]) - (x[k] - x[begin]) * (y[j] - y[begin]);
                 if ((z[j] > cut) != (z[k] > cut))
                 {
                     double f = (cut - z[j]) / (z[k] - z[j]);
@@ -360,16 +360,15 @@ internal sealed partial class SeismicReviewForm
                 bool opening = false;
                 if (areas.GetOpening(names[i], ref opening) != 0)
                     throw new InvalidDataException($"Cannot verify floor opening {names[i]}. Enter net area manually.");
-                double area = .5 * Math.Abs(twiceArea) * m * m * (opening ? -1 : 1);
                 bool atBase = Math.Abs(zMin - lower) <= .05;
                 var edges = atBase ? lowerEdges : upperEdges;
+                var polygon=Enumerable.Range(begin,start-begin).Select(j=>(X:x[j]*m,Y:y[j]*m)).ToArray();
+                (atBase?lowerPolygons:upperPolygons).Add((polygon,opening));
                 for (int j = begin; j < start; j++)
                 {
                     int k = j + 1 < start ? j + 1 : begin;
                     edges.Add(new(x[j] * m, y[j] * m, x[k] * m, y[k] * m));
                 }
-                if (atBase) areaLower += area;
-                else areaUpper += area;
                 continue;
             }
             if (crossings.Count == 0) continue;
@@ -416,6 +415,7 @@ internal sealed partial class SeismicReviewForm
                     run.Start * run.Cos - run.Normal * run.Sin, run.Start * run.Sin + run.Normal * run.Cos));
             }
         }
+        double areaLower=WallDensityGeometry.FloorArea(lowerPolygons),areaUpper=WallDensityGeometry.FloorArea(upperPolygons);
         return areaLower > 0 ? (walls.ToArray(), areaLower, lowerEdges, lower) : (walls.ToArray(), areaUpper, upperEdges, upper);
     }
 

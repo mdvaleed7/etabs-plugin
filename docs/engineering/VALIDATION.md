@@ -1,3 +1,7 @@
+# Recovery increment 4, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Floor-union, opening and centered wall overlap fixtures passed. Triple intersections are held. ETABS geometry readback and engineering applicability remain unverified.
+
 # Recovery increment 3, 2026-12-25
 
 Release build and COM-independent smoke tests passed. Drift fixtures check signed governing joints, missing and coincident matches, and held nonconcurrent results. Native ETABS result selection remains untested.

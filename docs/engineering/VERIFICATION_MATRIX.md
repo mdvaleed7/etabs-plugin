@@ -1,3 +1,11 @@
+# Recovery increment 4, 2026-12-25
+
+| Scope | Benchmark | Status |
+|---|---|---|
+| Wall density geometry | Two 4 m² squares overlapping by 2 m², less a 1 m² opening, give 5 m². A 0.02 m² centered intersection is shared equally. | PASS offline |
+
+Floor geometry uses [CSI area-object boundaries](https://docs.csiamerica.com/help-files/etabs-api-2016/html/0344eb09-3c29-0704-7558-89b339033df6.htm) and opening flags. IS 1893 (Part 1):2016, 7.10.4 addresses wall plan density. The existing directional projection and equal ownership are review assumptions.
+
 # Recovery increment 3, 2026-12-25
 
 | Scope | Benchmark | Status |

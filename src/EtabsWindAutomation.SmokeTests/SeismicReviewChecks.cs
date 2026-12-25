@@ -31,8 +31,19 @@ internal static class SeismicReviewChecks
             Near((double)period.Rows[1]["Comparison period (s)"], .36), "frame and general periods");
         Check(Periods(60, 9, 16, 0, 4, walls, []).Rows[0].IsNull("Comparison period (s)"), "missing tall modal result");
         var density = Density(walls, 100, 4, 2, "III").Summary;
-        Check(Near((double)density.Rows[0]["Density (%)"], 1) && Near((double)density.Rows[1]["Density (%)"], 0),
+        static bool GeometryNear(double a,double b)=>Math.Abs(a-b)<1e-6;
+        Check(GeometryNear((double)density.Rows[0]["Density (%)"], 1) && GeometryNear((double)density.Rows[1]["Density (%)"], 0),
             "projected wall areas");
+        var square=new (double X,double Y)[]{(0,0),(2,0),(2,2),(0,2)};
+        var shifted=new (double X,double Y)[]{(1,0),(3,0),(3,2),(1,2)};
+        var hole=new (double X,double Y)[]{(1,0),(2,0),(2,1),(1,1)};
+        Check(GeometryNear(CSiNET8PluginExample1.WallDensityGeometry.FloorArea([(square,false),(shifted,false),(hole,true)]),5),
+            "overlapping floors unioned before opening subtraction");
+        var crossed=new Wall[]{new("X",4,0,.2,-2,0),new("Y",0,2,.2,0,0)};
+        var owned=CSiNET8PluginExample1.WallDensityGeometry.OwnedAreas(crossed);
+        Check(GeometryNear(owned[0],.79)&&GeometryNear(owned[1],.39),"centered wall overlap shared once");
+        try{CSiNET8PluginExample1.WallDensityGeometry.OwnedAreas([crossed[0],crossed[1],crossed[0] with{Name="Duplicate"}]);
+            Check(false,"triple overlap accepted");}catch(InvalidDataException){}
         Check(Eccentricity(-1, 10) == (-2, -.5, 2) && Eccentricity(0, 10) == (.5, -.5, .5), "signed eccentricity");
         Check(Eccentricity(2, 20) == (4, 1, 4) && Eccentricity(-2, 20) == (-4, -1, 4), "transverse eccentricity candidates");
         try { Eccentricity(double.MaxValue, 20); throw new Exception("Overflowing eccentricity accepted."); }
