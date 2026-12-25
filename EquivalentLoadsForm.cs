@@ -192,6 +192,7 @@ internal sealed class EquivalentLoadsForm : Form
     {
         if (!_areas.EndEdit()) throw new InvalidOperationException("Finish editing the current floor area.");
         GuardModel();
+        var source = ReportSource.Read(_model);
         if(!_reviewed.Checked)throw new InvalidOperationException("Confirm current floor area, pattern factors/self-weight and equivalent unit-weight basis before calculation.");
         if(!decimal.TryParse(_gamma.Text,NumberStyles.Number,CultureInfo.CurrentCulture,out var gamma)||gamma<_gamma.Minimum||gamma>_gamma.Maximum)
             throw new InvalidDataException("Enter a finite equivalent unit weight in kN/m³.");
@@ -231,6 +232,10 @@ internal sealed class EquivalentLoadsForm : Form
             inputs.Rows.Add(edited[i].Name,item.Name,item.Kind,item.Terms,edited[i].Note,_savedHash,_units.ToString(),
                 item.ReviewedTerms.Sum(t=>t.SelfWeightMultiplier).ToString("R",CultureInfo.InvariantCulture),"User-reviewed unit-factor linear gravity only; signed P and base FZ, equivalent arithmetic NOT slab thickness or adopted code design",
                 _floors[i].AreaM2,edited[i].AreaM2,cuts[(item.Name,edited[i].Name)],baseReactions[item.Name],(double)gamma);
+        var after = ReportSource.Read(_model);
+        var acquired = DateTimeOffset.UtcNow;
+        ReportSource.Stamp(table, source, after, acquired, "Equivalent gravity loads, selected finished linear cases");
+        ReportSource.Stamp(inputs, source, after, acquired, "Equivalent gravity loads, reviewed input basis");
         _inputs = inputs;
         _resultHash = _savedHash;_resultCases=names;_resultCuts=cuts;_resultBase=baseReactions;
         _chart.AutoScrollMinSize = new Size(0, table.Rows.Count * 30 + 15);

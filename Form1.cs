@@ -618,7 +618,8 @@ namespace CSiNET8PluginExample1
             }
             _tabReports.Controls.Add(_sections);
             _tabReports.Controls.Add(Row(Caption("Captured tables in report order"), ActionButton("Move up", () => MoveSection(-1)),
-                ActionButton("Move down", () => MoveSection(1)), ActionButton("Remove", () => MoveSection(0))));
+                ActionButton("Move down", () => MoveSection(1)), ActionButton("Remove", () => MoveSection(0)),
+                ActionButton("Drawings…", EditReportDrawings)));
             _tabReports.Controls.Add(Row(Caption("Append"), _includeTables, _includeSlabs, _includeLogs));
             _tabReports.Controls.Add(Row(Caption("Document"), _reference, Caption("Revision"), _revision, Caption("Prepared by"), _author));
             _tabReports.Controls.Add(Row(Caption("Report title"), _reportTitle, Caption("Project"), _project));

@@ -131,8 +131,8 @@ internal static partial class ScheduleExport
     internal static void WriteStandaloneReport(TextWriter writer, DataTable table, DataTable? inputs, bool browser)
     {
         var at = DateTimeOffset.UtcNow;
-        var result = ReportSection.Capture(table, at, ReportSource.Describe(table));
-        var basis = inputs == null ? null : ReportSection.Capture(inputs, at, ReportSource.Describe(inputs));
+        var result = ReportSection.CaptureBundle(table, inputs, at);
+        var basis = result.Inputs;
         string heading = WebUtility.HtmlEncode(result.Title);
         writer.WriteLine($$"""
             <!doctype html><html lang="en"><meta charset="utf-8"><title>{{heading}}</title>

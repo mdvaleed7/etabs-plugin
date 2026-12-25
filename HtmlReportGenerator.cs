@@ -11,6 +11,18 @@ namespace CSiNET8PluginExample1
 
     internal sealed record ReportSection(string Title, DateTimeOffset At, string Context, string[][] Rows)
     {
+        internal ReportSection? Inputs { get; init; }
+        internal IReadOnlyList<ReportDrawing> Drawings { get; init; } = [];
+
+        internal static ReportSection CaptureBundle(DataTable table, DataTable? inputs, DateTimeOffset at)
+        {
+            if (inputs != null && table.ExtendedProperties["report.source"] is string a &&
+                inputs.ExtendedProperties["report.source"] is string b && a != b)
+                throw new InvalidOperationException("Result and input model provenance differ. Capture a matching pair.");
+            var result = Capture(table, at, ReportSource.Describe(table));
+            return result with { Inputs = inputs == null ? null : Capture(inputs, at, ReportSource.Describe(inputs)) };
+        }
+
         internal static ReportSection Capture(DataTable table, DateTimeOffset at, string context)
         {
             var rows = ScheduleExport.Rows(table);
@@ -21,6 +33,8 @@ namespace CSiNET8PluginExample1
         }
 
         internal string Digest => ReportEvidence.Digest(Title, Context, Rows);
+        internal string BundleDigest => ReportEvidence.Digest(Title, "Report bundle", [
+            [Digest, Inputs?.Digest ?? "", .. Drawings.Select(d => d.Digest)] ]);
         internal string Size => Rows.Length == 2 ? "1 row" : $"{Rows.Length - 1} rows";
         public override string ToString() => $"{At:HH:mm:ss}   {Title}   •   {Size}   •   {Context}";
     }
@@ -74,7 +88,17 @@ namespace CSiNET8PluginExample1
                 html.AppendLine("</section>");
             }
             foreach (var saved in sections ?? [])
-                AddTable(saved.Title, saved.Rows, FormattableString.Invariant($"Snapshot {saved.At:yyyy-MM-dd HH:mm:ss zzz} · {saved.Context} at capture · {saved.Size}. Values were not refreshed. Snapshot SHA256={saved.Digest}."));
+            {
+                AddTable(saved.Title, saved.Rows, FormattableString.Invariant($"Snapshot {saved.At:yyyy-MM-dd HH:mm:ss zzz} · {saved.Context} at capture · {saved.Size}. Values were not refreshed. Snapshot SHA256={saved.Digest}; bundle SHA256={saved.BundleDigest}."));
+                if (saved.Inputs is { } inputs)
+                    AddTable(inputs.Title, inputs.Rows, $"{inputs.Context}; input snapshot SHA256={inputs.Digest}.");
+                foreach (var drawing in saved.Drawings)
+                {
+                    BeginSection(drawing.Caption);
+                    drawing.WriteHtml(writer);
+                    html.AppendLine("</section>");
+                }
+            }
             foreach (var table in tables)
             {
                 if (table.Columns.Count == 0) throw new InvalidDataException($"No columns returned for {table.TableName}.");

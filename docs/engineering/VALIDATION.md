@@ -1,3 +1,7 @@
+# Recovery increment 1, 2026-12-25
+
+Release build passed with zero warnings and errors. `--detail-report-offline` and the COM-independent smoke suite passed. New checks reject conflicting result/input model provenance, verify drawing inclusion and bundle digests, and check local image materialization for Word. No Word or ETABS runtime was used. See [recovery checklist](RECOVERY_CHECKLIST.md).
+
 # StructDesk parity follow-up, 2026-12-25
 
 The Release plugin build passed against ETABS 24 with zero warnings and errors.

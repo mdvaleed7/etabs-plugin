@@ -61,10 +61,23 @@ public partial class Form1
     {
         // Acquisition provenance belongs to the table, not whichever model is active at export.
         var at = DateTimeOffset.Now;
-        var main = ReportSection.Capture(table, at, ReportSource.Describe(table));
-        var basis = inputs == null ? null : ReportSection.Capture(inputs, at, ReportSource.Describe(inputs));
+        var main = ReportSection.CaptureBundle(table, inputs, at);
         _sections.SelectedIndex = _sections.Items.Add(main);
-        if (basis != null) _sections.Items.Add(basis);
+    }
+
+    private void EditReportDrawings()
+    {
+        if (_sections.SelectedItem is not ReportSection section)
+        {
+            MessageBox.Show(this, "Select a captured report section first.", "Reports");
+            return;
+        }
+        using var dialog = new ReportDrawingsForm(section.Drawings);
+        UiTheme.Apply(dialog);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        int index = _sections.SelectedIndex;
+        _sections.Items[index] = section with { Drawings = dialog.Drawings };
+        _sections.SelectedIndex = index;
     }
 
     private void MoveSection(int step)

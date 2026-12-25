@@ -1,0 +1,36 @@
+# A–Z feature recovery
+
+ETABS Helper is the production plugin. StructDesk is a private reference. This ledger records the checked source and tests on `codex/recovery-checklist`, based on `a4483b7` and `origin/main` at `da35236`. The original 17 unpublished patches were not found in this repository's history. Existing routes do not establish recovered behavior or design approval.
+
+| Item | Status | Evidence or remaining work |
+|---|---|---|
+| 1. Atomic combined report capture | Implemented for paired report tables | `ReportSection.CaptureBundle` freezes result and inputs together and rejects conflicting known model provenance. Equivalent loads stamps both at calculation time. Other producers still need acquisition-time coverage. |
+| 2. Combined report drawings | Implemented for imported PNG/JPEG | `ReportDrawingsForm` previews drawings attached to a captured section. HTML embeds image data, Word export materializes local images for import. Actual Word/PDF rendering remains untested. |
+| 3. CAD underlay | Partial | `PlanUnderlayForm` supports raster/PDF alignment. DXF layer import and CAD overlay remain open. |
+| 4. Drift review | Partial | `ResultReview`, `SeismicReviewForm` provide drift review. Exact signed joint matching and coverage need verification. |
+| 5. Wall density | Open | Verify polygon intersections, openings and ownership. |
+| 6. Signed story shear partition | Partial | `LoadStudies` provides contribution review. Exact concurrent partition and double-counting tests remain open. |
+| 7. Named mass sources | Partial | `NamedMassSourceForm` edits sources with overlap checks. Case assignment and native round trips remain open. |
+| 8. Spectrum scaling iteration | Partial | `SetupReviewSpectrum` has reviewed scaling. Fresh reanalysis evidence and iteration register remain open. |
+| 9. Principal-axis report | Partial | `PrincipalAxesForm` plots and exports a review. Frozen modal evidence and complete graphical report remain open. |
+| 10. Staged construction | Partial | `StagedConstructionForm` and `ConstructionSequence` provide reviewed sequences. Native writes remain unqualified. |
+| 11. Beam longitudinal details | Partial | `DetailBeamForm` and `DetailEngine` provide drafting trials. Full support and quantity parity remains open. |
+| 12. Beam viewers | Partial | `DetailBeamForm` provides drawings. Verify clipping, reversed spans and cut sections. |
+| 13. Beam BBS | Partial | `BarScheduleForm` and `ScheduleExport` support reviewed lengths and schedules. Verify all bend and hook cases. |
+| 14. Mixed column bars | Partial | `ColumnScheduleForm` supports mixed cages. Individual editing and clearances need verification. |
+| 15. Joint connections | Partial | `JointDetailForm` shows connectivity and reviewed bars. Connected capacity evidence remains open. |
+| 16. Rectangular shear walls | Partial | `ConfinementWallStudioForm` provides boundary checks. Full double-curtain drawings and quantities remain open. |
+| 17. Grouped schedules | Open | Match compatible cages and retain signed governing member and case evidence. |
+| 18. Mixed beam reinforcement | Open | Width limits, layer selection and editor need implementation and checks. |
+| 19. Shared confinement | Open | Group editing, propagation and multi-member exports need implementation. |
+| 20. Combined beam drawing | Open | Assemble plan, longitudinal, section and BBS package. |
+| 21. Connected beam capacity | Open | Verify capacity shear, SCWB and confinement against adopted code. |
+| 22. Evidence and mesh comparison | Partial | `ModelEvidenceReviewForm`, `MeshDesignerStudioForm` exist. Exact reference behavior remains open. |
+| 23. Stiffness and case variants | Partial | `SetupReviewModifiers`, `SetupReviewCases` and `SetupReviewSpectrum` exist. Named-source assignment and reanalysis need qualification. |
+| 24. Seismic reviews | Partial | `SeismicReviewForm`, `GlobalModalReview` and diaphragm evidence exist. Code and input coverage remain open. |
+| 25. Wind and loads | Partial | `WindStudioForm`, `LoadCombinationCreator` and `DiagramLoadSets` exist. Verify transfer and full load-set coverage. |
+| 26. Mesh, releases, shortening | Partial | `MeshDesignerStudioForm`, `MemberSelectionReleasesForm`, `AxialShorteningStudioForm` exist. Native assignment qualification remains open. |
+| 27. Outputs | Partial | HTML/Word/PDF and CAD writers exist. Actual rendering and OneNote integration remain open. |
+| 28. Qualification | Open | Native writes, design-code compliance and fabrication require separate qualified verification. |
+
+Each increment requires source evidence, executed checks and its own Git commit and durable backup. Private reference source and models must stay outside the production repository.

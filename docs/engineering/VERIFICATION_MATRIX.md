@@ -1,3 +1,10 @@
+# Recovery increment 1, 2026-12-25
+
+| Scope | Benchmark | Status |
+|---|---|---|
+| Report bundle | Different known model paths must be rejected. Result and input snapshots remain associated. | PASS offline |
+| Report drawings | A 2 × 2 PNG changes the bundle digest, appears in HTML and materializes as a local Word input image. | PASS offline. Word rendering untested. |
+
 # StructDesk parity follow-up, 2026-12-25
 
 | Scope | Independent benchmark | Status |
