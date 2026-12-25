@@ -1,3 +1,9 @@
+# Recovery increment 6, 2026-12-25
+
+| Scope | Benchmark | Status |
+|---|---|---|
+| Named mass review | A unit DEAD factor with unit self weight and element mass flags overlap. A 0.25 LIVE factor with zero self weight does not. | PASS offline. [CSI load case mass-source guidance](https://docs.csiamerica.com/help-files/etabs/Menus/Define/Load_Cases/Load_Case_Data_Form.htm). |
+
 # Recovery increment 5, 2026-12-25
 
 | Scope | Benchmark | Status |

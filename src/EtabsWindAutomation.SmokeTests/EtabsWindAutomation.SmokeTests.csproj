@@ -29,6 +29,7 @@
     <Compile Include="..\..\CadUnderlay.cs" Link="CadUnderlay.cs" />
     <Compile Include="..\..\WallDensityGeometry.cs" Link="WallDensityGeometry.cs" />
     <Compile Include="..\..\SignedShearPartition.cs" Link="SignedShearPartition.cs" />
+    <Compile Include="..\..\NamedMassReview.cs" Link="NamedMassReview.cs" />
     <Compile Include="..\..\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
     <Compile Include="..\..\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
     <Compile Include="..\..\ReportEvidence.cs" Link="ReportEvidence.cs" />

@@ -1,3 +1,7 @@
+# Recovery increment 6, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Named-source fixtures flag element and load self-weight overlap and reject duplicate patterns. Native table schema and case assignment remain unverified.
+
 # Recovery increment 5, 2026-12-25
 
 Release build and COM-independent smoke tests passed. Signed shear fixtures check cancellation, bottom-face projection, duplicate rejection and mismatched steps. Native ETABS signs, roster coverage and equilibrium remain unverified.

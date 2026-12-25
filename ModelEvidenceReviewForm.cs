@@ -43,7 +43,7 @@ internal sealed class ModelEvidenceReviewForm : Form
                     if(model==null)throw new InvalidOperationException("Connect to ETABS first.");
                     var before=ReportSource.Read(model);
                     result=review.SelectedIndex switch{
-                        0=>ModelAssignmentReview.MassEvidence(model),
+                        0=>ModelAssignmentReview.NamedMassEvidence(model),
                         1=>ModelAssignmentReview.EffectiveModifiers(model),
                         2=>ReadModal(model,modal.Text.Trim()),
                         _=>throw new InvalidOperationException("Select a review.")};

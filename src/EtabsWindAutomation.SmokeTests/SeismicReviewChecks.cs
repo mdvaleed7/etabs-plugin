@@ -52,6 +52,14 @@ internal static class SeismicReviewChecks
             Check(false,"different shear step accepted");}catch(InvalidDataException){}
         try{CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","0",10),new("c1",false,"EQ","0",5)]);
             Check(false,"duplicate shear member accepted");}catch(InvalidDataException){}
+        string[] massFields=["Name","IsDefault","IncLateral","IncVertical","LumpMass","SourceSelf","SourceAdded","SourceLoads","MoveMass","RatioX","RatioY","LoadPattern","Multiplier"];
+        string[][] massRows=[["M1","Yes","Yes","No","Yes","Yes","No","Yes","No","1","1","DEAD","1"],
+            ["M2","No","Yes","No","Yes","No","No","Yes","No","1","1","LIVE","0.25"]];
+        var massReview=CSiNET8PluginExample1.NamedMassReview.Review(massFields,massRows,new Dictionary<string,double>{{"DEAD",1},{"LIVE",0}});
+        Check(massReview.Rows[0]["Review"].ToString()!.Contains("overlaps")&&massReview.Rows[1]["Review"].ToString()=="Observed only",
+            "named mass self-weight overlap and separate factors");
+        try{CSiNET8PluginExample1.NamedMassReview.Review(massFields,[massRows[0],massRows[0]],new Dictionary<string,double>{{"DEAD",1}});
+            Check(false,"duplicate mass term accepted");}catch(InvalidDataException){}
         Check(Eccentricity(-1, 10) == (-2, -.5, 2) && Eccentricity(0, 10) == (.5, -.5, .5), "signed eccentricity");
         Check(Eccentricity(2, 20) == (4, 1, 4) && Eccentricity(-2, 20) == (-4, -1, 4), "transverse eccentricity candidates");
         try { Eccentricity(double.MaxValue, 20); throw new Exception("Overflowing eccentricity accepted."); }

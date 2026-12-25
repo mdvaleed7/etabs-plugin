@@ -5,6 +5,18 @@ namespace CSiNET8PluginExample1;
 
 internal static class ModelAssignmentReview
 {
+    internal static DataTable NamedMassEvidence(cSapModel model)
+    {
+        var t=EccentricityWriteForm.ReadTable(model,"Mass Source Definition");int p=Array.IndexOf(t.Fields,"LoadPattern");
+        if(p<0)throw new InvalidDataException("Missing mass pattern field.");
+        var weights=new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
+        foreach(string name in t.Rows.Select(r=>r[p]).Where(s=>s.Length>0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            double self=0;ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(name,ref self),"Read self weight "+name);
+            weights.Add(name,self);
+        }
+        return NamedMassReview.Review(t.Fields,t.Rows,weights);
+    }
     internal static DataTable EffectiveModifiers(cSapModel model)
     {
         var raw = Modifiers(model);
