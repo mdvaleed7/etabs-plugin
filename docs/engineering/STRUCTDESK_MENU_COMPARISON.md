@@ -60,6 +60,6 @@ The links open a representative Helper implementation in this local folder. The 
 ## Local build and verification limits
 
 - Checked on Windows with .NET SDK 8.0.422. All 11 Helper projects built with zero warnings and errors. All 12 offline suites and the installer file check passed. StructDesk’s independent integration checks also passed.
-- Matched SHA-256 hashes for all 308 C# and XAML files against the combined source before the move and compared MSBuild’s actual source inputs for all projects. The four-file plugin publish output retained the DLL, dependency and runtime configuration files, and wind settings.
-- The workflow files are unchanged. The pinned AutoVerify runner has controls tied to the previous layout. A separately reviewed path update is needed before publication. The offline suites ran directly against the reorganized source.
+- Matched SHA-256 hashes for all 308 C# and XAML files against the combined source before the move and compared MSBuild’s actual source inputs for all projects. A local publish produced the expected four plugin files. The launcher resolved the installed ETABS 24 API without opening a model. The synthetic beam package passed manifest and SVG checks. All three DXF files opened with zero errors and zero repairs.
+- **AutoVerify is blocked.** The installed skill verified its pin and then stopped at the changed `.gitignore` path for the installer payload. The pinned plugin project paths and the newer test entry point also require review. Workflow files, approved baselines and release holds remain unchanged. The 12 offline suites ran independently.
 - No live ETABS or SAFE session was used and no installer was run. This local comparison gives no engineering approval or release clearance.

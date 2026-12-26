@@ -23,7 +23,7 @@ Open [csietabsplugin.csproj](csietabsplugin.csproj) in Visual Studio. This local
 | [installer](installer/) | Desktop and plugin installer projects |
 | [src](src/) | Standalone launcher and existing offline check projects at their original command paths |
 
-The source layout was tested locally. The externally pinned AutoVerify workflow still expects the original file paths. Updating that pin needs separate owner review before publishing. Earlier validation records refer to the layout in their tested revision.
+**Local development source only.** All 12 direct offline suites passed. The pinned AutoVerify runner stopped for review of the relocated installer payload path. Its other protected files also need owner review before publishing. Existing engineering and release holds remain in place. Earlier validation records refer to the layout in their tested revision.
 
 **Independent structural engineering automation plugin for CSI ETABS 24 (.NET 8 / Windows WPF + WinForms).**
 
@@ -57,7 +57,7 @@ dotnet build .\installer\Desktop\EtabsHelperSetup.csproj -c Release
 dotnet build .\installer\Plugin\Installer.csproj -c Release
 ```
 
-Primary plugin binary output: `bin/Release/net8.0-windows/EtabsHelper.Plugin.dll` (entry point `EtabsHelper.Plugin.cPlugin`). Register in ETABS 24 via **Tools → Add/Show Plugins**.
+Primary plugin binary output: `bin/Release/net8.0-windows/EtabsHelper.Plugin.dll` (entry point `EtabsHelper.Plugin.cPlugin`). This source snapshot excludes Git history. The plugin installer packaging script requires a clean Git checkout with an identifiable commit.
 
 ## Automated verification
 
