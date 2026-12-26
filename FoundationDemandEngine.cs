@@ -97,9 +97,9 @@ internal static partial class FoundationDemandEngine
         // Independent 2x2 Gauss quadrature equilibrium closure check
         double gx = halfL / Math.Sqrt(3.0), gy = halfB / Math.Sqrt(3.0);
         double sumN = 0, sumMxSoil = 0, sumMySoil = 0;
-        foreach (int sx in new[] { -1, 1 })
+        foreach (int sx in GaussSigns)
         {
-            foreach (int sy in new[] { -1, 1 })
+            foreach (int sy in GaussSigns)
             {
                 double x = sx * gx, y = sy * gy;
                 double dF = (q0 + qx * x + qy * y) * (area / 4.0);
@@ -127,14 +127,8 @@ internal static partial class FoundationDemandEngine
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(reactions);
-        var checks = new List<ScreeningCheck>();
+        var checks = new List<ScreeningCheck>(10);
         var warnings = new List<string>();
-        var limits = new List<string>
-        {
-            "Isolated rigid rectangular footing screening assuming linear full-base soil contact.",
-            "Flexible raft / mat soil-structure interaction (2D Kirchhoff/Mindlin plate on nonlinear Winkler soil) is NOT CHECKED here — transfer to Foundation Designer or CSI SAFE 22.",
-            "Pile group / pile cap strut-and-tie, foundation settlement, differential settlement, crack width, dowel bearing, and bar development length are NOT CHECKED here."
-        };
 
         if (!Pos(input.LengthXM) || !Pos(input.WidthYM) || !Pos(input.ThicknessM) ||
             !Pos(input.ColumnXM) || !Pos(input.ColumnYM) ||
@@ -146,14 +140,14 @@ internal static partial class FoundationDemandEngine
         {
             return new(input, CheckStatus.Fail, "Invalid geometry/material inputs", 9.99, 0, 0, 0, 0, "N/A", 0, 0, 0, 0, "—", "—",
                 [new("Input Geometry & Materials", "Pre-check", "—", "Invalid", "Positive finite values with L>cx, B>cy", 9.99, CheckStatus.Fail, "Verify footing dimensions, column size, cover and grades.")],
-                ["Invalid footing or material inputs."], limits.ToArray());
+                ["Invalid footing or material inputs."], DefaultScopeLimits);
         }
 
         if (!input.GrossBearingConfirmed)
         {
             return new(input, CheckStatus.NotChecked, "Gross allowable bearing capacity not confirmed", 0, 0, 0, 0, 0, "N/A", 0, 0, 0, 0, "—", "—",
                 [new("Geotechnical Bearing Basis", input.Code == FoundationCode.IS456_2000_IS1904 ? "IS 1904:1986" : "ASCE 7 / IBC", "—", "Unconfirmed", "Confirmed Gross SBC", 0, CheckStatus.NotChecked, "Confirm gross allowable bearing pressure (net bearing is not used).")],
-                ["Gross allowable bearing pressure must be explicitly confirmed before screening."], limits.ToArray());
+                ["Gross allowable bearing pressure must be explicitly confirmed before screening."], DefaultScopeLimits);
         }
 
         if (reactions.Any(r => !r.LocalAxesGlobal))
@@ -430,8 +424,8 @@ internal static partial class FoundationDemandEngine
         }
 
         // Explicit NOT CHECKED items for unimplemented scope (never hidden!)
-        checks.Add(new("Flexible Raft / Soil-Structure Interaction", "2D Plate-on-Winkler", "—", "—", "Delegate to SAFE 22 / Foundation Designer", 0, CheckStatus.NotChecked, "Unvalidated 2D flexible raft solver is NOT exposed; export handoff manifest to CSI SAFE 22 or Foundation Designer."));
-        checks.Add(new("Settlement, Crack Width & Dowel Anchorage", "Geotechnical / Detailing", "—", "—", "Independent review required", 0, CheckStatus.NotChecked, "Verify consolidation settlement, crack width, and dowel bearing separately."));
+        checks.Add(NotCheckedRaftItem);
+        checks.Add(NotCheckedDetailingItem);
 
         var evaluated = checks.Where(c => c.Status is CheckStatus.Pass or CheckStatus.Fail).ToArray();
         CheckStatus overall;
@@ -444,7 +438,7 @@ internal static partial class FoundationDemandEngine
             dX * 1000.0, dY * 1000.0,
             sls.Length > 0 ? maxSvcP : 0, sls.Length > 0 ? minSvcP : 0, govSvcCase,
             govMux, govMuy, reqAstX, reqAstY, rebarX, rebarY,
-            checks.ToArray(), warnings.ToArray(), limits.ToArray());
+            checks.ToArray(), warnings.ToArray(), DefaultScopeLimits);
     }
 
     // -------------------------------------------------------------------------
@@ -503,6 +497,42 @@ internal static partial class FoundationDemandEngine
     }
 
     private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+    private static readonly int[] GaussSigns = [-1, 1];
+    private static readonly int[] RebarSpacingsMm = [300, 250, 225, 200, 175, 150, 125, 100, 75];
+    private static readonly string[] ChecksTableColumns = ["Check", "Code Clause", "Governing Case", "Demand", "Capacity", "Utilization", "Status", "Notes"];
+    private static readonly string[] DefaultScopeLimits =
+    [
+        "Isolated rigid rectangular footing screening assuming linear full-base soil contact.",
+        "Flexible raft / mat soil-structure interaction (2D Kirchhoff/Mindlin plate on nonlinear Winkler soil) is NOT CHECKED here — transfer to Foundation Designer or CSI SAFE 22.",
+        "Pile group / pile cap strut-and-tie, foundation settlement, differential settlement, crack width, dowel bearing, and bar development length are NOT CHECKED here."
+    ];
+    private static readonly ScreeningCheck NotCheckedRaftItem = new(
+        "Flexible Raft / Soil-Structure Interaction", "2D Plate-on-Winkler", "—", "—",
+        "Delegate to SAFE 22 / Foundation Designer", 0, CheckStatus.NotChecked,
+        "Unvalidated 2D flexible raft solver is NOT exposed; export handoff manifest to CSI SAFE 22 or Foundation Designer.");
+    private static readonly ScreeningCheck NotCheckedDetailingItem = new(
+        "Settlement, Crack Width & Dowel Anchorage", "Geotechnical / Detailing", "—", "—",
+        "Independent review required", 0, CheckStatus.NotChecked,
+        "Verify consolidation settlement, crack width, and dowel bearing separately.");
+    // Exact official IS 456:2000 Table 19 (Design Shear Strength of Concrete, N/mm^2)
+    private static readonly double[] Is456Pts = [0.15, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50, 1.75, 2.00, 2.25, 2.50, 2.75, 3.00];
+    private static readonly double[] Is456Grades = [15, 20, 25, 30, 35, 40];
+    private static readonly double[,] Is456Table19 =
+    {
+        { 0.28, 0.28, 0.29, 0.29, 0.29, 0.30 },
+        { 0.35, 0.36, 0.36, 0.37, 0.37, 0.38 },
+        { 0.46, 0.48, 0.49, 0.50, 0.50, 0.51 },
+        { 0.54, 0.56, 0.57, 0.59, 0.59, 0.60 },
+        { 0.60, 0.62, 0.64, 0.66, 0.67, 0.68 },
+        { 0.64, 0.67, 0.70, 0.71, 0.73, 0.74 },
+        { 0.68, 0.72, 0.74, 0.76, 0.78, 0.79 },
+        { 0.71, 0.75, 0.78, 0.80, 0.82, 0.84 },
+        { 0.71, 0.79, 0.82, 0.84, 0.86, 0.88 },
+        { 0.71, 0.81, 0.85, 0.88, 0.90, 0.92 },
+        { 0.71, 0.82, 0.88, 0.91, 0.93, 0.95 },
+        { 0.71, 0.82, 0.90, 0.94, 0.96, 0.98 },
+        { 0.71, 0.82, 0.92, 0.96, 0.99, 1.01 }
+    };
 
     private static CheckStatus StatusIfApplicable(bool applicable, bool pass)
     {
@@ -530,7 +560,7 @@ internal static partial class FoundationDemandEngine
     internal static DataTable ToChecksTable(ScreeningResult r)
     {
         var t = new DataTable($"Foundation Screening — {r.Input.SupportId} ({r.Input.Code})");
-        foreach (var col in new[] { "Check", "Code Clause", "Governing Case", "Demand", "Capacity", "Utilization", "Status", "Notes" })
+        foreach (var col in ChecksTableColumns)
             t.Columns.Add(col);
         foreach (var c in r.Checks)
             t.Rows.Add(c.Name, c.Clause, c.GoverningCase, c.Demand, c.Capacity,
@@ -554,33 +584,14 @@ internal static partial class FoundationDemandEngine
     // -------------------------------------------------------------------------
     internal static double Is456TauC(double ptPercent, double fck)
     {
-        // Exact official IS 456:2000 Table 19 (Design Shear Strength of Concrete, N/mm^2) with bilinear interpolation
-        double[] pts = [0.15, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50, 1.75, 2.00, 2.25, 2.50, 2.75, 3.00];
-        double[] grades = [15, 20, 25, 30, 35, 40];
-        double[,] table =
-        {
-            { 0.28, 0.28, 0.29, 0.29, 0.29, 0.30 },
-            { 0.35, 0.36, 0.36, 0.37, 0.37, 0.38 },
-            { 0.46, 0.48, 0.49, 0.50, 0.50, 0.51 },
-            { 0.54, 0.56, 0.57, 0.59, 0.59, 0.60 },
-            { 0.60, 0.62, 0.64, 0.66, 0.67, 0.68 },
-            { 0.64, 0.67, 0.70, 0.71, 0.73, 0.74 },
-            { 0.68, 0.72, 0.74, 0.76, 0.78, 0.79 },
-            { 0.71, 0.75, 0.78, 0.80, 0.82, 0.84 },
-            { 0.71, 0.79, 0.82, 0.84, 0.86, 0.88 },
-            { 0.71, 0.81, 0.85, 0.88, 0.90, 0.92 },
-            { 0.71, 0.82, 0.88, 0.91, 0.93, 0.95 },
-            { 0.71, 0.82, 0.90, 0.94, 0.96, 0.98 },
-            { 0.71, 0.82, 0.92, 0.96, 0.99, 1.01 }
-        };
         double pt = Math.Clamp(ptPercent, 0.15, 3.00);
         double fc = Math.Clamp(fck, 15.0, 40.0);
-        int r0 = 0; while (r0 < pts.Length - 2 && pts[r0 + 1] < pt) r0++;
-        int c0 = 0; while (c0 < grades.Length - 2 && grades[c0 + 1] < fc) c0++;
-        double tr = (pt - pts[r0]) / (pts[r0 + 1] - pts[r0]);
-        double tc = (fc - grades[c0]) / (grades[c0 + 1] - grades[c0]);
-        double v0 = table[r0, c0] + (table[r0, c0 + 1] - table[r0, c0]) * tc;
-        double v1 = table[r0 + 1, c0] + (table[r0 + 1, c0 + 1] - table[r0 + 1, c0]) * tc;
+        int r0 = 0; while (r0 < Is456Pts.Length - 2 && Is456Pts[r0 + 1] < pt) r0++;
+        int c0 = 0; while (c0 < Is456Grades.Length - 2 && Is456Grades[c0 + 1] < fc) c0++;
+        double tr = (pt - Is456Pts[r0]) / (Is456Pts[r0 + 1] - Is456Pts[r0]);
+        double tc = (fc - Is456Grades[c0]) / (Is456Grades[c0 + 1] - Is456Grades[c0]);
+        double v0 = Is456Table19[r0, c0] + (Is456Table19[r0, c0 + 1] - Is456Table19[r0, c0]) * tc;
+        double v1 = Is456Table19[r0 + 1, c0] + (Is456Table19[r0 + 1, c0 + 1] - Is456Table19[r0 + 1, c0]) * tc;
         return v0 + (v1 - v0) * tr;
     }
 
@@ -626,7 +637,7 @@ internal static partial class FoundationDemandEngine
         double widthMm = Math.Max(widthM * 1000.0, 100.0);
         double barArea = Math.PI * dia * dia / 4.0;
         double reqPerM = reqTotalMm2 / Math.Max(widthM, 0.1);
-        foreach (int sp in new[] { 300, 250, 225, 200, 175, 150, 125, 100, 75 })
+        foreach (int sp in RebarSpacingsMm)
         {
             double provPerM = barArea * (1000.0 / sp);
             if (provPerM >= reqPerM - 1e-6)
