@@ -72,6 +72,54 @@ namespace CSiNET8PluginExample1
             }
         }
 
+        /// <summary>
+        /// Converts a pre-built native OOXML .docx file to PDF using desktop Microsoft Word when available.
+        /// Returns false with a clear message instead of throwing if Microsoft Word is not installed.
+        /// </summary>
+        internal static bool TryConvertDocxToPdf(string docxPath, string pdfPath, out string? error)
+        {
+            error = null;
+            var wordType = Type.GetTypeFromProgID("Word.Application");
+            if (wordType == null)
+            {
+                error = "Microsoft Word is not installed";
+                return false;
+            }
+            string tempPdf = Path.Combine(Path.GetDirectoryName(pdfPath)!, $"{Guid.NewGuid():N}.pdf");
+            dynamic? word = null, documents = null, document = null;
+            try
+            {
+                word = Activator.CreateInstance(wordType)!;
+                word.Visible = false;
+                word.DisplayAlerts = 0;
+                documents = word.Documents;
+                document = documents.Open(docxPath, ConfirmConversions: false, ReadOnly: true,
+                    AddToRecentFiles: false, Visible: false);
+                document.ExportAsFixedFormat(tempPdf, 17);
+                if (!File.Exists(tempPdf) || new FileInfo(tempPdf).Length == 0)
+                {
+                    error = "Word produced an empty PDF file.";
+                    return false;
+                }
+                File.Move(tempPdf, pdfPath, overwrite: true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = (ex.InnerException ?? ex).Message;
+                return false;
+            }
+            finally
+            {
+                try { document?.Close(SaveChanges: 0); } catch { }
+                try { word?.Quit(SaveChanges: 0); } catch { }
+                try { if (document != null && Marshal.IsComObject(document)) Marshal.FinalReleaseComObject(document); } catch { }
+                try { if (documents != null && Marshal.IsComObject(documents)) Marshal.FinalReleaseComObject(documents); } catch { }
+                try { if (word != null && Marshal.IsComObject(word)) Marshal.FinalReleaseComObject(word); } catch { }
+                try { if (File.Exists(tempPdf)) File.Delete(tempPdf); } catch { }
+            }
+        }
+
         private static void ConvertReport(Type wordType, string input, string output, int format,IReadOnlyList<ReportDrawing> drawings)
         {
             dynamic word = Activator.CreateInstance(wordType)!;

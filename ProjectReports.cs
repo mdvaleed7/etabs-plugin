@@ -9,22 +9,24 @@ internal static partial class ScheduleExport
     {
         var form = (owner as Control)?.FindForm();
         while (form != null && form is not Form1) form = form.Owner;
-        if (form is Form1 host)
+        Form1? host = form as Form1;
+
+        if (host != null || SessionReportStore.SessionActive)
         {
             using var choice = new Form
             {
                 Text = "Export table", StartPosition = FormStartPosition.CenterParent,
                 FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-                ShowInTaskbar = false, ClientSize = new(510, 120), Padding = new(12)
+                ShowInTaskbar = false, ClientSize = new(540, 128), Padding = new(12)
             };
             var save = new Button { Text = "Save as file…", DialogResult = DialogResult.OK, Size = new(140, 34) };
-            var add = new Button { Text = "Add to report", DialogResult = DialogResult.Yes, Size = new(150, 34) };
+            var add = new Button { Text = "Add to session report", DialogResult = DialogResult.Yes, Size = new(175, 34) };
             var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Size = new(105, 34) };
             var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
             bar.Controls.AddRange([save, add, cancel]);
             choice.Controls.AddRange([new Label
             {
-                Dock = DockStyle.Fill, Text = "Save a separate file or keep the result and supplied calculation basis together in the Reports tab for this session."
+                Dock = DockStyle.Fill, Text = $"Save a separate file or add the result and supplied calculation basis to the combined session report ({SessionReportStore.CaptureCount} capture(s) currently queued)."
             }, bar]);
             choice.AcceptButton = save;
             choice.CancelButton = cancel;
@@ -33,8 +35,9 @@ internal static partial class ScheduleExport
             {
                 try
                 {
-                    host.AddToReport(table, inputs);
-                    MessageBox.Show(owner, "Added to Reports. The copy stays unchanged until removed or the session closes.",
+                    if (host != null) host.AddToReport(table, inputs);
+                    else SessionReportStore.AddCapture(table, inputs);
+                    MessageBox.Show(owner, $"Added to session report ({SessionReportStore.CaptureCount} capture(s) queued). Open Reports → Engineering Reports to preview or export as Word / PDF / HTML.",
                         "Reports", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 catch (Exception ex) { MessageBox.Show(owner, ex.Message, "Reports", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -59,9 +62,9 @@ public partial class Form1
 
     internal void AddToReport(DataTable table, DataTable? inputs)
     {
-        // Preserve the result and its supplied basis in ONE immutable list entry.
-        var capture=ReportCapture.Take(table,inputs,DateTimeOffset.UtcNow);
-        _sections.SelectedIndex=_sections.Items.Add(capture);
+        // Preserve the result and its supplied basis in ONE immutable entry synced with SessionReportStore.
+        var capture = SessionReportStore.AddCapture(table, inputs);
+        _sections.SelectedIndex = _sections.Items.Add(capture);
     }
 
     private void AddDrawing()

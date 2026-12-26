@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Button = System.Windows.Controls.Button;
 using Control = System.Windows.Controls.Control;
 using System.Windows.Media;
@@ -17,6 +19,12 @@ namespace CSiNET8PluginExample1;
 public partial class FluentHubWindow : Window
 {
     private cSapModel? _sapModel;
+    private cOAPI? _ownedEtabsApp;
+    private int _attachedPid;
+    private string _attachedVersion = "";
+    private string _lastKnownModelPath = "";
+    private bool _modalOpen;
+    private readonly DispatcherTimer _aliveTimer;
     private PluginCompletion? _hostCompletion;
     private bool _initializing = true;
     private string _activeCategory = "Home";
@@ -32,8 +40,18 @@ public partial class FluentHubWindow : Window
         BuildCategoryButtons();
         BuildToolCatalog();
         ToolCardsPanel.SizeChanged += (_, e) => FitCardWidths(e.NewSize.Width);
-        _initializing = false; RefreshModelTelemetry();
-        Loaded += (_, _) => NativeWindowFit.FitInitialWindow(this);
+        _aliveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+        _aliveTimer.Tick += (_, _) => PollConnectionHealth();
+        SessionReportStore.SessionActive = true;
+        SessionReportStore.Changed += OnSessionReportChanged;
+        _initializing = false;
+        RefreshModelTelemetry();
+        RefreshReportAndBrandingSummary();
+        Loaded += (_, _) =>
+        {
+            NativeWindowFit.FitInitialWindow(this);
+            if (_sapModel != null) _aliveTimer.Start();
+        };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
@@ -50,6 +68,9 @@ public partial class FluentHubWindow : Window
 
         Closed += (_, _) =>
         {
+            _aliveTimer.Stop();
+            SessionReportStore.Changed -= OnSessionReportChanged;
+            ReleaseOwnedEtabsApp();
             try { _hostCompletion?.Complete(0); }
             catch { }
         };
@@ -57,40 +78,96 @@ public partial class FluentHubWindow : Window
 
     internal void SetHostCompletion(PluginCompletion completion) => _hostCompletion = completion;
 
-    public void SetSapModel(ref cSapModel sapModel, ref cPluginCallback callback, string? titleSuffix = null)
+    public void SetSapModel(ref cSapModel sapModel, ref cPluginCallback callback, string? titleSuffix = null) =>
+        SetSapModel(ref sapModel, ref callback, titleSuffix, pid: 0, etabsApp: null);
+
+    internal void SetSapModel(ref cSapModel sapModel, ref cPluginCallback callback, string? titleSuffix, int pid, cOAPI? etabsApp)
     {
+        ReleaseOwnedEtabsApp();
         _sapModel = sapModel;
+        _ownedEtabsApp = etabsApp;
+        _attachedPid = pid > 0 ? pid : EtabsInstanceDiscovery.GuessCurrentPid(sapModel);
         var callbackCopy = callback;
         if (callbackCopy != null) _hostCompletion = new PluginCompletion(code => callbackCopy.Finish(code));
 
         if (!string.IsNullOrWhiteSpace(titleSuffix))
-        {
             Title = $"OptiStruct EtabsHelper - {titleSuffix}";
-        }
 
         RefreshModelTelemetry();
+        if (IsLoaded && _sapModel != null && !_aliveTimer.IsEnabled) _aliveTimer.Start();
+    }
+
+    private void ReleaseOwnedEtabsApp()
+    {
+        if (_ownedEtabsApp != null && Marshal.IsComObject(_ownedEtabsApp))
+        {
+            try { Marshal.ReleaseComObject(_ownedEtabsApp); } catch { }
+        }
+        _ownedEtabsApp = null;
+    }
+
+    private void OnSessionReportChanged()
+    {
+        if (!Dispatcher.HasShutdownStarted)
+            Dispatcher.BeginInvoke(RefreshReportAndBrandingSummary);
+    }
+
+    private void RefreshReportAndBrandingSummary()
+    {
+        SessionReportSummary.Text = SessionReportStore.SummaryText();
+        var brand = ReportBranding.Load();
+        TitleBlockSummary.Text = brand.HasAny
+            ? $"Title block: {brand.SummaryLine()}"
+            : "Title block: not configured yet — click 'Edit Title Block & Logo…' to save company logo, project and engineers.";
+    }
+
+    private void PollConnectionHealth()
+    {
+        if (_modalOpen || _sapModel == null) return;
+        if (EtabsInstanceDiscovery.ProbeAlive(_sapModel, out string currentPath, out string ver))
+        {
+            if (!string.IsNullOrWhiteSpace(ver)) _attachedVersion = ver;
+            KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(34, 197, 94));
+            if (!string.Equals(currentPath, _lastKnownModelPath, StringComparison.OrdinalIgnoreCase))
+                RefreshModelTelemetry();
+        }
+        else
+        {
+            KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+            KpiModelLock.Text = "ETABS not answering — save & click Change model…";
+            StatusBannerTitle.Text = "ETABS connection interrupted";
+            StatusBannerMessage.Text = "The attached ETABS instance did not answer the live check. Close any open ETABS dialog, or click Change model… to reconnect.";
+        }
     }
 
     private void RefreshModelTelemetry()
     {
         if (_sapModel == null)
         {
+            _lastKnownModelPath = "";
+            _attachedPid = 0;
+            _attachedVersion = "";
+            KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(148, 163, 184));
             StatusBannerTitle.Text = "Offline Studio Mode";
-            StatusBannerMessage.Text = "Not attached to a live ETABS model. Parametric & offline design studios remain available.";
+            StatusBannerMessage.Text = "Not attached to a live ETABS model. Click Change model… to connect to any running ETABS instance, or use offline studios.";
             KpiModelName.Text = "Offline Mode";
             KpiModelLock.Text = "No live ETABS handle";
             KpiUnits.Text = "SI (Offline)";
             KpiInventory.Text = "Not available"; AnalysisSummary.Text = "No connected model; analysis results NOT CHECKED.";
+            Title = "OptiStruct EtabsHelper - Offline Mode";
             ApplyFilter();
             return;
         }
 
         try
         {
-            string fullPath = _sapModel.GetModelFilename(true);
+            string fullPath = _sapModel.GetModelFilename(true) ?? "";
+            _lastKnownModelPath = fullPath;
             string file = string.IsNullOrWhiteSpace(fullPath) ? "(Unsaved Model)" : Path.GetFileName(fullPath);
             string units = _sapModel.GetPresentUnits().ToString();
             bool locked = _sapModel.GetModelIsLocked();
+            string ver = ""; double verNum = 0;
+            try { if (_sapModel.GetVersion(ref ver, ref verNum) == 0 && !string.IsNullOrWhiteSpace(ver)) _attachedVersion = ver; } catch { }
 
             int? stories = null, frames = null, areas = null;
             int nStories = 0;
@@ -103,18 +180,25 @@ public partial class FluentHubWindow : Window
             int nAreas = 0;
             try { nAreas = _sapModel.AreaObj.Count(); if (nAreas >= 0) areas = nAreas; } catch { }
 
+            KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(34, 197, 94));
+            string pidMeta = _attachedPid > 0 ? $"PID {_attachedPid}" : "";
+            string verMeta = !string.IsNullOrWhiteSpace(_attachedVersion) ? $"ETABS {_attachedVersion}" : "";
+            string metaPrefix = string.Join(" · ", new[] { verMeta, pidMeta }.Where(x => x.Length > 0));
             AnalysisSummary.Text = ReadAnalysisSummary(_sapModel, locked);
             KpiModelName.Text = file;
-            KpiModelLock.Text = locked ? "Locked; results not yet verified" : "Unlocked; editable model";
+            KpiModelName.ToolTip = string.IsNullOrWhiteSpace(fullPath) ? file : fullPath;
+            KpiModelLock.Text = (metaPrefix.Length > 0 ? metaPrefix + " · " : "") + (locked ? "Locked" : "Unlocked");
             KpiUnits.Text = units;
             KpiInventory.Text = string.Format("{0} stories | {1} frames | {2} areas", stories?.ToString() ?? "?", frames?.ToString("N0") ?? "?", areas?.ToString("N0") ?? "?");
             StatusBannerTitle.Text = locked ? $"Connected (Locked) — {file}" : $"Connected — {file}";
             StatusBannerMessage.Text = locked
                 ? "Locked model. Individual tools verify requested case, output and applicable review gates; no automatic unlock."
-                : $"Live ETABS connection verified ({units}). Choose a workflow. A connected model does not imply a verified result.";
+                : $"Live ETABS connection verified ({units}). Choose a workflow or click Change model… to switch instances.";
+            Title = _attachedPid > 0 ? $"OptiStruct EtabsHelper - {file} (PID {_attachedPid})" : $"OptiStruct EtabsHelper - {file}";
         }
         catch (Exception ex)
         {
+            KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68));
             KpiModelName.Text = "Unknown"; KpiModelLock.Text = "Not verified"; KpiUnits.Text = "Not verified"; KpiInventory.Text = "Not verified";
             StatusBannerTitle.Text = "Connection telemetry incomplete"; AnalysisSummary.Text = "Analysis status NOT CHECKED: connection telemetry incomplete.";
             StatusBannerMessage.Text = ex.Message;
@@ -195,7 +279,7 @@ public partial class FluentHubWindow : Window
         S("Eccentricity overwrites", "Preview and write floor-wise eccentricity lengths to an exposed ETABS table.", () => OpenLiveForm(sap => new EccentricityWriteForm(sap)), "Setup review");
         AddTool("12  Wind loads", "Loads", loads, "Design studio, static storey forces or legacy JSON runner from one workflow.", OpenWindWorkflow, needsModel: false, scope: "Setup review");
         AddTool("13  Load combinations", "Loads", loads, "Review factors, directional cases, envelopes and scoped confirmation.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)), scope: "Setup review");
-        AddTool("14  Loading diagrams", "Loads", loads, "Export selected floor and wall loads in DXF or printable sheets.", OpenLoadingDiagrams, scope: "Export");
+        AddTool("14  Loading diagrams", "Loads", loads, "Interactive floor grouping (typical floors, manual grouping, sheet preview), CAD underlays, DXF and print PDF sheets.", OpenLoadingDiagrams, scope: "Export");
         AddTool("Equivalent loads & thickness", "Loads", loads, "Inspect gravity cases, floor areas and equivalent storey loads.", () => OpenLiveForm(sap => new EquivalentLoadsForm(sap)), scope: "Results required");
         AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Preview manual rectangles or read local floor/wall meshes and native elements; no apply.", () => OpenWinForm(new MeshDesignerStudioForm(_sapModel)), false, "Preview");
         AddTool("Member selection & releases", "Model Tools", model, "Filter exact members and review releases before any confirmed action.", () => OpenLiveForm(sap => new MemberSelectionReleasesForm(sap)), scope: "Setup review");
@@ -220,7 +304,7 @@ public partial class FluentHubWindow : Window
         AddTool("Slab screening", "Advanced", advanced, "Review preliminary sizing, inputs and separately guarded assignments.", () => OpenClassicWorkspace("Slab Screening"), false, "Review only");
         AddTool("Building configuration", "Advanced", advanced, "Review legacy setup inputs; not automatic current-code design.", () => OpenClassicWorkspace("Building Configuration"), false, "Review only");
         AddTool("Load definition (legacy)", "Advanced", advanced, "Review legacy configuration, patterns and assignments with existing guards.", () => OpenClassicWorkspace("Load Definition"), scope: "Setup review");
-        AddTool("Reports", "Reports", advanced, "Choose captured results and reviewed model tables; opening tools is not proof of results.", () => OpenClassicWorkspace("Reports"), false, "Export");
+        AddTool("Reports", "Reports", advanced, "Combined Word (.docx without Word), PDF and HTML report composer with Title Block, Summary/Detailed modes and live preview.", OpenReportComposer, false, "Export");
         AddTool("Review worksheets", "Reports", advanced, "Inspect independent comparison worksheets before exporting.", () => OpenClassicWorkspace("Review and drafting"), false, "Review only");
     }
 
@@ -278,15 +362,48 @@ public partial class FluentHubWindow : Window
         if (LegacyDialogPresentation.Show(picker, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) == System.Windows.Forms.DialogResult.OK) selected?.Invoke();
     }
 
-    private void OpenLoadingDiagrams()
+    private void OpenLoadingDiagrams() => OpenLiveForm(sap => new LoadingDiagramStudioForm(sap));
+
+    private void OpenReportComposer() => OpenWinForm(new ReportComposerForm(_sapModel, KpiModelName.Text));
+
+    private void SwitchModel()
     {
-        if (_sapModel == null) throw new InvalidOperationException("Connect to ETABS first.");
-        using var form = new Form1();
-        cSapModel model = _sapModel;
-        cPluginCallback callback = null!;
-        form.SetSapModel(ref model, ref callback);
-        form.ExportAreaLoadDiagrams();
-        RefreshModelTelemetry();
+        _modalOpen = true;
+        try
+        {
+            using var dlg = new ModelSwitcherDialog(_attachedPid, EtabsInstanceDiscovery.IsHostedInsideEtabsProcess());
+            if (LegacyDialogPresentation.Show(dlg, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) != System.Windows.Forms.DialogResult.OK)
+                return;
+
+            if (dlg.SwitchToOffline)
+            {
+                ReleaseOwnedEtabsApp();
+                _sapModel = null;
+                _aliveTimer.Stop();
+                RefreshModelTelemetry();
+                return;
+            }
+
+            if (dlg.SelectedTarget is { } target)
+            {
+                var conn = EtabsInstanceDiscovery.AttachToPid(target.Pid, target.Started);
+                ReleaseOwnedEtabsApp();
+                _ownedEtabsApp = conn.App;
+                _sapModel = conn.Model;
+                _attachedPid = conn.Pid;
+                _attachedVersion = conn.VersionText;
+                RefreshModelTelemetry();
+                if (!_aliveTimer.IsEnabled) _aliveTimer.Start();
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not switch ETABS model:\r\n{ex.Message}", "Change model", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _modalOpen = false;
+        }
     }
     private void AddTool(string title, string category, Color accent, string description, Action launch, bool needsModel = true, string scope = "Native review")
     {
@@ -401,33 +518,51 @@ public partial class FluentHubWindow : Window
     {
         if (_sapModel == null)
             throw new InvalidOperationException("Connect EtabsHelper to a live ETABS model first to use this studio.");
-        using var form = factory(_sapModel);
-        LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+        _modalOpen = true;
+        try
+        {
+            using var form = factory(_sapModel);
+            LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+        }
+        finally { _modalOpen = false; }
         RefreshModelTelemetry();
+        RefreshReportAndBrandingSummary();
     }
 
     private void OpenWinForm(System.Windows.Forms.Form form)
     {
-        using (form)
+        _modalOpen = true;
+        try
         {
-            LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+            using (form)
+            {
+                LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+            }
         }
+        finally { _modalOpen = false; }
         RefreshModelTelemetry();
+        RefreshReportAndBrandingSummary();
     }
 
     private void OpenClassicWorkspace(string? initialTab = null)
     {
-        using var form = new Form1();
-        if (_sapModel != null)
+        _modalOpen = true;
+        try
         {
-            cSapModel model = _sapModel;
-            cPluginCallback noHostCallback = null!; // FluentHubWindow owns the one host completion on close.
-            form.SetSapModel(ref model, ref noHostCallback);
+            using var form = new Form1();
+            if (_sapModel != null)
+            {
+                cSapModel model = _sapModel;
+                cPluginCallback noHostCallback = null!; // FluentHubWindow owns the one host completion on close.
+                form.SetSapModel(ref model, ref noHostCallback);
+            }
+            if (!string.IsNullOrWhiteSpace(initialTab))
+                form.SelectTabByTitle(initialTab);
+            LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
         }
-        if (!string.IsNullOrWhiteSpace(initialTab))
-            form.SelectTabByTitle(initialTab);
-        LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+        finally { _modalOpen = false; }
         RefreshModelTelemetry();
+        RefreshReportAndBrandingSummary();
     }
 
     private void OnThemeToggled(object sender, RoutedEventArgs e)
@@ -444,6 +579,16 @@ public partial class FluentHubWindow : Window
     }
 
     private void BtnRefresh_Click(object sender, RoutedEventArgs e) => RefreshModelTelemetry();
+
+    private void BtnChangeModel_Click(object sender, RoutedEventArgs e) => SwitchModel();
+
+    private void BtnTitleBlock_Click(object sender, RoutedEventArgs e)
+    {
+        OpenWinForm(new TitleBlockSettingsForm());
+        RefreshReportAndBrandingSummary();
+    }
+
+    private void BtnOpenReports_Click(object sender, RoutedEventArgs e) => OpenReportComposer();
 
     private void BtnOpenClassicWorkspace_Click(object sender, RoutedEventArgs e) => OpenClassicWorkspace();
 }

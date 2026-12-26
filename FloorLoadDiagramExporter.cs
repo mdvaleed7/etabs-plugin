@@ -220,32 +220,373 @@ namespace CSiNET8PluginExample1
             new System.Text.Json.JsonSerializerOptions{IncludeFields=true});
         private static string LineKey(Segment l)=>System.Text.Json.JsonSerializer.Serialize(new{l.X1,l.Y1,l.X2,l.Y2,l.Label});
         private static string MarkKey(Mark m)=>System.Text.Json.JsonSerializer.Serialize(new{m.X,m.Y,m.Label});
+
+        private static bool IsGlobalOnly(Sheet s) =>
+            s.Panels.All(p => p.SetLabels.Length == 0 && p.Loads.All(l =>
+                l.Direction == 10 || l.Direction == 6 && l.System.Equals("Global", StringComparison.OrdinalIgnoreCase))) &&
+            s.Lines.All(l => l.Label.Length == 0 || l.Label.Contains("dir 6 Global", StringComparison.OrdinalIgnoreCase) ||
+                l.Label.Contains("dir 10 Global", StringComparison.OrdinalIgnoreCase)) &&
+            s.Marks.All(m => m.Label.Contains(" Global |", StringComparison.OrdinalIgnoreCase));
+
+        private static Sheet Canonicalize(Sheet original)
+        {
+            var sheet = new Sheet(original.Title, original.Panels.OrderBy(PanelKey, StringComparer.Ordinal)
+                .ThenBy(p => p.Name, StringComparer.Ordinal).ToArray(), original.LevelMm);
+            sheet.Lines.AddRange(original.Lines.OrderBy(LineKey, StringComparer.Ordinal).ThenBy(l => l.Name, StringComparer.Ordinal));
+            sheet.Marks.AddRange(original.Marks.OrderBy(MarkKey, StringComparer.Ordinal).ThenBy(m => m.Name, StringComparer.Ordinal));
+            return sheet;
+        }
+
         internal static List<List<Sheet>> GroupSheets(List<Sheet> sheets)
         {
             var groups=new List<List<Sheet>>();
             foreach(var original in sheets.Where(s=>s.LevelMm.HasValue))
             {
-                var sheet=new Sheet(original.Title,original.Panels.OrderBy(PanelKey,StringComparer.Ordinal)
-                    .ThenBy(p=>p.Name,StringComparer.Ordinal).ToArray(),original.LevelMm);
-                sheet.Lines.AddRange(original.Lines.OrderBy(LineKey,StringComparer.Ordinal).ThenBy(l=>l.Name,StringComparer.Ordinal));
-                sheet.Marks.AddRange(original.Marks.OrderBy(MarkKey,StringComparer.Ordinal).ThenBy(m=>m.Name,StringComparer.Ordinal));
-                bool GlobalOnly(Sheet s)=>s.Panels.All(p=>p.SetLabels.Length==0&&p.Loads.All(l=>
-                    l.Direction==10||l.Direction==6&&l.System.Equals("Global",StringComparison.OrdinalIgnoreCase)))&&
-                    s.Lines.All(l=>l.Label.Length==0||l.Label.Contains("dir 6 Global",StringComparison.OrdinalIgnoreCase)||
-                        l.Label.Contains("dir 10 Global",StringComparison.OrdinalIgnoreCase))&&
-                    s.Marks.All(m=>m.Label.Contains(" Global |",StringComparison.OrdinalIgnoreCase));
+                var sheet=Canonicalize(original);
                 bool Same(Sheet a,Sheet b)=>a.Panels.Select(PanelKey).SequenceEqual(b.Panels.Select(PanelKey))&&
                     a.Lines.Select(LineKey).SequenceEqual(b.Lines.Select(LineKey))&&a.Marks.Select(MarkKey).SequenceEqual(b.Marks.Select(MarkKey));
-                var match=GlobalOnly(sheet)?groups.FirstOrDefault(g=>g[0].LevelMm.HasValue&&GlobalOnly(g[0])&&Same(g[0],sheet)):null;
+                var match=IsGlobalOnly(sheet)?groups.FirstOrDefault(g=>g[0].LevelMm.HasValue&&IsGlobalOnly(g[0])&&Same(g[0],sheet)):null;
                 if(match==null)groups.Add([sheet]);else match.Add(sheet);
             }
             foreach(var wall in sheets.Where(s=>!s.LevelMm.HasValue))groups.Add([wall]);
             return groups;
         }
+
+        // --- Storey-aware interactive floor grouping API (StructDesk parity + engineering honesty guards) ---
+
+        internal sealed record PageLayout(string Paper = "A4", bool Landscape = true);
+
+        internal sealed record FloorPlanRow(
+            string StoryName,
+            double LevelMm,
+            Sheet Sheet,
+            bool Include,
+            string SheetName,
+            string Signature,
+            bool SupportsAutoGrouping,
+            int LoadedPanels,
+            int LoadedLines,
+            int LoadedMarks)
+        {
+            public double ElevationM => LevelMm / 1000.0;
+            public bool HasLoads => LoadedPanels > 0 || LoadedLines > 0 || LoadedMarks > 0;
+            public string LoadSummary => $"{LoadedPanels} panels / {LoadedLines} beams / {LoadedMarks} joints";
+        }
+
+        internal sealed record FloorPlanGroup(
+            string SheetName,
+            IReadOnlyList<FloorPlanRow> Floors,
+            bool LoadsMatch,
+            string? Warning)
+        {
+            public double TopLevelMm => Floors.Max(f => f.LevelMm);
+            public FloorPlanRow BaseFloor => Floors[0];
+        }
+
+        internal sealed record DiagramBundle(
+            ReportSource Capture,
+            int Omitted,
+            IReadOnlyList<FloorPlanRow> Floors,
+            IReadOnlyList<Sheet> Walls,
+            IReadOnlySet<string>? SelectedPatterns);
+
+        private static string RoundMm(double v)
+        {
+            double r = Math.Round(v, 0, MidpointRounding.AwayFromZero);
+            return (r == 0 ? 0 : r).ToString("0", CultureInfo.InvariantCulture);
+        }
+
+        private static string RoundedPanelSig(Panel p)
+        {
+            string pts = string.Join("|", p.Points.Select(pt => $"{RoundMm(pt.X)},{RoundMm(pt.Y)}"));
+            string loads = string.Join("|", p.Loads
+                .OrderBy(l => l.Pattern, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => l.System, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => l.Direction)
+                .Select(l =>
+                {
+                    double v = Math.Round(l.Value, 6, MidpointRounding.AwayFromZero);
+                    return $"{l.Pattern}:{l.System}:{l.Direction}:{(v == 0 ? 0 : v).ToString("G10", CultureInfo.InvariantCulture)}";
+                }));
+            string sets = string.Join("|", p.SetLabels.OrderBy(x => x, StringComparer.Ordinal));
+            return $"{(p.Opening ? "O" : "S")}[{pts}]<{loads}><{sets}>";
+        }
+
+        private static string RoundedLineSig(Segment l) =>
+            $"L[{RoundMm(l.X1)},{RoundMm(l.Y1)}->{RoundMm(l.X2)},{RoundMm(l.Y2)}]:{l.Label}";
+
+        private static string RoundedMarkSig(Mark m) =>
+            $"M[{RoundMm(m.X)},{RoundMm(m.Y)}]:{m.Label}";
+
+        /// <summary>
+        /// Computes a geometry+load signature ignoring ETABS object names (1 mm spatial tolerance).
+        /// Sets <paramref name="supportsAutoGrouping"/> to false when local-axis loads or shell load sets
+        /// prevent safe automatic grouping without manual user review.
+        /// </summary>
+        internal static string ComputeFloorSignature(Sheet original, out bool supportsAutoGrouping)
+        {
+            var sheet = Canonicalize(original);
+            supportsAutoGrouping = IsGlobalOnly(sheet);
+            var parts = new List<string>();
+            parts.AddRange(sheet.Panels.Select(RoundedPanelSig).OrderBy(x => x, StringComparer.Ordinal));
+            parts.AddRange(sheet.Lines.Select(RoundedLineSig).OrderBy(x => x, StringComparer.Ordinal));
+            parts.AddRange(sheet.Marks.Select(RoundedMarkSig).OrderBy(x => x, StringComparer.Ordinal));
+            return string.Join(";", parts);
+        }
+
+        internal static List<FloorPlanRow> BuildFloorRows(
+            IReadOnlyList<Sheet> horizontalSheets,
+            IReadOnlyDictionary<double, string>? storyNamesByLevelMm = null)
+        {
+            var rows = new List<FloorPlanRow>();
+            foreach (var raw in horizontalSheets.Where(s => s.LevelMm.HasValue).OrderByDescending(s => s.LevelMm!.Value))
+            {
+                var sheet = Canonicalize(raw);
+                double levelMm = sheet.LevelMm!.Value;
+                string story = ResolveStoryName(levelMm, storyNamesByLevelMm) ?? $"Level {N(levelMm / 1000.0)} m";
+                string sig = ComputeFloorSignature(sheet, out bool canAuto);
+                int loadedPanels = sheet.Panels.Count(p => !p.Opening && (p.Loads.Length > 0 || p.SetLabels.Length > 0));
+                int loadedLines = sheet.Lines.Count(l => l.Label.Length > 0);
+                int loadedMarks = sheet.Marks.Count;
+                rows.Add(new FloorPlanRow(story, levelMm, sheet, true, story, sig, canAuto, loadedPanels, loadedLines, loadedMarks));
+            }
+            return rows;
+        }
+
+        private static string? ResolveStoryName(double levelMm, IReadOnlyDictionary<double, string>? byLevelMm)
+        {
+            if (byLevelMm == null || byLevelMm.Count == 0) return null;
+            if (byLevelMm.TryGetValue(levelMm, out string? exact)) return exact;
+            var near = byLevelMm.FirstOrDefault(kv => Math.Abs(kv.Key - levelMm) <= 5.0);
+            return string.IsNullOrWhiteSpace(near.Value) ? null : near.Value;
+        }
+
+        /// <summary>
+        /// Groups consecutive floors (ordered bottom-to-top) that share identical Global-axis geometry &amp; loads
+        /// onto one sheet named "TYPICAL FLOOR (&lt;low&gt; TO &lt;high&gt;)".
+        /// </summary>
+        internal static List<FloorPlanRow> ApplyFindTypicalFloors(IReadOnlyList<FloorPlanRow> rows, out int typicalGroupCount)
+        {
+            var asc = rows.OrderBy(r => r.LevelMm).ToList();
+            var updated = new FloorPlanRow[asc.Count];
+            typicalGroupCount = 0;
+            int i = 0;
+            while (i < asc.Count)
+            {
+                int j = i;
+                while (j + 1 < asc.Count &&
+                       asc[i].SupportsAutoGrouping &&
+                       asc[j + 1].SupportsAutoGrouping &&
+                       asc[i].Signature.Length > 0 &&
+                       string.Equals(asc[i].Signature, asc[j + 1].Signature, StringComparison.Ordinal))
+                {
+                    j++;
+                }
+                string sheetName = j > i
+                    ? $"TYPICAL FLOOR ({asc[i].StoryName} TO {asc[j].StoryName})"
+                    : asc[i].StoryName;
+                if (j > i) typicalGroupCount++;
+                for (int k = i; k <= j; k++)
+                    updated[k] = asc[k] with { SheetName = sheetName };
+                i = j + 1;
+            }
+            return updated.OrderByDescending(r => r.LevelMm).ToList();
+        }
+
+        /// <summary>
+        /// Manually assigns a shared sheet name to selected floors (at least 2).
+        /// Sets <paramref name="loadsDiffer"/> when grouped floors do not have identical verified signatures.
+        /// </summary>
+        internal static List<FloorPlanRow> ApplyGroupSelected(
+            IReadOnlyList<FloorPlanRow> rows,
+            IReadOnlySet<double> selectedLevelsMm,
+            string sheetName,
+            out bool loadsDiffer,
+            out string baseStoryName)
+        {
+            if (selectedLevelsMm == null || selectedLevelsMm.Count < 2)
+                throw new InvalidOperationException("Select two or more floor rows to group.");
+            string trimmed = sheetName?.Trim() ?? "";
+            if (trimmed.Length == 0)
+                throw new InvalidOperationException("Enter a non-empty sheet name for the grouped floors.");
+
+            var chosen = rows.Where(r => selectedLevelsMm.Contains(r.LevelMm)).OrderBy(r => r.LevelMm).ToList();
+            if (chosen.Count < 2)
+                throw new InvalidOperationException("At least two matching floor rows must be selected.");
+
+            baseStoryName = chosen[0].StoryName;
+            loadsDiffer = chosen.Any(r => !r.SupportsAutoGrouping) ||
+                          chosen.Select(r => r.Signature).Distinct(StringComparer.Ordinal).Count() > 1;
+
+            return rows.Select(r => selectedLevelsMm.Contains(r.LevelMm)
+                ? r with { SheetName = trimmed, Include = true }
+                : r).ToList();
+        }
+
+        internal static List<FloorPlanRow> ApplyUngroupAll(IReadOnlyList<FloorPlanRow> rows) =>
+            rows.Select(r => r with { SheetName = r.StoryName }).ToList();
+
+        internal static List<FloorPlanGroup> BuildFloorGroups(IReadOnlyList<FloorPlanRow> rows)
+        {
+            var included = rows.Where(r => r.Include).ToList();
+            var groups = new List<FloorPlanGroup>();
+            foreach (var grp in included.GroupBy(r => string.IsNullOrWhiteSpace(r.SheetName) ? r.StoryName : r.SheetName.Trim(),
+                StringComparer.OrdinalIgnoreCase))
+            {
+                var ordered = grp.OrderBy(r => r.LevelMm).ToList();
+                bool match = ordered.Count == 1 ||
+                             (ordered.All(r => r.SupportsAutoGrouping) &&
+                              ordered.Select(r => r.Signature).Distinct(StringComparer.Ordinal).Count() == 1);
+                string? warning = match
+                    ? null
+                    : $"MANUAL GROUP — LOADS OR LOCAL AXES DIFFER ACROSS STOREYS ({string.Join(", ", ordered.Select(f => f.StoryName))}); drawn from lowest floor ({ordered[0].StoryName}). Verify each level independently.";
+                groups.Add(new FloorPlanGroup(grp.Key, ordered, match, warning));
+            }
+            return groups.OrderByDescending(g => g.TopLevelMm).ToList();
+        }
+
+        private static Dictionary<double, string> TryReadStoryNames(cSapModel model)
+        {
+            var map = new Dictionary<double, string>();
+            try
+            {
+                var units = GravityUnits.From(model.GetPresentUnits());
+                int count = 0;
+                double baseZ = 0;
+                string[] names = [], similar = [];
+                double[] z = [], heights = [], spliceHeight = [];
+                bool[] master = [], splice = [];
+                int[] colours = [];
+                if (model.Story.GetStories_2(ref baseZ, ref count, ref names, ref z, ref heights, ref master,
+                    ref similar, ref splice, ref spliceHeight, ref colours) == 0 && count > 0 &&
+                    names?.Length == count && z?.Length == count)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (!string.IsNullOrWhiteSpace(names[i]) && double.IsFinite(z[i]))
+                            map.TryAdd(Level(z[i] * units.Metres), names[i]);
+                    }
+                }
+            }
+            catch
+            {
+                // Fallback gracefully to elevation labels on minimal fixtures without GetStories_2.
+            }
+            return map;
+        }
+
+        internal static DiagramBundle ReadBundle(cSapModel model, IReadOnlySet<string>? selected = null)
+        {
+            var capture = ReportSource.Read(model);
+            var sheets = ReadSheets(model, out int omitted, selected);
+            var storyMap = TryReadStoryNames(model);
+            if (capture != ReportSource.Read(model))
+                throw new InvalidOperationException("Model source changed during diagram capture.");
+
+            var floorRows = BuildFloorRows(sheets.Where(s => s.LevelMm.HasValue).ToList(), storyMap);
+            var walls = sheets.Where(s => !s.LevelMm.HasValue).ToList();
+            return new DiagramBundle(capture, omitted, floorRows, walls, selected);
+        }
+
+        internal static string BuildDxfFromBundle(
+            DiagramBundle bundle,
+            IReadOnlyList<FloorPlanRow> floorRows,
+            bool includeWalls = true,
+            IReadOnlyList<CadPreviewUnderlay>? cad = null,
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null)
+        {
+            if (review != null && cad?.Count > 0)
+                throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
+
+            var groups = BuildFloorGroups(floorRows);
+            var walls = includeWalls ? bundle.Walls : [];
+            if (groups.Count == 0 && walls.Count == 0)
+                throw new InvalidOperationException("Tick at least one floor or include wall elevations before exporting.");
+
+            var allSheets = floorRows.Select(r => r.Sheet).Concat(bundle.Walls).ToList();
+            var reviewed = Overlay(allSheets, review);
+            var overlays = (cad ?? []).ToDictionary(c => c.LevelMm);
+            if (overlays.Keys.Any(level => !allSheets.Any(s => s.LevelMm == level)))
+                throw new InvalidDataException("DXF underlay has no matching plan level.");
+
+            var renderGroups = new List<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)>();
+            foreach (var g in groups)
+            {
+                bool hasOverlay = g.Floors.Any(f => overlays.ContainsKey(f.LevelMm) || (reviewed != null && f.LevelMm == reviewed.LevelMm));
+                if (hasOverlay && g.Floors.Count > 1)
+                {
+                    foreach (var f in g.Floors.OrderByDescending(x => x.LevelMm))
+                        renderGroups.Add(($"{f.StoryName} | EL {N(f.ElevationM)} m", [f.Sheet], true, null));
+                }
+                else
+                {
+                    string title = g.Floors.Count == 1
+                        ? $"{g.SheetName} | EL {N(g.Floors[0].ElevationM)} m"
+                        : $"{g.SheetName} | Storeys: {string.Join(", ", g.Floors.Select(f => $"{f.StoryName} ({N(f.ElevationM)} m)"))}";
+                    renderGroups.Add((title, g.Floors.Select(f => f.Sheet).ToList(), g.LoadsMatch, g.Warning));
+                }
+            }
+            foreach (var wall in walls)
+                renderGroups.Add((wall.Title, [wall], true, null));
+
+            return RenderDxfGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, overlays, cad, reviewed);
+        }
+
+        internal static string BuildPrintSheetsFromBundle(
+            DiagramBundle bundle,
+            IReadOnlyList<FloorPlanRow> floorRows,
+            bool includeWalls = true,
+            PageLayout? page = null,
+            ReportHeader? titleBlock = null,
+            IReadOnlyList<PlanUnderlay>? underlays = null,
+            IReadOnlyList<CadPreviewUnderlay>? cad = null,
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null)
+        {
+            if (review != null && cad?.Count > 0)
+                throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
+
+            var groups = BuildFloorGroups(floorRows);
+            var walls = includeWalls ? bundle.Walls : [];
+            if (groups.Count == 0 && walls.Count == 0)
+                throw new InvalidOperationException("Tick at least one floor or include wall elevations before exporting.");
+
+            var allSheets = floorRows.Select(r => r.Sheet).Concat(bundle.Walls).ToList();
+            var reviewed = Overlay(allSheets, review);
+            var overlays = (underlays ?? []).ToDictionary(u => u.LevelMm);
+            var cadOverlays = (cad ?? []).ToDictionary(u => u.LevelMm);
+            if (overlays.Keys.Concat(cadOverlays.Keys).Any(level => !allSheets.Any(s => s.LevelMm == level)))
+                throw new InvalidDataException("An underlay storey has no matching plan level.");
+
+            var renderGroups = new List<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)>();
+            foreach (var g in groups)
+            {
+                bool hasOverlay = g.Floors.Any(f => overlays.ContainsKey(f.LevelMm) || cadOverlays.ContainsKey(f.LevelMm) || (reviewed != null && f.LevelMm == reviewed.LevelMm));
+                if (hasOverlay && g.Floors.Count > 1)
+                {
+                    foreach (var f in g.Floors.OrderByDescending(x => x.LevelMm))
+                        renderGroups.Add(($"{f.StoryName} | EL {N(f.ElevationM)} m", [f.Sheet], true, null));
+                }
+                else
+                {
+                    string title = g.Floors.Count == 1
+                        ? $"{g.SheetName} | EL {N(g.Floors[0].ElevationM)} m"
+                        : $"{g.SheetName} | Storeys: {string.Join(", ", g.Floors.Select(f => $"{f.StoryName} ({N(f.ElevationM)} m)"))}";
+                    renderGroups.Add((title, g.Floors.Select(f => f.Sheet).ToList(), g.LoadsMatch, g.Warning));
+                }
+            }
+            foreach (var wall in walls)
+                renderGroups.Add((wall.Title, [wall], true, null));
+
+            return RenderPrintGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, page ?? new PageLayout(), titleBlock, overlays, cadOverlays, reviewed);
+        }
+
         private static string GroupTitle(List<Sheet> group)=>group.Count==1?group[0].Title:
             "TYPICAL PLAN | Levels (m) "+string.Join(", ",group.Select(s=>N(s.LevelMm!.Value/1000)));
-        private static string ObjectNames(List<Sheet> group,Func<Sheet,string> name)=>string.Join(" / ",
-            group.Select(s=>group.Count==1?name(s):N(s.LevelMm!.Value/1000)+" m: "+name(s)));
+        private static string ObjectNames(List<Sheet> group, Func<Sheet, string?> name, bool loadsMatch = true)
+        {
+            if (group.Count == 1 || !loadsMatch) return name(group[0]) ?? "";
+            return string.Join(" / ", group.Select(s => N(s.LevelMm!.Value / 1000) + " m: " + (name(s) ?? "")));
+        }
 
         public static string BuildDxf(cSapModel model, out int omitted, IReadOnlySet<string>? selected = null,
             IReadOnlyList<CadPreviewUnderlay>? cad = null, Func<IReadOnlyDictionary<double,IReadOnlyCollection<CadUnderlay.Point>>,CadUnderlay.Registration>? review = null)
@@ -255,25 +596,42 @@ namespace CSiNET8PluginExample1
             if(review!=null && cad?.Count>0)throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
             var reviewed=Overlay(sheets,review);
             if(capture!=ReportSource.Read(model)) throw new InvalidOperationException("Model source changed during diagram capture.");
+            var overlays=(cad??[]).ToDictionary(c=>c.LevelMm);
+            if(overlays.Keys.Any(level=>!sheets.Any(s=>s.LevelMm==level)))throw new InvalidDataException("DXF underlay has no matching plan level.");
+            var groups=GroupSheets(sheets).SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&(overlays.ContainsKey(s.LevelMm.Value)||reviewed!=null&&s.LevelMm==reviewed.LevelMm))
+                ?g.Select(s=>new List<Sheet>{s}):new[]{g})
+                .OrderBy(g=>sheets.FindIndex(s=>s.Title==g[0].Title))
+                .Select(g=>(GroupTitle(g), g, true, (string?)null))
+                .ToList();
+            return RenderDxfGroups(capture, omitted, selected, groups, overlays, cad, reviewed);
+        }
+
+        private static string RenderDxfGroups(
+            ReportSource capture,
+            int omitted,
+            IReadOnlySet<string>? selected,
+            IReadOnlyList<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)> groups,
+            Dictionary<double, CadPreviewUnderlay> overlays,
+            IReadOnlyList<CadPreviewUnderlay>? cad,
+            CadUnderlay.Registration? reviewed)
+        {
             var dxf = new StringBuilder();
             AddHeader(dxf);
             AddLayers(dxf, cad, reviewed!=null);
             Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "ENTITIES");
             double rowY = 0;
-            var overlays=(cad??[]).ToDictionary(c=>c.LevelMm);
-            if(overlays.Keys.Any(level=>!sheets.Any(s=>s.LevelMm==level)))throw new InvalidDataException("DXF underlay has no matching plan level.");
-            var groups=GroupSheets(sheets).SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&(overlays.ContainsKey(s.LevelMm.Value)||reviewed!=null&&s.LevelMm==reviewed.LevelMm))
-                ?g.Select(s=>new List<Sheet>{s}):new[]{g});
-            foreach (var group in groups.OrderBy(g=>sheets.FindIndex(s=>s.Title==g[0].Title)))
+            foreach (var (groupTitle, group, loadsMatch, warning) in groups)
             {
                 var sheet=group[0];
                 bool wall = sheet.LevelMm is null;
                 var overlay=sheet.LevelMm is double level&&overlays.TryGetValue(level,out var c)?c:null;
                 var points = WithOverlay(sheet,reviewed).Concat(overlay?.Paths.SelectMany(p=>p.Points)??[]).ToArray();
+                if (points.Length == 0) continue;
                 double shiftX = -points.Min(p => p.X);
                 double shiftY = rowY - points.Min(p => p.Y);
                 double scheduleX = points.Max(p => p.X) + shiftX + 500;
                 double lineY = rowY;
+                if (!string.IsNullOrWhiteSpace(warning)) { AddText(dxf, warning, scheduleX, lineY, 150, "TITLE"); lineY += 250; }
                 foreach(var l in OverlayLines(sheet,reviewed))
                 {
                     Pair(dxf,0,"LINE"); Pair(dxf,100,"AcDbEntity"); Pair(dxf,8,"CAD_UNDERLAY_REVIEW");
@@ -307,7 +665,7 @@ namespace CSiNET8PluginExample1
                             panel.Points.Average(p => p.Y) + shiftY, 180, "LOADTEXT");
                     foreach (var load in panel.Labels(selected != null))
                     {
-                        AddText(dxf, wall ? load : $"{ObjectNames(group,s=>s.Panels[pi].Name)} | {load}", scheduleX, lineY, 150, "LOADTEXT");
+                        AddText(dxf, wall ? load : $"{ObjectNames(group, s => pi < s.Panels.Length ? s.Panels[pi].Name : null, loadsMatch)} | {load}", scheduleX, lineY, 150, "LOADTEXT");
                         lineY += 250;
                     }
                 }
@@ -321,7 +679,7 @@ namespace CSiNET8PluginExample1
                     Pair(dxf, 11, N(line.X2 + shiftX)); Pair(dxf, 21, N(line.Y2 + shiftY));
                     if (!loaded) continue;
                     AddText(dxf, line.Name, (line.X1 + line.X2) / 2 + shiftX, (line.Y1 + line.Y2) / 2 + shiftY, 130, "LINELOAD");
-                    AddText(dxf, ObjectNames(group,s=>s.Lines[li].Name) + " | " + line.Label, scheduleX, lineY, 150, "LOADTEXT");
+                    AddText(dxf, ObjectNames(group, s => li < s.Lines.Count ? s.Lines[li].Name : null, loadsMatch) + " | " + line.Label, scheduleX, lineY, 150, "LOADTEXT");
                     lineY += 250;
                 }
                 foreach (var markGroup in sheet.Marks.GroupBy(m => (m.Name, m.X, m.Y)))
@@ -334,12 +692,12 @@ namespace CSiNET8PluginExample1
                     foreach (var mark in markGroup)
                     {
                         int mi=sheet.Marks.IndexOf(mark);
-                        AddText(dxf, ObjectNames(group,s=>s.Marks[mi].Name) + " | " + mark.Label, scheduleX, lineY, 150, "LOADTEXT");
+                        AddText(dxf, ObjectNames(group, s => mi < s.Marks.Count ? s.Marks[mi].Name : null, loadsMatch) + " | " + mark.Label, scheduleX, lineY, 150, "LOADTEXT");
                         lineY += 250;
                     }
                 }
                 rowY = Math.Max(points.Max(p => p.Y) + shiftY, lineY) + 700;
-                AddText(dxf, GroupTitle(group), 0, rowY, 300, "TITLE");
+                AddText(dxf, groupTitle, 0, rowY, 300, "TITLE");
                 rowY += 1100;
             }
 
@@ -374,19 +732,36 @@ namespace CSiNET8PluginExample1
             // Separate sheets when a plan has an underlay, even if their structural loads match.
             groups=groups.SelectMany(g=>g.Any(s=>s.LevelMm.HasValue&&(overlays.ContainsKey(s.LevelMm.Value)||cadOverlays.ContainsKey(s.LevelMm.Value)||reviewed!=null&&s.LevelMm==reviewed.LevelMm))
                 ?g.Select(s=>new List<Sheet>{s}):new[]{g}).ToList();
+            var renderGroups = groups.Select(g => (GroupTitle(g), g, true, (string?)null)).ToList();
+            return RenderPrintGroups(capture, omitted, selected, renderGroups, new PageLayout("A4", true), null, overlays, cadOverlays, reviewed);
+        }
 
-            var html = new StringBuilder("""
+        private static string RenderPrintGroups(
+            ReportSource capture,
+            int omitted,
+            IReadOnlySet<string>? selected,
+            IReadOnlyList<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)> groups,
+            PageLayout page,
+            ReportHeader? titleBlock,
+            Dictionary<double, PlanUnderlay> overlays,
+            Dictionary<double, CadPreviewUnderlay> cadOverlays,
+            CadUnderlay.Registration? reviewed)
+        {
+            string pageCss = ReportPageLayout.CssPageRule(page.Paper, page.Landscape, 12.0);
+            var html = new StringBuilder($$$"""
                 <!doctype html><html lang="en"><meta charset="utf-8"><title>ETABS loading diagrams</title>
                 <style>
                 body{margin:auto;max-width:1050px;background:#e7edf2;color:#18324a;font:14px/1.4 Arial,sans-serif}
                 button{margin:1rem 0;padding:.75rem 1rem;background:#145179;color:white;border:0;cursor:pointer}
                 section{background:white;padding:2rem;margin-bottom:1rem;overflow-wrap:anywhere}
+                .tb{display:flex;justify-content:space-between;align-items:center;border:1px solid #b2c3d0;padding:.6rem .9rem;margin-bottom:.8rem;background:#f7fafc;font-size:12px}
+                .warn{border-left:4px solid #c27803;background:#fff8e7;padding:.6rem .9rem;margin:.6rem 0;color:#723b13;font-weight:bold}
                 h1{margin:0;font-size:1.4em}small{color:#436276}svg{width:100%;height:360px;margin:1rem 0}
                 polygon{stroke:#17527a;fill:#f1f7fc;fill-opacity:.35;stroke-width:1.3}text{fill:#123952;font:bold 13px Arial}
                 polygon.opening{fill:white;stroke:#a43b43;stroke-dasharray:6 3}
                 table{width:100%;border-collapse:collapse}th,td{padding:.4em;text-align:left;border-bottom:1px solid #b2c3d0}
                 th{border-top:2px solid #17527a}tr{break-inside:avoid}thead{display:table-header-group}
-                @page{size:A4 landscape;margin:12mm}
+                {{{pageCss}}}
                 @media print{body{background:white;font-size:10pt}button{display:none}section{margin:0;padding:0}
                 section+section{break-before:page}svg{height:90mm;break-inside:avoid}}
                 </style><body><button onclick="window.print()">Print / Save as PDF</button>
@@ -394,11 +769,29 @@ namespace CSiNET8PluginExample1
             static string H(string text) => WebUtility.HtmlEncode(text);
             for (int i = 0; i < groups.Count; i++)
             {
-                var group = groups[i];
+                var (title, group, loadsMatch, warning) = groups[i];
                 var sheet = group[0];
-                var title=GroupTitle(group);
-                html.Append($"<section><small>ETABS / LOADING DIAGRAMS &nbsp; {i + 1} of {groups.Count}</small>")
-                    .Append($"<h1>{H(title)}</h1>");
+                html.Append($"<section><small>ETABS / LOADING DIAGRAMS &nbsp; {i + 1} of {groups.Count} &nbsp; ({H(ReportPageLayout.NormalizePaper(page.Paper))} {(page.Landscape ? "Landscape" : "Portrait")})</small>");
+                if (titleBlock != null)
+                {
+                    html.Append("<div class='tb'><div>");
+                    if (titleBlock.Logo is { } logo)
+                        html.Append($"<img style='max-height:42px;margin-right:10px;vertical-align:middle' alt='{H(logo.Caption)}' src='{logo.DataUri}'/>");
+                    if (!string.IsNullOrWhiteSpace(titleBlock.Company))
+                        html.Append($"<strong>{H(titleBlock.Company)}</strong>");
+                    html.Append("</div><div>");
+                    var meta = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(titleBlock.Project)) meta.Add($"Project: {titleBlock.Project}");
+                    if (!string.IsNullOrWhiteSpace(titleBlock.Client)) meta.Add($"Client: {titleBlock.Client}");
+                    if (!string.IsNullOrWhiteSpace(titleBlock.Reference)) meta.Add($"Ref: {titleBlock.Reference}");
+                    if (!string.IsNullOrWhiteSpace(titleBlock.Revision)) meta.Add($"Rev: {titleBlock.Revision}");
+                    if (!string.IsNullOrWhiteSpace(titleBlock.Author)) meta.Add($"By: {titleBlock.Author}");
+                    html.Append(H(string.Join("  |  ", meta)));
+                    html.Append("</div></div>");
+                }
+                html.Append($"<h1>{H(title)}</h1>");
+                if (!string.IsNullOrWhiteSpace(warning))
+                    html.Append($"<div class='warn'>{H(warning)}</div>");
                 if (selected != null)
                     html.Append($"<b>Selected patterns · {string.Join(", ", selected.Order().Select(H))}</b>");
                 html.Append($"<p>Unsupported areas omitted across model: {omitted}. ")
@@ -415,12 +808,13 @@ namespace CSiNET8PluginExample1
                 if (sheet.Panels.Length > 0)
                 {
                     html.Append("<table><thead><tr><th>Mark</th><th>ETABS area")
-                        .Append(group.Count > 1 ? " by level (m)" : "")
+                        .Append(group.Count > 1 && loadsMatch ? " by level (m)" : "")
                         .Append("</th><th>Uniform assignments and named load-set rows</th></tr></thead><tbody>");
                     for (int j = 0; j < sheet.Panels.Length; j++)
                     {
-                        var names = group.Select(s => (group.Count == 1 ? "" : N(s.LevelMm!.Value / 1000) + " m → ") +
-                            H(s.Panels[j].Name));
+                        IEnumerable<string> names = group.Count > 1 && loadsMatch
+                            ? group.Select(s => N(s.LevelMm!.Value / 1000) + " m → " + H(s.Panels[j].Name))
+                            : [H(sheet.Panels[j].Name)];
                         html.Append($"<tr><td>{j + 1}</td><td>{string.Join("<br>", names)}</td>")
                             .Append($"<td>{string.Join("<br>", sheet.Panels[j].Labels(selected != null).Select(H))}</td></tr>");
                     }
@@ -431,14 +825,14 @@ namespace CSiNET8PluginExample1
                     html.Append("<table><thead><tr><th>Frame</th><th>Distributed force or moment • start to end</th></tr></thead><tbody>");
                     for(int j=0;j<sheet.Lines.Count;j++)
                         if(sheet.Lines[j].Label.Length>0)
-                            html.Append($"<tr><td>{H(ObjectNames(group,s=>s.Lines[j].Name))}</td><td>{H(sheet.Lines[j].Label)}</td></tr>");
+                            html.Append($"<tr><td>{H(ObjectNames(group, s => j < s.Lines.Count ? s.Lines[j].Name : null, loadsMatch))}</td><td>{H(sheet.Lines[j].Label)}</td></tr>");
                     html.Append("</tbody></table>");
                 }
                 if (sheet.Marks.Count > 0)
                 {
                     html.Append("<table><thead><tr><th>Object</th><th>Concentrated force or moment</th></tr></thead><tbody>");
                     for(int j=0;j<sheet.Marks.Count;j++)
-                        html.Append($"<tr><td>{H(ObjectNames(group,s=>s.Marks[j].Name))}</td><td>{H(sheet.Marks[j].Label)}</td></tr>");
+                        html.Append($"<tr><td>{H(ObjectNames(group, s => j < s.Marks.Count ? s.Marks[j].Name : null, loadsMatch))}</td><td>{H(sheet.Marks[j].Label)}</td></tr>");
                     html.Append("</tbody></table>");
                 }
                 html.Append("</section>");

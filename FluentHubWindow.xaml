@@ -20,15 +20,29 @@
         <DockPanel Grid.Row="0" Background="{DynamicResource PluginSurface}" Margin="0,0,0,4" LastChildFill="True"><CheckBox DockPanel.Dock="Right" x:Name="ThemeToggle" Content="Dark theme" IsChecked="True" Checked="OnThemeToggled" Unchecked="OnThemeToggled" VerticalAlignment="Center" Margin="10,7,16,7" /><TextBlock Margin="16,8,12,8" Text="OptiStruct | EtabsHelper Engineering Workspace" FontWeight="SemiBold" TextWrapping="Wrap" /></DockPanel>
 
         <!-- Live ETABS Model Status Banner -->
-        <Border Grid.Row="1" Margin="16,4,16,8" Padding="12,8" Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4"><StackPanel><TextBlock x:Name="StatusBannerTitle" Text="ETABS Model Status" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock x:Name="StatusBannerMessage" Text="Initializing EtabsHelper session..." Foreground="{DynamicResource PluginMuted}" TextWrapping="Wrap"/></StackPanel></Border>
+        <Border Grid.Row="1" Margin="16,4,16,8" Padding="12,8" Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button x:Name="BtnChangeModel" Content="Change model…" Padding="10,4" Margin="0,0,6,0" Click="BtnChangeModel_Click" ToolTip="Connect or switch to another running ETABS model (by PID) without restarting EtabsHelper." />
+                    <Button x:Name="BtnTitleBlock" Content="Title block &amp; format…" Padding="10,4" Click="BtnTitleBlock_Click" ToolTip="Edit saved company logo, Title Block fields, paper layout and number format." />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock x:Name="StatusBannerTitle" Text="ETABS Model Status" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="StatusBannerMessage" Text="Initializing EtabsHelper session..." Foreground="{DynamicResource PluginMuted}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
 
         <!-- Live Model Telemetry KPI Strip -->
         <UniformGrid Grid.Row="2" Columns="4" Margin="16,0,16,10">
             <Border Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="4" Margin="0,0,8,0" Padding="12">
                 <StackPanel>
-                    <TextBlock Text="ACTIVE ETABS MODEL" FontSize="11" FontWeight="SemiBold" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="KpiConnDot" Width="8" Height="8" Fill="#94A3B8" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="ACTIVE ETABS MODEL" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
                     <TextBlock x:Name="KpiModelName" Text="Offline Mode" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="KpiModelLock" Text="No live model attached" FontSize="11" Margin="0,2,0,0" />
+                    <TextBlock x:Name="KpiModelLock" Text="No live model attached" FontSize="11" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Border>
 
@@ -59,7 +73,7 @@
 
         <Grid Grid.Row="3" Grid.RowSpan="2" Margin="16,0,16,8">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="190"/>
+                <ColumnDefinition Width="196"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Border Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,12,0">
@@ -67,12 +81,14 @@
                     <StackPanel DockPanel.Dock="Bottom">
                         <Button Content="Refresh model" Margin="0,5,0,6" Click="BtnRefresh_Click" />
                         <Button Content="Classic workspace" Click="BtnOpenClassicWorkspace_Click" />
-                        <TextBlock Margin="0,10,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource PluginMuted}" Text="Results and write eligibility are verified inside each tool."/>
+                        <TextBlock Margin="0,8,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource PluginMuted}" Text="Results and write eligibility are verified inside each tool."/>
                     </StackPanel>
-                    <StackPanel>
-                        <TextBlock Text="WORKFLOWS" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,12" Foreground="{DynamicResource PluginMuted}"/>
-                        <StackPanel x:Name="CategoryPanel" Orientation="Vertical"/>
-                    </StackPanel>
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="WORKFLOWS" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,10" Foreground="{DynamicResource PluginMuted}"/>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="CategoryPanel" Orientation="Vertical"/>
+                        </ScrollViewer>
+                    </DockPanel>
                 </DockPanel>
             </Border>
             <Grid Grid.Column="1">
@@ -95,7 +111,7 @@
                 </Border>
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
-                                                <StackPanel x:Name="HomeDashboard" Visibility="Collapsed">
+                        <StackPanel x:Name="HomeDashboard" Visibility="Collapsed">
                             <Border Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="18" Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Text="Analysis and results" FontSize="18" FontWeight="SemiBold"/>
@@ -105,8 +121,13 @@
                             </Border>
                             <Border Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="18">
                                 <StackPanel>
-                                    <TextBlock Text="Engineering evidence" FontSize="18" FontWeight="SemiBold"/>
-                                    <TextBlock Text="Reports are prepared in the Reports section. No session-wide report history is available here; a tool opening does not count as a result." TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <TextBlock Text="Combined reports &amp; Title Block" FontSize="18" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="SessionReportSummary" Text="No results captured yet in this session." TextWrapping="Wrap" Margin="0,8,0,0"/>
+                                    <TextBlock x:Name="TitleBlockSummary" Text="Title block: not configured yet." Foreground="{DynamicResource PluginMuted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                        <Button Content="Open Report Composer…" Margin="0,0,8,0" Padding="12,5" Click="BtnOpenReports_Click"/>
+                                        <Button Content="Edit Title Block &amp; Logo…" Padding="12,5" Click="BtnTitleBlock_Click"/>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
