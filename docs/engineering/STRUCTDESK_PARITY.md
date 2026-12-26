@@ -1,5 +1,7 @@
 # StructDeskETABS Functional Parity Audit & Consolidated Status
 
+> This earlier assessment reflects its own source revision. See the [current 22-tool comparison](STRUCTDESK_MENU_COMPARISON.md) for the local folder layout, newer features, tested differences and remaining gaps.
+
 **Reference Repository:** `https://github.com/mdvaleed7/StructDeskETABS` (HEAD `32adb15`, 22 toolkit modules in `ToolkitForm.cs`)  
 **Production Plugin:** **OptiStruct ETABS Helper** (`EtabsHelper.Plugin.dll` — 8 Hub categories, 45 unique routes)  
 **Machine-Readable Ledger:** [`feature_parity_ledger.json`](feature_parity_ledger.json)

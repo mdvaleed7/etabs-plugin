@@ -23,7 +23,7 @@ bld/
 # Installer build outputs & proprietary CSI binaries (never commit)
 dist/
 References/
-src/Installer/Payload/
+installer/Desktop/Payload/
 ETABSv1.dll
 CSiAPIv1.dll
 SAFEv1.dll
