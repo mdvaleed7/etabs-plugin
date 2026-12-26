@@ -20,7 +20,7 @@ internal sealed class MixedPerimeterForm:Form
     internal Result? AcceptedResult {get;private set;}
     internal Settings? AcceptedSettings {get;private set;}
     private Settings? builtSettings;
-    internal MixedPerimeterForm(Geometry geometry,int[] bars,string sourceBasis,string? acceptLabel=null)
+    internal MixedPerimeterForm(Geometry geometry,int[] bars,string sourceBasis,string? acceptLabel=null,Settings? saved=null)
     {
         this.geometry=geometry;diameters=bars.ToArray();if(acceptLabel!=null)use.Text=acceptLabel;source.Text=sourceBasis;Text="Reviewed mixed perimeter cage — column / wall boundary";
         Size=new(1320,780);MinimumSize=new(880,580);StartPosition=FormStartPosition.CenterParent;
@@ -42,7 +42,7 @@ internal sealed class MixedPerimeterForm:Form
         Field("Outer hoop cut mm (optional)",hoopCut);Field("Hoop cut basis",hoopEvidence);
         bar.SetFlowBreak(hoopEvidence,true);
         var build=new Button{Text="Build reviewed geometry",AutoSize=true};bar.Controls.AddRange([reviewed,build,export,qty,use]);
-        assign.Click+=(_,_)=>{try{var rows=main.SelectedRows.Cast<DataGridViewRow>().Select(r=>r.Index).ToArray();if(rows.Length==0||chosen.SelectedItem is not int value)throw new InvalidDataException("Select bars on drawing or grid and a new diameter.");foreach(int i in rows){diameters[i]=value;main.Rows[i].Cells[4].Value="";main.Rows[i].Cells[5].Value="";}Dirty();Preview(true);}catch(Exception ex){status.Text=ex.Message;}};
+        assign.Click+=(_,_)=>{try{var rows=main.SelectedRows.Cast<DataGridViewRow>().Select(r=>r.Index).ToArray();if(rows.Length==0||chosen.SelectedItem is not int value)throw new InvalidDataException("Select bars on drawing or grid and a new diameter.");foreach(int i in rows){diameters[i]=value;main.Rows[i].Cells[4].Value="";main.Rows[i].Cells[5].Value="";}hoopCut.Clear();hoopEvidence.Clear();Dirty();Preview(true);}catch(Exception ex){status.Text=ex.Message;}};
         all.Click+=(_,_)=>main.SelectAll();
         canvas.MouseClick+=(_,e)=>{if(cage==null)return;var p=cage.Points.Select((v,i)=>(Index:i,Distance:double.Hypot(Project(v.X,v.Y).X-e.X,Project(v.X,v.Y).Y-e.Y))).MinBy(v=>v.Distance);if(p.Distance<=Math.Max(14,diameters[p.Index]*Scale()/2+5)){if((ModifierKeys&Keys.Control)==0)main.ClearSelection();main.Rows[p.Index].Selected=!main.Rows[p.Index].Selected;canvas.Invalidate();}};
         canvas.Paint+=(_,e)=>PaintSection(e.Graphics);canvas.Resize+=(_,_)=>canvas.Invalidate();main.SelectionChanged+=(_,_)=>canvas.Invalidate();
@@ -53,7 +53,28 @@ internal sealed class MixedPerimeterForm:Form
         use.Click+=(_,_)=>{if(result!=null){AcceptedDiameters=diameters.ToArray();AcceptedResult=result;AcceptedSettings=builtSettings;DialogResult=DialogResult.OK;Close();}};
         Controls.AddRange([tabs,bar,status]);
         filling=true;foreach(int dia in diameters)main.Rows.Add(main.Rows.Count+1,dia);filling=false;
+        if(saved!=null)
+        {
+            if(tieMode.Items.Contains(saved.TieMode))tieMode.SelectedItem=saved.TieMode;
+            tieDia.Text=(saved.CrossTieDia??geometry.Hoop).ToString(CultureInfo.CurrentCulture);
+        }
         Preview(true);
+        if(saved!=null&&cage!=null)
+        {
+            min.Text=saved.MinClear.ToString("R");endCover.Text=saved.EndCover.ToString("R");
+            first.Text=saved.FirstOffset.ToString("R");last.Text=saved.LastOffset.ToString("R");
+            density.Text=saved.Density.ToString("R");hoopCut.Text=saved.HoopCut.Length?.ToString("R")??"";hoopEvidence.Text=saved.HoopCut.Evidence;
+            void LoadCuts(DataGridView grid,Cut[] cuts,int col)
+            {
+                if(grid.Rows.Count!=cuts.Length)throw new InvalidDataException("Stored cut count changed.");
+                for(int i=0;i<cuts.Length;i++)
+                {
+                    grid.Rows[i].Cells[col].Value=cuts[i].Length?.ToString("R");
+                    grid.Rows[i].Cells[col+1].Value=cuts[i].Evidence;
+                }
+            }
+            LoadCuts(main,saved.MainCuts,4);LoadCuts(ties,saved.TieCuts,3);
+        }
     }
     private static DataGridView Grid(bool ro=false)=>new(){Dock=DockStyle.Fill,ReadOnly=ro,AllowUserToAddRows=false,AllowUserToDeleteRows=false,RowHeadersVisible=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
     private void Clear(){result=null;builtSettings=null;schedule.DataSource=null;export.Enabled=qty.Enabled=use.Enabled=false;}

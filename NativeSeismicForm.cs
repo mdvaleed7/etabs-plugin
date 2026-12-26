@@ -25,8 +25,10 @@ internal sealed class NativeSeismicForm : Form
         bar.Controls.Add(new Label{Text="Native IS 1893:2016 table",AutoSize=true,Margin=new(5,8,2,0)});
         bar.Controls.Add(tables);
         var inspect=new Button{Text="Read template fields",AutoSize=true};var preview=new Button{Text="Preview patterns",AutoSize=true};
-        bar.Controls.AddRange([inspect,preview,apply]);Controls.AddRange([fields,grid,status,bar]);
-        foreach(string c in new[]{"Existing template pattern","New pattern and case","Optional numeric overrides (field=value;...)"})grid.Columns.Add(c,c);
+        var periods=new Button{Text="Edit existing periods…",AutoSize=true};
+        periods.Click+=(_,_)=>Run(()=>{grid.EndEdit();Reset();EditPeriods();});
+        bar.Controls.AddRange([inspect,preview,apply,periods]);Controls.AddRange([fields,grid,status,bar]);
+        foreach(string c in new[]{"Existing template pattern","New pattern and case","Overrides (field=value) or existing period (s)"})grid.Columns.Add(c,c);
         void Reset(){native=null;definitions=null;source=null;requests=[];apply.Enabled=false;}
         grid.CellBeginEdit+=(_,_)=>Reset();grid.CellValueChanged+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();
         tables.SelectedIndexChanged+=(_,_)=>Reset();
@@ -119,6 +121,46 @@ internal sealed class NativeSeismicForm : Form
         }
         return result.ToArray();
     }
+    internal static Table PeriodChanges(Table t,(string Name,double Seconds)[] edits)
+    {
+        int name=NameField(t),kind=Array.IndexOf(t.Fields,"PeriodType"),period=Array.IndexOf(t.Fields,"UserT");
+        if(name<0||kind<0||period<0||!t.Importable[period]||t.Units[period].ToLowerInvariant() is not ("sec" or "s" or "seconds")||
+           edits.Length==0||edits.Select(e=>e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=edits.Length)
+            throw new InvalidDataException("Need an editable UserT in seconds and one unique row per selected pattern.");
+        var rows=t.Rows.Select(r=>(string[])r.Clone()).ToArray();
+        foreach(var e in edits)
+        {
+            var template=TemplateRow(t,name,e.Name);
+            if(string.IsNullOrWhiteSpace(e.Name)||template[name]!=e.Name||!double.IsFinite(e.Seconds)||e.Seconds<=0||
+                Normal(template[kind]) is not ("user" or "userdefined" or "userperiod" or "userspecified"))
+                throw new InvalidDataException("Use an exact existing user-period pattern and positive finite seconds.");
+            foreach(var r in rows.Where(r=>r[name]==e.Name))r[period]=e.Seconds.ToString("R",CultureInfo.InvariantCulture);
+        }
+        return t with{Rows=rows};
+    }
+    private void EditPeriods()
+    {
+        string key=tables.Text;
+        if(key!="Load Pattern Definitions - Auto Seismic - IS 1893 2016")throw new InvalidDataException("Select the IS 1893 2016 seismic table.");
+        var saved=ReportSource.Read(model);ModelWriteGuard.Model(model,saved);
+        var before=EccentricityWriteForm.ReadTable(model,key);
+        var changes=grid.Rows.Cast<DataGridViewRow>().Where(r=>!r.IsNewRow).Select(r=>{
+            string Cell(int i)=>r.Cells[i].Value?.ToString()?.Trim()??"";
+            if(Cell(1)!=""||!double.TryParse(Cell(2),NumberStyles.Float,CultureInfo.InvariantCulture,out double seconds))
+                throw new InvalidDataException("Enter existing pattern in column one, leave column two empty and enter period in seconds in column three.");
+            return (Name:Cell(0),Seconds:seconds);
+        }).ToArray();
+        var after=PeriodChanges(before,changes);
+        int p=Array.IndexOf(before.Fields,"UserT");
+        fields.Text=string.Join(Environment.NewLine,changes.Select(e=>$"{e.Name}   {TemplateRow(before,NameField(before),e.Name)[p]} → {e.Seconds:R} s"));
+        if(MessageBox.Show(this,fields.Text+"\n\nUpdate these existing user periods? Other pending table edits may apply. Partial changes can remain on failure.",
+            "Confirm period changes",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        ModelWriteGuard.Model(model,saved);
+        ModelWriteGuard.Require(saved==ReportSource.Read(model)&&EccentricityWriteForm.Same(before,EccentricityWriteForm.ReadTable(model,key)),"Source or table changed.");
+        EccentricityWriteForm.Import(model,key,before,after.Rows);
+        ModelWriteGuard.Require(EccentricityWriteForm.Same(after,EccentricityWriteForm.ReadTable(model,key)),"Period table readback differs. Inspect ETABS.");
+        status.Text="Period table matched on readback. Reanalyse before using results.";
+    }
     private void Write()
     {
         var s=source??throw new InvalidOperationException("Preview first.");var old=native!;var defs=definitions!;
@@ -143,7 +185,7 @@ internal sealed class NativeSeismicForm : Form
             var template=rows.Single(x=>Equal(x[dn],r.Template));var dest=rows.Single(x=>Equal(x[dn],r.Name));
             dest[da]=template[da];
         }
-        Import(definitionKey,current,rows);
+        EccentricityWriteForm.Import(model,definitionKey,current,rows);
         foreach(var r in requests)
         {
             string code="";ModelWriteGuard.Check(model.LoadPatterns.GetAutoSeismicCode(r.Name,ref code),"Read new auto code");
@@ -163,7 +205,7 @@ internal sealed class NativeSeismicForm : Form
                 dest[i]=r.Values.GetValueOrDefault(i,template[i]);
             }
         }
-        Import(table,current,rows);
+        EccentricityWriteForm.Import(model,table,current,rows);
         var actual=EccentricityWriteForm.ReadTable(model,table);
         ModelWriteGuard.Require(actual.Fields.SequenceEqual(old.Fields),"Native readback schema changed.");
         foreach(var r in requests)
@@ -179,18 +221,6 @@ internal sealed class NativeSeismicForm : Form
             }
         }
         status.Text="Native patterns and definitions read back. Review cases and analyse explicitly in ETABS.";
-    }
-    private void Import(string key,Table t,string[][] rows)
-    {
-        int version=t.Version;string[] f=(string[])t.Fields.Clone(),flat=rows.SelectMany(x=>x).ToArray();bool applied=false;
-        try
-        {
-            ModelWriteGuard.Check(model.DatabaseTables.SetTableForEditingArray(key,ref version,ref f,rows.Length,ref flat),"Stage "+key);
-            int fatal=0,errors=0,warnings=0,info=0;string log="";
-            int code=model.DatabaseTables.ApplyEditedTables(true,ref fatal,ref errors,ref warnings,ref info,ref log);
-            applied=code==0;ModelWriteGuard.Require(code==0&&fatal==0&&errors==0&&warnings==0,"Import requires review: "+log);
-        }
-        finally{if(!applied)ModelWriteGuard.Check(model.DatabaseTables.CancelTableEditing(),"Cancel table editing");}
     }
     private void Run(Action action)
     {

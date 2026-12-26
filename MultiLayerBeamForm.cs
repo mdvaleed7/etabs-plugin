@@ -13,6 +13,8 @@ internal sealed class MultiLayerBeamForm:Form
         [Category("Geometry")]public int Link{get;set;}
         [Category("Geometry")]public double HorizontalClear{get;set;}
         [Category("Geometry")]public double VerticalClear{get;set;}
+        [Category("Layers")]public bool ShareLastLayer{get;set;}
+        [Category("Layers"),DisplayName("Minimum depth:preferred layers")]public string DepthPreferences{get;set;}="";
         [Category("Layers")]public int MaxLayers{get;set;}=3;
         [Category("Layers")]public bool AllowSharedLastThroughLayer{get;set;}
         [Category("Layers"),DisplayName("Minimum depth:max layers (optional)")]public string DepthLimits{get;set;}="";
@@ -26,12 +28,11 @@ internal sealed class MultiLayerBeamForm:Form
         [Category("Continuous")]public int MinimumBarCount{get;set;}=2;
         [Category("Reviewed")]public string Evidence{get;set;}="";
         static int Int(string s)=>int.TryParse(s.Trim(),out var v)?v:throw new InvalidDataException("Explicit integer required.");
-        private WidthLimit[] Widths()=>WidthLimits.Split(';').Select(s=>{var a=s.Split(':');if(a.Length!=2)throw new InvalidDataException("Width table min width:max bars;...");return new WidthLimit(N(a[0]),Int(a[1]));}).ToArray();
+        private WidthLimit[] Widths()=>ReadLimits(WidthLimits,40);
         private DepthLimit[] Depths()=>string.IsNullOrWhiteSpace(DepthLimits)?[]:DepthLimits.Split(';').Select(s=>{var a=s.Split(':');if(a.Length!=2)throw new InvalidDataException("Depth table min depth:max layers;...");return new DepthLimit(N(a[0]),Int(a[1]));}).ToArray();
-        internal Policy Value()=>new(Cover,Link,HorizontalClear,VerticalClear,MaxLayers,ThroughOptions.Split(',').Select(Int).ToArray(),ExtraOptions.Split(',').Select(Int).ToArray(),Widths(),MinimumTopArea,MinimumBottomArea,MinimumBarCount,Evidence,AllowSharedLastThroughLayer,Depths(),string.IsNullOrWhiteSpace(ProfileName)&&string.IsNullOrWhiteSpace(ProfileEvidence)?"":ProfileName+" | "+ProfileEvidence);
+        internal Policy Value()=>new(Cover,Link,HorizontalClear,VerticalClear,MaxLayers,ThroughOptions.Split(',').Select(Int).ToArray(),ExtraOptions.Split(',').Select(Int).ToArray(),Widths(),MinimumTopArea,MinimumBottomArea,MinimumBarCount,Evidence,AllowSharedLastThroughLayer,Depths(),string.IsNullOrWhiteSpace(ProfileName)&&string.IsNullOrWhiteSpace(ProfileEvidence)?"":ProfileName+" | "+ProfileEvidence,ShareLastLayer,string.IsNullOrWhiteSpace(DepthPreferences)?null:ReadLimits(DepthPreferences,6));
         internal MixedLayerProfile.Profile Profile()=>new(ProfileName,MaxLayers,AllowSharedLastThroughLayer,ThroughOptions.Split(',').Select(Int).ToArray(),ExtraOptions.Split(',').Select(Int).ToArray(),Widths(),Depths(),ProfileEvidence);
         internal void Import(MixedLayerProfile.Profile p){ProfileName=p.Name;ProfileEvidence=p.Evidence;MaxLayers=p.MaxLayers;AllowSharedLastThroughLayer=p.AllowShared;ThroughOptions=string.Join(",",p.ThroughDiam);ExtraOptions=string.Join(",",p.ExtraDiam);WidthLimits=string.Join(";",p.Widths.Select(x=>x.Width.ToString("G17",CultureInfo.CurrentCulture)+":"+x.Count));DepthLimits=string.Join(";",p.Depths.Select(x=>x.Depth.ToString("G17",CultureInfo.CurrentCulture)+":"+x.Layers));}
-
     }
     private readonly BeamInput beam;private readonly string source;private readonly Edit opts;
     private readonly DataGridView additions=Grid(),layers=Grid(),results=Grid(true);
@@ -65,9 +66,20 @@ internal sealed class MultiLayerBeamForm:Form
         Tab("4 Sections",view);Tab("5 Trial register",results);
         var note=new Label{Dock=DockStyle.Top,Height=90,ForeColor=Color.Maroon,Text=$"{beam.Mark} {beam.Width:G9}×{beam.Depth:G9} mm. Width table e.g. 0:6;400:8. Layers e.g. 20,16,20;16,16 (left-right bars, outside→inside layers); - = none. Optional shared row packs new extra bars into fixed last-through gaps. Depth table e.g. 0:2;500:3 caps layers. Continuous through fixed across I-middle-J. Added areas independently reviewed. Single-member geometric area/spacing only; no link/code/model approval; separate reviewed individual BBS available."};
         var bar=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true};var auto=new Button{Text="Find bounded feasible layers",AutoSize=true};var check=new Button{Text="Review entered layers",AutoSize=true};
-        auto.Click+=(_,_)=>Automatic();check.Click+=(_,_)=>Verify();export.Click+=(_,_)=>Save();bbs.Click+=(_,_)=>OpenBbs();var saveProfile=new Button{Text="Save width/depth profile…",AutoSize=true};var loadProfile=new Button{Text="Load width/depth profile…",AutoSize=true};
+        auto.Click+=(_,_)=>Automatic();check.Click+=(_,_)=>Verify();export.Click+=(_,_)=>Save();bbs.Click+=(_,_)=>OpenBbs();
+        var profile=new Button{Text="Layer preferences…",AutoSize=true};
+        profile.Click+=(_,_)=>{
+            try
+            {
+                var settings=BeamLayerPreferences.Edit(Handle,beam.Width,beam.Depth,opts.WidthLimits,opts.DepthPreferences,opts.ShareLastLayer);
+                if(settings==null)return;
+                opts.WidthLimits=settings.Width;opts.DepthPreferences=settings.Depth;opts.ShareLastLayer=settings.Share;
+                props.Refresh();Dirty();
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,Text);}
+        };
+        var saveProfile=new Button{Text="Save width/depth profile…",AutoSize=true};var loadProfile=new Button{Text="Load width/depth profile…",AutoSize=true};
         saveProfile.Click+=(_,_)=>SaveProfile();loadProfile.Click+=(_,_)=>LoadProfile(props);
-        bar.Controls.AddRange([auto,reviewed,check,export,bbs,saveProfile,loadProfile]);
+        bar.Controls.AddRange([profile,auto,reviewed,check,export,bbs,saveProfile,loadProfile]);
         additions.CellValueChanged+=(_,_)=>Dirty();layers.CellValueChanged+=(_,_)=>Dirty();zone.SelectedIndexChanged+=(_,_)=>canvas.Invalidate();canvas.Paint+=(_,e)=>Draw(e.Graphics);canvas.Resize+=(_,_)=>canvas.Invalidate();
         reviewed.CheckedChanged+=(_,_)=>{if(!reviewed.Checked)Clear();};Controls.AddRange([tabs,state,bar,note]);
     }

@@ -10,7 +10,7 @@ internal static class MixedPerimeterReview
     internal sealed record Cut(double? Length,string Evidence);
     internal sealed record Settings(string Source,double MinClear,double EndCover,double FirstOffset,double LastOffset,double Density,Cut[] MainCuts,Cut HoopCut,Cut[] TieCuts,bool Reviewed,int? CrossTieDia=null,string TieMode="All");
     internal sealed record Result(Geometry Geometry,DetailEngine.BarPoint[] Points,(int A,int B)[] Ties,double[] Levels,double Area,double MinClear,
-        double MinMainCover,double EndSpacing,double MidSpacing,DataTable Schedule,DataTable Basis,int CrossTieDia,string TieMode);
+        double MinMainCover,double EndSpacing,double MidSpacing,DataTable Schedule,DataTable Basis,int CrossTieDia,string TieMode,Settings Inputs);
     private static readonly int[] Diameters=[8,10,12,16,20,25,32];
     private static InvalidDataException Bad(string s)=>new("Mixed perimeter review NOT CHECKED: "+s);
     private static bool Fin(double x)=>double.IsFinite(x);
@@ -102,7 +102,7 @@ internal static class MixedPerimeterReview
         basis.Rows.Add("Hoop plane roster",string.Join(", ",levels.Select(N)));
         basis.Rows.Add("Zone pitch",$"End max actual {N(ep)} mm; middle actual {N(mp)} mm; full height {g.FullHeight}");
         basis.Rows.Add("Density kg/m³",s.Density);basis.Rows.Add("Scope","Independent reviewed geometry only. Cross-tie centre lines are schematic; no hook, lateral restraint, spacing code, splice, lap, bar fabrication or confinement/capacity approval.");
-        return new(g,points.ToArray(),pairs,levels.ToArray(),cage.MainArea,min,cover,ep,mp,register,basis,tieDia,s.TieMode);
+        return new(g,points.ToArray(),pairs,levels.ToArray(),cage.MainArea,min,cover,ep,mp,register,basis,tieDia,s.TieMode,s);
     }
     private static string N(double d)=>d.ToString("G17",CultureInfo.InvariantCulture);
     private static string H(string? x)=>WebUtility.HtmlEncode(x??"");

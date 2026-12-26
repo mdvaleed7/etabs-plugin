@@ -315,7 +315,70 @@ internal sealed class LoadStudiesForm : Form
                 throw new InvalidOperationException("Review the adopted project combination basis and refresh changed gravity cases before any application.");
             Apply(pending);
         });
-        _controls.Controls.AddRange([edit, confirmCode, _apply]);
+        var strength=new Button{Text="Concrete strength selection…",AutoSize=true};
+        strength.Click+=(_,_)=>Guard(ConcreteStrength);
+        _controls.Controls.AddRange([edit, confirmCode, _apply,strength]);
+    }
+
+    internal static HashSet<string> StrengthRoster(EccentricityWriteForm.Table table,string[] names)
+    {
+        int type=Array.IndexOf(table.Fields,"ComboType"),name=Array.IndexOf(table.Fields,"ComboName");
+        if(type<0||name<0||names.Length==0||names.Any(string.IsNullOrWhiteSpace)||names.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=names.Length)
+            throw new InvalidDataException("Incomplete concrete combination schema or definition list.");
+        var selected=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var row in table.Rows)
+        {
+            if(!row[type].Equals("Strength",StringComparison.OrdinalIgnoreCase)||!names.Contains(row[name])||!selected.Add(row[name]))
+                throw new InvalidDataException("Unrecognized, automatic or duplicate design combination. Review in ETABS.");
+        }
+        return selected;
+    }
+
+    private void ConcreteStrength()
+    {
+        const string key="Concrete Frame Design Load Combination Data";
+        var source=ReportSource.Read(_model);
+        ModelWriteGuard.Model(_model,source);
+        string[] Names()
+        {
+            int count=0;string[] list=[];
+            ModelWriteGuard.Check(_model.RespCombo.GetNameList(ref count,ref list),"Read combinations");
+            ModelWriteGuard.Require(count>0&&list.Length==count,"Create and review load combinations first.");
+            return list;
+        }
+        var names=Names();
+        var definitions=EccentricityWriteForm.ReadTable(_model,"Load Combination Definitions");
+        var table=EccentricityWriteForm.ReadTable(_model,key);
+        var before=StrengthRoster(table,names);
+        var list=new System.Windows.Controls.ListBox{SelectionMode=System.Windows.Controls.SelectionMode.Multiple,ItemsSource=names};
+        foreach(string item in before)list.SelectedItems.Add(item);
+        var preview=new System.Windows.Controls.Button{Content="Preview changes",Padding=new System.Windows.Thickness(12,6,12,6),Margin=new System.Windows.Thickness(0,10,0,0)};
+        var box=new System.Windows.Controls.DockPanel{Margin=new System.Windows.Thickness(18)};
+        var help=new System.Windows.Controls.TextBlock{Text="Select concrete frame strength combinations. Click a row to toggle it. Review all additions and removals before applying.",TextWrapping=System.Windows.TextWrapping.Wrap,Margin=new System.Windows.Thickness(0,0,0,10)};
+        System.Windows.Controls.DockPanel.SetDock(help,System.Windows.Controls.Dock.Top);
+        System.Windows.Controls.DockPanel.SetDock(preview,System.Windows.Controls.Dock.Bottom);
+        box.Children.Add(help);box.Children.Add(preview);box.Children.Add(list);
+        var window=new System.Windows.Window{Title="ETABS Helper  /  Concrete strength combinations",Width=520,Height=600,MinWidth=360,MinHeight=300,
+            WindowStartupLocation=System.Windows.WindowStartupLocation.CenterOwner,Content=box};
+        new System.Windows.Interop.WindowInteropHelper(window).Owner=Handle;
+        preview.Click+=(_,_)=>window.DialogResult=true;
+        if(window.ShowDialog()!=true)return;
+        var after=list.SelectedItems.Cast<string>().ToHashSet(StringComparer.Ordinal);
+        ModelWriteGuard.Require(after.Count>0&&!before.SetEquals(after),"Choose a changed, nonempty set.");
+        var changes=after.Except(before).Concat(before.Except(after)).ToArray();
+        string summary=string.Join(Environment.NewLine,changes.Select(n=>(after.Contains(n)?"Add   ":"Remove   ")+n));
+        using var review=new Form{Text="Confirm reviewed strength combinations",Size=new(590,480),StartPosition=FormStartPosition.CenterParent};
+        var apply=new Button{Text="Apply reviewed selection to ETABS",Dock=DockStyle.Bottom,AutoSize=true,DialogResult=DialogResult.OK};
+        review.Controls.AddRange([new TextBox{Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Both,WordWrap=false,
+            Text=source.Path+Environment.NewLine+"Check adopted code and all factors. Partial changes can remain on failure."+Environment.NewLine+summary},apply]);
+        if(review.ShowDialog(this)!=DialogResult.OK)return;
+        ModelWriteGuard.Model(_model,source);
+        ModelWriteGuard.Require(source==ReportSource.Read(_model)&&names.SequenceEqual(Names())&&
+            EccentricityWriteForm.Same(definitions,EccentricityWriteForm.ReadTable(_model,"Load Combination Definitions"))&&
+            EccentricityWriteForm.Same(table,EccentricityWriteForm.ReadTable(_model,key)),"Definitions or selection changed. Preview again.");
+        foreach(string name in changes)ModelWriteGuard.Check(_model.DesignConcrete.SetComboStrength(name,after.Contains(name)),"Update "+name+" (check partial changes)");
+        ModelWriteGuard.Require(after.SetEquals(StrengthRoster(EccentricityWriteForm.ReadTable(_model,key),names)),"Strength selection differs on readback. Inspect ETABS.");
+        MessageBox.Show(this,"Selection matched on readback. Design was not run.",Text);
     }
 
     private void Apply(List<Combination> rows)

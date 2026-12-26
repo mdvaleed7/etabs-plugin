@@ -225,6 +225,18 @@ internal sealed class EccentricityWriteForm : Form
         return new(v,included,indices.Select(i=>units[i]).ToArray(),indices.Select(i=>imp[i]).ToArray(),
             Enumerable.Range(0,records).Select(i=>flat.Skip(i*included.Length).Take(included.Length).ToArray()).ToArray());
     }
+    internal static void Import(cSapModel model,string key,Table t,string[][] rows)
+    {
+        int version=t.Version;string[] f=(string[])t.Fields.Clone(),flat=rows.SelectMany(x=>x).ToArray();bool applied=false;
+        try
+        {
+            ModelWriteGuard.Check(model.DatabaseTables.SetTableForEditingArray(key,ref version,ref f,rows.Length,ref flat),"Stage "+key);
+            int fatal=0,errors=0,warnings=0,info=0;string log="";
+            int code=model.DatabaseTables.ApplyEditedTables(true,ref fatal,ref errors,ref warnings,ref info,ref log);
+            applied=code==0;ModelWriteGuard.Require(code==0&&fatal==0&&errors==0&&warnings==0,"Import requires review: "+log);
+        }
+        finally{if(!applied)ModelWriteGuard.Check(model.DatabaseTables.CancelTableEditing(),"Cancel table editing");}
+    }
     internal static bool Same(Table a,Table b)=>a.Version==b.Version&&a.Fields.SequenceEqual(b.Fields)&&a.Units.SequenceEqual(b.Units)&&
         a.Importable.SequenceEqual(b.Importable)&&a.Rows.Length==b.Rows.Length&&a.Rows.Zip(b.Rows,(x,y)=>x.SequenceEqual(y)).All(x=>x);
     private void Run(Action action)

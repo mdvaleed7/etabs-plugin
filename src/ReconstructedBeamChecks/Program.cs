@@ -90,6 +90,15 @@ Reject(()=>ML.Build(mix,policy,[additions[0],additions[1] with{Evidence=""},addi
 var tor=mix with{Rows=multilayerRows.Select((r,i)=>i==0?r with{TorsionL=100}:r).ToArray()};
 Reject(()=>ML.Build(tor,policy,additions,layers,"R",true));
 Need(ML.Build(tor,policy,[new(40,20,"Independent added demand"),additions[1],additions[2]],layers,"R",true).Basis.AsEnumerable().Any(r=>r[1].ToString()!.Contains("Independent added")),"Additional reviewed torsion evidence retained");
+var sharedPolicy=policy with{MaxLayers=1,ThroughDiam=[20],ExtraDiam=[16],ShareLastLayer=true,Limits=ML.ReadLimits("0:2;300:3",40),DepthPreferences=ML.ReadLimits("0:1",6)};
+var sharedBeam=mix with{Rows=multilayerRows.Select((r,i)=>r with{Top=i==0?800:600,Bottom=600}).ToArray()};
+var sharedCage=ML.Auto(sharedBeam,sharedPolicy,additions);
+var sharedReview=ML.Build(sharedBeam,sharedPolicy,additions,sharedCage,"Drawing 1",true);
+var sharedRow=sharedReview.Sections[0].Bars.Where(x=>x.Face=="Top").OrderBy(x=>x.Y).ToArray();
+Need(sharedRow.Select(x=>x.Y).SequenceEqual(new[]{50d,150d,250d})&&sharedRow.All(x=>x.Layer==1)&&sharedRow[1].Group=="Extra"&&Near(sharedReview.Sections[0].TopArea,264*Math.PI),"Independent shared row and fixed continuous bar positions");
+Reject(()=>ML.Build(sharedBeam,sharedPolicy with{ShareLastLayer=false},additions,sharedCage,"R",true));
+Reject(()=>ML.Build(sharedBeam,sharedPolicy with{Limits=[new(0,2)]},additions,sharedCage,"R",true));
+Reject(()=>ML.ReadLimits("0:2;300:3;300:4",40));
 var watch=System.Diagnostics.Stopwatch.StartNew();
 var auto=ML.Auto(mix,policy,additions);
 var ar=ML.Build(mix,policy,additions,auto,"R",true);

@@ -29,6 +29,12 @@ Need(ReportDrawing.ProbeOriginal(png)==(1,1),"Original PNG dimensions preflight"
 Need(drawing.Width==1&&drawing.Height==1&&drawing.Association==capture.Digest,"Actual PNG structural check and captured association");
 string pHash=drawing.PngDigest;var bytes=drawing.Bytes();bytes[0]=0;
 Need(drawing.Bytes()[0]==137&&drawing.PngDigest==pHash,"Frozen bytes and checksum");
+var numeric=new DataTable("Display");numeric.Columns.Add("Mark");numeric.Columns.Add("Value",typeof(double));
+numeric.Rows.Add("001.000","1.2456");numeric.Rows.Add("002",0.00041);
+var rounded=ReportCapture.Take(numeric,numeric,at);
+var branded=HtmlReportGenerator.Build(at,null,null,null,[],"Trial",new("P","D","R","A","Company <one>",drawing,2,false),captures:[rounded]);
+Need(branded.Contains("Company &lt;one&gt;")&&branded.Contains(drawing.DataUri)&&branded.Contains(">1.25<")&&branded.Contains(">1.2456<")&&branded.Contains(">001.000<"),"logo and presentation keep source and IDs");
+Need(rounded.Result.Rows[1][1]=="1.2456"&&rounded.Result.Display(2,true)[2][1]=="0.00041","small nonzero and original remain exact");
 string mixed=HtmlReportGenerator.Build(at,null,null,null,[],"Report",items:[later,drawing,capture]);
 Need(mixed.Contains(drawing.DataUri)&&mixed.Contains("Section&lt;&amp;&gt;")&&mixed.Contains("Drawing R&lt;&amp;&gt;1")&&mixed.Contains(pHash)&&mixed.Contains(capture.Digest),"HTML embedded frozen raster, caption and association");
 Need(mixed.IndexOf("Section&lt;&amp;&gt;",StringComparison.Ordinal)<mixed.IndexOf("42</td>",StringComparison.Ordinal),"Drawing order preserved");

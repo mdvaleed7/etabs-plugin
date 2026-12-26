@@ -20,6 +20,19 @@ internal static class WallWebChecks
         var g=new Wall("W<&>1",3000,300,3000,500,650);var left=Cage("Left",500,0);var right=Cage("Right",650,1);
         var w=new Web(40,25,16,12,180,200,60,55,55,60,70,46,7850,new(3000,"Reviewed vertical cut"),new(1900,"Reviewed horizontal cut"),"Wall drawing<&>1",true);
         var r=Build(g,left,right,w);var vertical=r.WebBars.Where(b=>b.Role=="Vertical").ToArray();var horizontal=r.WebBars.Where(b=>b.Role=="Horizontal").ToArray();
+        {
+            var rPair=Build(g with{Mark="W2"},left,right,w);
+            var pairMembers=new GroupedConfinementReview.Member[]{new(g.Mark,"L1","M30","X","R1",left,r),new("W2","L2","M30","X","R2",left,rPair)};
+            var stored=GroupedConfinementReview.SavedMember.From(pairMembers[0]);
+            var roundTrip=System.Text.Json.JsonSerializer.Deserialize<GroupedConfinementReview.SavedMember>(System.Text.Json.JsonSerializer.Serialize(stored))!.Restore();
+            Need(roundTrip.Wall?.Inputs==w&&roundTrip.Wall.Right.Geometry==right.Geometry,"Reload full wall inputs and separate right cage");
+            var propagated=GroupedConfinementReview.Propagate(pairMembers,g.Mark,["W2"]);
+            Need(propagated[1].Wall!.Inputs.VerticalCut.Length==null&&propagated[1].Wall!.Right.Inputs.MainCuts.All(c=>c.Length==null),"Clear both web and boundary cuts after propagation");
+            var groups=GroupedConfinementReview.Build(pairMembers,[],[],"Reviewed wall pair",true);
+            Need(groups.Groups.Length==1&&groups.Quantities.AsEnumerable().Where(q=>q["Bar"].Equals("Web / Vertical")).Sum(q=>(int)q["Count"])==44,"Grouped wall includes both web curtains per member");
+            var alternate=Build(g with{Mark="W2"},left,Cage("Other",650,0),w);
+            Need(GroupedConfinementReview.Signature(pairMembers[0])!=GroupedConfinementReview.Signature(pairMembers[1] with{Wall=alternate}),"Different second boundary rejected");
+        }
         Need(vertical.Length==22&&horizontal.Length==32,"Independent two-face bar counts");
         Need(vertical.Select(b=>b.Y).Distinct().SequenceEqual(new[]{70d,230d})&&horizontal.Select(b=>b.Y).Distinct().SequenceEqual(new[]{46d,254d}),"Exact separated face layers");
         Need(vertical.Min(b=>b.X)==560&&vertical.Max(b=>b.X)==2290&&vertical.All(b=>b.Z==55&&b.Z2==2945),"Independent web vertical coordinates");

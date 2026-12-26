@@ -1,3 +1,19 @@
+# Helper workflow comparison against the December 25 source
+
+These are drafting and data-integrity benchmarks. Existing IS 456 and IS 13920 design assumptions remain subject to the checks below. The following geometric checks use no new code coefficients.
+
+| Item | Independent example | Hold |
+|---|---|---|
+| Shared reinforcement row | 300 mm width, 30 mm cover and 10 mm link leave 220 mm. Two 20 mm through bars at 50 and 250 mm and one 16 mm extra at 150 mm give 82 mm clear on each side. Total area is 264π mm². | Do not move the through bars between demand zones. Enforce combined counts, pair clearances and depth. |
+| Shared cage | Two otherwise compatible members keep separate identity, signed case records and source. Changing a diameter invalidates previous cuts. | No propagation across sizes, grades or local axes. |
+| Grouped wall | Two identical assemblies require twice the single-member count per zone. Opposite unequal boundary arrangements are distinct. | Missing cuts must remain partial. |
+| Wind transfer | 40 m² divided into 10 and 30 m². At 3 m, 80 kN along at 25/75 percent gives 20 and 60 kN. Across −20 kN at 60/40 gives −12 and −8 kN and moments −36 and −24 kNm. | Check independent shares, total areas and duplicate paths. No pressure coefficients are derived. |
+| Continuous mixed BBS | Two collinear spans 5000 mm long with reversed second native direction make a single 10000 mm straight tangent per matched through bar when end extensions are zero. | Reject turns in plan, interior bends, unmatched cross-sections, duplicate or ambiguous joints. |
+| End vectors | A 3 m member has a unique J row at 3 m from I. Reject two rows, an offset station or a Max result. | Native import restricted to selected finished linear static cases with no step envelope. |
+| Mesh roster | A 4 m × 3 m rectangle less a 1 m × 1 m hole has 11 m² of solid cells. | Manual U/V size transfer does not copy openings or native connectivity. |
+| Modal selection | Given D/M1/M2/L with flags 1/1/0/0, activating only M2 among modes yields 1/0/1/0. | Check dependencies in ETABS. Never run automatically. |
+| Table changes | Changing a user period on two override rows must keep both storey IDs. Copy spectrum options between cases with the same modal case while retaining distinct acceleration factors. | No conversion of automatic periods. No inference of design criteria from another case. |
+
 # Recovery increment 6, 2026-12-25
 
 | Scope | Benchmark | Status |

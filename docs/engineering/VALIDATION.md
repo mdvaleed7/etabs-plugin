@@ -1,3 +1,23 @@
+# Recovery workflow comparison on December 25
+
+Helper baseline 4be86d0. The [22-workflow comparison](STRUCTDESK_CURRENT_GAPS.md) records feature limits. The [matrix](VERIFICATION_MATRIX.md) gives independent arithmetic and rejection examples.
+
+## Offline verification on Windows
+
+| Command or project, Release configuration | Result |
+|---|---|
+| dotnet build csietabsplugin.csproj | Succeeded with zero warnings and errors against the installed ETABS 24 reference. |
+| dotnet build src/Launcher and src/ReconstructedReportGuiBuild | Both succeeded with zero warnings and errors. |
+| dotnet run --project src/EtabsWindAutomation.SmokeTests | Passed, including the two-path wind split and area, duplicate and invalid-share guards. |
+| dotnet run --project src/ReconstructedBeamChecks | Passed, including 29 wall checks, 24 group checks, 23 mixed BBS checks, the shared-row fixture and continuous reversed-span workbook. |
+| dotnet run --project src/ReconstructedFloorChecks | Passed. Includes floor geometry, drift, shear, scaling, staged evidence, readback guards and source checks. |
+| dotnet run --project src/ReconstructedReportChecks | 22 checks passed. Includes company escaping, logo embedding, unmodified basis, IDs, original values and nonzero preservation. |
+| src/Etabs24Checks with --structdesk-offline | 86 checks passed. Includes table transformations, hoop options, static end matching, CSV protection and form construction. |
+| Same executable with --mesh-offline and --hub-offline | 10 mesh checks and 41 navigation/setup checks passed. |
+| Same executable with --typed-offline and --detail-report-offline | Typed output and capture, drawings and report checks passed. |
+
+The ETABS MCP WPF UI catalog and snippets informed the settings and selection controls. The in-process implementation uses native WPF because the catalog flags a metadata collision on isolated reload of WPF UI 4.3.0. The ETABS MCP inspected installed assembly metadata. The offline checks used no live model. No native write, solver, both-end release test, Word or CAD application, installation or engineering acceptance is claimed. No new design coefficients were adopted. Changes to calculation inputs and model writes require separate qualified review.
+
 # Recovery increment 6, 2026-12-25
 
 Release build and COM-independent smoke tests passed. Named-source fixtures flag element and load self-weight overlap and reject duplicate patterns. Native table schema and case assignment remain unverified.

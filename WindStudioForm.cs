@@ -344,6 +344,50 @@ internal sealed class WindStudioForm : Form
         return tab;
     }
 
+    private void ReviewPaths()
+    {
+        var result=ActiveDirectionResult();
+        if(result==null||_lastReport==null){MessageBox.Show(this,"Calculate and select a direction and return period first.");return;}
+        using var form=new Form{Text="Wind transfer review • "+_cmbResRp.Text+" • "+result.Direction,Size=new(1200,700),StartPosition=FormStartPosition.CenterParent};
+        var grid=new DataGridView{Dock=DockStyle.Fill,AllowUserToAddRows=true,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
+        foreach(string field in new[]{"Storey","Zone","Receiving path","Area m²","Along fraction","Across fraction"})grid.Columns.Add(field,field);
+        foreach(var s in result.Stories)grid.Rows.Add(s.StoryName,"","",s.TributaryAreaAz_M2.ToString("R",CultureInfo.InvariantCulture),"1","1");
+        var output=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
+        var split=new SplitContainer{Dock=DockStyle.Fill,Height=560,Orientation=Orientation.Horizontal,SplitterDistance=280};
+        split.Panel1.Controls.Add(grid);split.Panel2.Controls.Add(output);
+        var export=new Button{Text="Export reviewed allocation…",AutoSize=true,Enabled=false};
+        var preview=new Button{Text="Check coverage",AutoSize=true};
+        var basis=new TextBox{Width=380,PlaceholderText="Reviewed load path basis / drawing revision"};
+        const string scope="Allocate existing global forces by reviewed fractions. Split each storey's area once and total both share columns to one. Static Pd is for reference. No local cladding pressure, diaphragm design or native assignment.";
+        var note=new Label{Text=scope,Dock=DockStyle.Top,Height=52};
+        void Clear(){export.Enabled=false;output.DataSource=null;}
+        grid.CellBeginEdit+=(_,_)=>Clear();grid.RowsRemoved+=(_,_)=>Clear();grid.RowsAdded+=(_,_)=>Clear();basis.TextChanged+=(_,_)=>Clear();
+        preview.Click+=(_,_)=>{
+            try
+            {
+                Clear();
+                if(!grid.EndEdit()||string.IsNullOrWhiteSpace(basis.Text))throw new InvalidDataException("Enter an explicit reviewed basis.");
+                var rows=grid.Rows.Cast<DataGridViewRow>().Where(r=>!r.IsNewRow).Select(r=>{
+                    string Cell(int i)=>r.Cells[i].Value?.ToString()?.Trim()??"";
+                    double Number(int i)=>double.Parse(Cell(i),NumberStyles.Float,CultureInfo.InvariantCulture);
+                    return new Is875WindStudioEngine.WindPath(Cell(0),Cell(1),Cell(2),Number(3),Number(4),Number(5));
+                }).ToArray();
+                output.DataSource=Is875WindStudioEngine.AllocatePaths(result,rows);export.Enabled=true;
+            }catch(Exception ex){MessageBox.Show(form,ex.Message,"Wind path review");}
+        };
+        export.Click+=(_,_)=>{
+            if(output.DataSource is not DataTable rows)return;
+            var inputs=new DataTable("Wind source and allocation basis");inputs.Columns.Add("Item");inputs.Columns.Add("Value");
+            inputs.Rows.Add("Scope",scope);inputs.Rows.Add("Basis",basis.Text);inputs.Rows.Add("Return period",_cmbResRp.Text);
+            inputs.Rows.Add("Project",_lastReport.Input.ProjectTitle);
+            foreach(var story in result.Stories)inputs.Rows.Add(story.StoryName,FormattableString.Invariant(
+                $"z={story.ElevationAboveBaseM:R} m, A={story.TributaryAreaAz_M2:R} m², static Pd={story.StaticPdPa:R} Pa, along={story.FinalAlongForceKN:R} kN, across={story.FinalAcrossForceKN:R} kN"));
+            ScheduleExport.Save(form,rows,inputs);
+        };
+        form.Controls.AddRange([split,new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Controls={basis,preview,export}},note]);
+        form.ShowDialog(this);
+    }
+
     private TabPage BuildResultsTab()
     {
         var tab = new TabPage("4. Results & Charts") { Padding = new Padding(8) };
@@ -354,6 +398,8 @@ internal sealed class WindStudioForm : Form
         bar.Controls.Add(_cmbResDir);
         bar.Controls.Add(new Label { Text = "Profile Chart:", AutoSize = true, Margin = new Padding(10, 6, 4, 2) });
         bar.Controls.Add(_cmbChartKind);
+        var paths=MakeBtn("Zones and load paths…",Color.White,Color.FromArgb(24,58,93));
+        paths.Click+=(_,_)=>ReviewPaths();bar.Controls.Add(paths);
 
         _cmbResRp.SelectedIndexChanged += (_, _) => RefreshResultsView();
         _cmbResDir.SelectedIndexChanged += (_, _) => RefreshResultsView();

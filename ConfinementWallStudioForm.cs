@@ -74,7 +74,9 @@ internal sealed class ConfinementWallStudioForm : Form
             form.ShowDialog(this);
         };
         var btnConnected=MakeBtn("Connected column trial…",Color.White,Color.FromArgb(24,58,93));btnConnected.Enabled=_model!=null;btnConnected.Click+=(_,_)=>{if(_model!=null){using var f=new ConnectedConfinementForm(_model);f.ShowDialog(this);}};
-        bar.Controls.AddRange([btnEtabs, btnConnected, _reviewed, btnDesign, _export, _report, bbs]);
+        var options=MakeBtn("Compare hoop options…",Color.White,Color.FromArgb(24,58,93));
+        options.Click+=(_,_)=>CompareOptions();
+        bar.Controls.AddRange([btnEtabs, btnConnected, _reviewed, btnDesign, options, _export, _report, bbs]);
 
         _propGrid.SelectedObject = _modelInput;
         _propGrid.PropertyValueChanged += (_, _) => ClearResults();
@@ -98,6 +100,27 @@ internal sealed class ConfinementWallStudioForm : Form
         UiTheme.Apply(this);
 
         ClearResults();
+    }
+
+    private void CompareOptions()
+    {
+        if(_last==null||_lastTable==null){MessageBox.Show(this,"Review inputs and calculate the current trial first.");return;}
+        var table=ConfinementWallEngine.HoopOptions(_last.Input);
+        using var dialog=new Form{Text="All hoop options • preliminary checks",Size=new(1100,430),StartPosition=FormStartPosition.CenterParent};
+        var grid=new DataGridView{Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,AllowUserToDeleteRows=false,
+            MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,DataSource=table,
+            AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
+        var pick=new Button{Text="Use highlighted diameter for next review",AutoSize=true};
+        var export=new Button{Text="Export all options…",AutoSize=true};
+        var basis=new DataTable("Hoop option basis");basis.Columns.Add("Source");basis.Columns.Add("Inputs");
+        basis.Rows.Add(_source,System.Text.Json.JsonSerializer.Serialize(_last.Input));
+        export.Click+=(_,_)=>ScheduleExport.Save(dialog,table,basis);
+        pick.Click+=(_,_)=>{
+            if(grid.CurrentRow?.DataBoundItem is not DataRowView row||row["Reported mm"] is not int d||!Equals(row["Trial mm"],d))return;
+            _modelInput.FixedHoopDiaMm=d;_propGrid.Refresh();ClearResults();dialog.Close();
+        };
+        dialog.Controls.AddRange([grid,new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Controls={pick,export}}]);
+        dialog.ShowDialog(this);
     }
 
     private void ClearResults()
@@ -186,6 +209,7 @@ internal sealed class ConfinementWallStudioForm : Form
                 UsePreAmd1Caps = _modelInput.UsePreAmd1Caps,
                 FullHeightConfinement = _modelInput.FullHeightConfinement,
                 CircularSpiral = _modelInput.CircularSpiral,
+                FixedHoopDiaMm = _modelInput.FixedHoopDiaMm==0?null:_modelInput.FixedHoopDiaMm,
                 PuMaxKN = _modelInput.PuMaxKN,
                 PuMinKN = _modelInput.PuMinKN,
                 VuAnalysisX_KN = _modelInput.VuAnalysisX_KN,
@@ -200,6 +224,7 @@ internal sealed class ConfinementWallStudioForm : Form
             if (string.IsNullOrWhiteSpace(inp.MemberMark) || inp.WidthBMm <= 0 || inp.DepthDMm <= 0 ||
                 typeof(EditableConfineInput).GetProperties().Any(p => p.GetValue(_modelInput) is double n && !double.IsFinite(n)))
                 throw new InvalidDataException("Enter a member mark, positive section dimensions and finite inputs.");
+            if(inp.FixedHoopDiaMm is int dia&&!inp.CandidateHoopDiasMm.Contains(dia))throw new InvalidDataException("Choose an allowed hoop option, or 0 for automatic.");
             _last = ConfinementWallEngine.Design(inp);
             string inputs = $"{inp.WidthBMm:G8} × {inp.DepthDMm:G8} mm, Pu = {inp.PuMaxKN:G8} kN, " +
                 (_last.IsWall ? $"M3 = {inp.WallMuKNm:G8} kN·m" :
@@ -436,6 +461,7 @@ internal sealed class ConfinementWallStudioForm : Form
 
         [Category("2. Materials & Bars")] public double FckMPa { get; set; } = 35;
         [Category("2. Materials & Bars")] public double FyMainMPa { get; set; } = 500;
+        [Category("2. Materials & Bars"),Description("0 for automatic, or one of the values in Compare hoop options.")] public int FixedHoopDiaMm {get;set;}
         [Category("2. Materials & Bars")] public double FyHoopMPa { get; set; } = 500;
         [Category("2. Materials & Bars"), Description("Bars along B (or total bars for Circular)")] public int BarsAlongB { get; set; } = 4;
         [Category("2. Materials & Bars")] public int BarsAlongD { get; set; } = 4;

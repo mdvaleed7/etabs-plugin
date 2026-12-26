@@ -151,7 +151,64 @@ internal static class MixedBeamBbsReview
         if(!rebuilt.Cuts.Select(c=>(c.Item,c.Geometric,c.Rounded,c.Metres,c.Kg)).SequenceEqual(s.Cuts.Select(c=>(c.Item,c.Geometric,c.Rounded,c.Metres,c.Kg))))throw Bad("Mixed reviewed shape or quantity changed.");
         return rebuilt;
     }
-    internal static void Package(Stream outStream,MemberSheet[] members,BeamDrawingPackage.Plan? plan)
+    // A line schedule is an explicit alternative to independent cuts, never an extra quantity.
+    private static DataTable ContinuousSchedule(MemberSheet[] members,BeamDrawingPackage.Plan plan,DataTable basis)
+    {
+        var first=members[0];
+        var result=first.Schedule.Clone();
+        result.TableName="Continuous line alternative - replaces member quantities";
+        double length=members.Sum(m=>m.Source.Beam.Length);
+        var start=plan.Spans[0];
+        double x0=start.Reversed?start.Xj:start.Xi,y0=start.Reversed?start.Yj:start.Yi;
+        double ux=(start.Reversed?start.Xi-start.Xj:start.Xj-start.Xi)/first.Source.Beam.Length;
+        double uy=(start.Reversed?start.Yi-start.Yj:start.Yj-start.Yi)/first.Source.Beam.Length;
+        double Y(MemberSheet m,BarItem a)=>m.Source.Beam.Reversed?m.Source.Beam.Width-a.Y!.Value:a.Y!.Value;
+        var through=first.Roster.Where(a=>a.Group=="Through").ToArray();
+        if(members.Length<2||through.Length==0)throw Bad("select two or more members with through bars.");
+        double station=0;
+        for(int i=0;i<members.Length;i++)
+        {
+            var m=members[i];var span=plan.Spans[i];var b=m.Source.Beam;
+            station+=b.Length;
+            if(b.Width!=first.Source.Beam.Width||b.Depth!=first.Source.Beam.Depth||m.Density!=first.Density||
+                span.Section!=start.Section||m.Roster.Count(a=>a.Group=="Through")!=through.Length||
+                double.Hypot((span.Reversed?span.Xi:span.Xj)-x0-ux*station,(span.Reversed?span.Yi:span.Yj)-y0-uy*station)>1e-4)
+                throw Bad("a straight line of identical section, density and through counts is required.");
+            foreach(DataRow r in m.Schedule.Rows)
+                if(!Equals(r["ID"],"TOTAL")&&!Equals(r["Group"],"Through"))result.ImportRow(r);
+        }
+        basis.Rows.Add("Line assumption","Reviewed level, aligned sections and common axes. Reversed members mirror Y. No splices, development or stock-length approval.");
+        foreach(var bar in through)
+        {
+            double left=0,right=0;Input? input=null;
+            var ids=new List<string>();
+            for(int i=0;i<members.Length;i++)
+            {
+                var m=members[i];bool reverse=m.Source.Beam.Reversed;
+                var matches=m.Roster.Where(a=>a.Group=="Through"&&a.Face==bar.Face&&a.Item.Dia==bar.Item.Dia&&
+                    Math.Abs(Y(m,a)-Y(first,bar))<1e-6&&Math.Abs(a.Z!.Value-bar.Z!.Value)<1e-6).ToArray();
+                if(matches.Length!=1)throw Bad("through bar centrelines or diameters differ at "+m.Source.Beam.Mark);
+                var id=matches[0].Item.Id;
+                var cut=m.Cuts.Single(c=>c.Item.Id==id).Input;
+                double a=reverse?cut.EndExtension:cut.StartExtension,b=reverse?cut.StartExtension:cut.EndExtension;
+                if(cut.Shape!=Shape.Straight||(i>0&&a!=0)||(i<members.Length-1&&b!=0)||
+                    (input!=null&&input.RoundIncrement!=cut.RoundIncrement))throw Bad("use straight matching bars, zero internal extensions and one rounding rule.");
+                if(i==0)left=a;
+                right=b;input=cut;ids.Add(m.Source.Beam.Mark+"/"+id);
+            }
+            string trace=string.Join(" → ",ids);
+            var line=bar.Item with{Member="LINE",Nominal=length,Interval="0–"+N(length)};
+            var c=BeamBendingReview.Measure(line,input! with{StartExtension=left,EndExtension=right,Evidence=trace},first.Density);
+            result.Rows.Add("LINE",line.Id,bar.Face,"Through",bar.Layer,bar.Number,line.Dia,1,Y(first,bar),bar.Z,0,length,
+                "Straight",length,c.Geometric,c.Rounded,c.Metres,c.Kg,trace);
+        }
+        result.Columns["Native I start mm"]!.ColumnName="Line or native I start mm";
+        result.Columns["Native I end mm"]!.ColumnName="Line or native I end mm";
+        double Total(string name)=>result.AsEnumerable().Sum(r=>Convert.ToDouble(r[name],CultureInfo.InvariantCulture));
+        result.Rows.Add("LINE","TOTAL",null,null,null,null,null,null,null,null,null,null,null,null,null,null,Total("Length m"),Total("Mass kg"),"Replaces independent quantities. No lap or stock adjustments.");
+        return result;
+    }
+    internal static void Package(Stream outStream,MemberSheet[] members,BeamDrawingPackage.Plan? plan,bool continuous=false)
     {
         if(members.Length is <1 or >20||members.Select(m=>m.Source.Beam.Mark).Distinct().Count()!=members.Length)throw Bad("exact selected member roster required.");
         members=members.Select(Fresh).ToArray();
@@ -183,6 +240,11 @@ internal static class MixedBeamBbsReview
         if(plan!=null){Text("plan.svg",BeamDrawingPackage.PlanSvg(plan));Text("plan.dxf",BeamDrawingPackage.PlanDxf(plan));}
         Text("combined-mixed-detail.dxf",CombinedDxf(members,plan));
         var aggregate=members[0].Schedule.Clone();var aggregateBasis=members[0].Basis.Clone();foreach(var m in members){aggregate.Merge(m.Schedule);foreach(DataRow row in m.Basis.Rows)aggregateBasis.Rows.Add(m.Source.Beam.Mark+" | "+row[0],row[1]);}
+        if(continuous)
+        {
+            if(plan==null)throw Bad("a captured beam line is required.");
+            aggregate=ContinuousSchedule(members,plan,aggregateBasis);
+        }
         using(var wb=new MemoryStream()){ScheduleExport.WriteExcel(wb,aggregate,aggregateBasis,"Mixed group BBS");Add("group-bbs.xlsx",wb.ToArray());}
         for(int i=0;i<members.Length;i++)
         {
@@ -191,7 +253,7 @@ internal static class MixedBeamBbsReview
             using(var wb=new MemoryStream()){ScheduleExport.WriteExcel(wb,r.Schedule,r.Basis,"Mixed BBS");Add(prefix+"bbs.xlsx",wb.ToArray());}
             for(int k=0;k<r.Cuts.Length;k++)Text(prefix+$"shape-{k+1:D3}.svg",BeamBendingReview.Svg(r.Cuts[k]));
         }
-        Text("index.html","<!doctype html><html><meta charset='utf-8'><h1>Mixed reviewed beam package — NOT FOR CONSTRUCTION</h1><p>Independent reviewed bars per member; no common through continuity, automatic laps/anchor or fabrication approval.</p>"+string.Join("",members.Select((m,i)=>$"<p>{WebUtility.HtmlEncode(m.Source.Beam.Mark)}: <a href='member-{i+1:D2}-review.html'>review</a></p>"))+"</html>");
-        Text("manifest.json",JsonSerializer.Serialize(new{Plan=plan,Members=members.Select(m=>new{m.Source.Reference,m.Source.Beam.Mark,IndividualIds=m.Roster.Select((x,k)=>new{X=x.Item.Id,ShapeFileIndex=k+1})}),Files=files.ToArray(),Scope="Mixed member geometry only; NOT FOR CONSTRUCTION."},new JsonSerializerOptions{WriteIndented=true}));
+        Text("index.html","<!doctype html><html><meta charset='utf-8'><h1>Mixed reviewed beam package — NOT FOR CONSTRUCTION</h1><p>"+(continuous?"Group workbook uses continuous through bars. Independent member cuts and drawings are retained for input review only. Do not add both quantities.":"Independent reviewed bars per member.")+" No automatic laps/anchorage or fabrication approval.</p>"+string.Join("",members.Select((m,i)=>$"<p>{WebUtility.HtmlEncode(m.Source.Beam.Mark)}: <a href='member-{i+1:D2}-review.html'>review</a></p>"))+"</html>");
+        Text("manifest.json",JsonSerializer.Serialize(new{Plan=plan,ContinuousThrough=continuous,Members=members.Select(m=>new{m.Source.Reference,m.Source.Beam.Mark,IndividualIds=m.Roster.Select((x,k)=>new{X=x.Item.Id,ShapeFileIndex=k+1})}),Files=files.ToArray(),Scope="Mixed member geometry only; NOT FOR CONSTRUCTION."},new JsonSerializerOptions{WriteIndented=true}));
     }
 }

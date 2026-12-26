@@ -112,6 +112,33 @@ public static class ConfinementWallEngine
     private static double FloorStep(double v, double step) => Math.Floor(v / step + 1e-9) * step;
     private static double CeilStep(double v, double step) => Math.Ceiling(v / step - 1e-9) * step;
 
+    internal static DataTable HoopOptions(ConfinementInput input)
+    {
+        var rows=new DataTable("Hoop alternatives - preliminary trials only");
+        foreach(string key in new[]{"Member","Trial mm","Reported mm","Zone mm","End pitch mm","Middle pitch mm","Ash req mm²","Ash provided mm²","kg per storey","Screen","Notes"})
+            rows.Columns.Add(key,typeof(object));
+        foreach(int d in input.CandidateHoopDiasMm.Distinct().Order())
+        {
+            try
+            {
+                var option=Design(input with{FixedHoopDiaMm=d});
+                if(option.HoopDiaMm!=d)
+                {
+                    rows.Rows.Add(input.MemberMark,d,option.HoopDiaMm,null,null,null,null,null,null,"NOT CHECKED","No matching hoop trial for this section.");
+                    continue;
+                }
+                rows.Rows.Add(input.MemberMark,d,option.HoopDiaMm,option.ConfiningZoneLengthLoMm,option.SpacingInLoMm,
+                    option.SpacingOutsideLoMm,option.AshRequiredMm2,option.AshProvidedMm2,option.SteelWeightKgPerStorey,
+                    option.Passed?"SCREEN ONLY":"REVISE",string.Join(" | ",option.Failures.Concat(option.Warnings)));
+            }
+            catch(Exception ex) when(ex is InvalidDataException or ArgumentException or InvalidOperationException)
+            {
+                rows.Rows.Add(input.MemberMark,d,null,null,null,null,null,null,null,"NOT CHECKED",ex.Message);
+            }
+        }
+        return rows;
+    }
+
     public static ConfinementResult Design(ConfinementInput inp)
     {
         Validate(inp);

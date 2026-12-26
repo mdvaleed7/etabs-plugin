@@ -16,4 +16,4 @@ internal static class ColumnPicker
     internal static string ReadSection(ETABSv1.cSapModel model,string name,double mm,ref string section,ref string material,ref double width,ref double depth)=>throw new NotSupportedException();
 }
 
-internal sealed class DetailForceForm:Form { internal DetailForceForm(ETABSv1.cSapModel? m)=>throw new NotSupportedException(); }
+internal sealed class DetailForceForm:Form { internal static (string Keys,string Actions,string Source) ReadGroup(ETABSv1.cSapModel m,GroupedConfinementReview.Member[] members)=>throw new NotSupportedException(); internal DetailForceForm(ETABSv1.cSapModel? m)=>throw new NotSupportedException(); }

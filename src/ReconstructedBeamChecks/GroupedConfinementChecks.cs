@@ -20,6 +20,13 @@ internal static class GroupedConfinementChecks
         }
         Member[] m=[M("C1"),M("C2"),M("C3",550),M("C4",material:"M35 / Fe500"),M("C5",axes:"Other axes"),M("C6",offset:1)];
         Need(Signature(m[0])==Signature(m[1])&&m.Skip(2).All(v=>Signature(v)!=Signature(m[0])),"Exact geometry, material, axes and bar roster compatibility");
+        var shared=Propagate(m,"C1",["C6"]);
+        Need(Signature(shared[5])==Signature(m[0])&&shared[5].Cage.Geometry.Mark=="C6"&&shared[5].Cage.Inputs.MainCuts.All(c=>c.Length==null),"Shared bars, independent member, cuts cleared");
+        Reject(()=>Propagate(m,"C1",["C6","C4"]));
+        Reject(()=>Propagate(m,"C1",["C3"]));
+        Need(Signature(m[5])!=Signature(shared[5]),"Original roster unchanged");
+        var saved=JsonSerializer.Deserialize<SavedMember>(JsonSerializer.Serialize(SavedMember.From(m[0])))!;
+        Need(Signature(saved.Restore())==Signature(m[0]),"Rebuild from project inputs");
         Key[] keys=[new("Case1","Single","I"),new("Case2","Single","J")];
         GroupedConfinementReview.Action[] actions=m.SelectMany((v,i)=>keys.Select((k,j)=>new GroupedConfinementReview.Action(v.Id,k,i<2&&j==0?-200:100+i+j,10+i,20+j,5,-30+i+j,50+10*i+j,"Source "+v.Id+" "+k.Case))).ToArray();
         var r=Build(m,keys,actions,"Independent actual model and reviewed demand basis",true);
@@ -85,7 +92,7 @@ internal static class GroupedConfinementChecks
         var bytes=new MemoryStream();Package(bytes,r);bytes.Position=0;
         using var zip=new ZipArchive(bytes,ZipArchiveMode.Read,true);
         string Read(string name){using var e=zip.GetEntry(name)!.Open();using var sr=new StreamReader(e);return sr.ReadToEnd();}
-        Need(zip.Entries.Count==15&&Read("G001-section-elevation.dxf").Contains("$INSUNITS\n70\n4")&&Read("index.html").Contains("C1, C2"),"One representative actual drawing per exact group plus reports");
+        Need(zip.Entries.Count==27&&zip.GetEntry("G001/member-02.dxf")!=null&&Read("G001-section-elevation.dxf").Contains("$INSUNITS\n70\n4")&&Read("index.html").Contains("C1, C2"),"One representative actual drawing per exact group plus reports");
         using var manifest=JsonDocument.Parse(Read("manifest.json"));
         Need(manifest.RootElement.GetProperty("Groups").GetArrayLength()==5&&manifest.RootElement.GetProperty("Files").EnumerateArray().All(x=>{using var s=zip.GetEntry(x.GetProperty("Name").GetString()!)!.Open();return Convert.ToHexString(SHA256.HashData(s))==x.GetProperty("Sha256").GetString();}),"Every exported file hash and exact group membership");
         using var wb=new MemoryStream();using(var e=zip.GetEntry("signed-envelope.xlsx")!.Open())e.CopyTo(wb);wb.Position=0;using var book=new ZipArchive(wb,ZipArchiveMode.Read);

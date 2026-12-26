@@ -37,6 +37,26 @@ internal sealed partial class SetupReviewForm
             $"The assigned spectrum loads on {c} differ on readback.");
     }
 
+    internal static EccentricityWriteForm.Table CopySpectrumOptions(EccentricityWriteForm.Table table,string from,string to)
+    {
+        int name=Array.IndexOf(table.Fields,"Name"),modal=Array.IndexOf(table.Fields,"ModalCase");
+        if(name<0||modal<0||string.IsNullOrWhiteSpace(from)||string.IsNullOrWhiteSpace(to)||string.Equals(from,to,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Choose two different spectrum cases.");
+        string[][] Cases(string id)=>table.Rows.Where(r=>r[name]==id).ToArray();
+        var source=Cases(from);var target=Cases(to);
+        if(source.Length==0||target.Length==0||source[0][modal].Length==0||source.Concat(target).Any(r=>r[modal]!=source[0][modal]))
+            throw new InvalidDataException("Require both cases and the same modal basis.");
+        string[] keys=["ModalCombo","RigidResp","f1","f2","RigidCombo","td","DirCombo","AbsSF","SignMethod","SignUserMode"];
+        var columns=keys.Select(k=>Array.IndexOf(table.Fields,k)).ToArray();
+        foreach(int i in columns)
+            if(i<0||source.Any(r=>r[i]!=source[0][i])||target.Any(r=>r[i]!=target[0][i])||
+                (source[0][i]!=target[0][i]&&!table.Importable[i]))throw new InvalidDataException("Missing, inconsistent or read-only spectrum option.");
+        if(new[]{0,6,8}.Any(i=>string.IsNullOrWhiteSpace(source[0][columns[i]])))throw new InvalidDataException("Incomplete combination or sign method.");
+        var rows=table.Rows.Select(r=>(string[])r.Clone()).ToArray();
+        foreach(var row in rows.Where(r=>r[name]==to))foreach(int i in columns)row[i]=source[0][i];
+        return table with{Rows=rows};
+    }
+
     private void Spectrum()
     {
         _note.Text = "IS 1893 (Part 1) 2016 • 5% dimensionless spectra. Import the two-column text file in ETABS, then select that function for an unused case name. Check damping and modal combination after creation.";
@@ -50,6 +70,8 @@ internal sealed partial class SetupReviewForm
         axis.SelectedIndexChanged += (_, _) => name2.Enabled = axis.SelectedIndex >= 2;
         var degrees = Number("Angle (°)", 0, -360, 360, 3);
         var offset = Number("Eccentricity (%)", 5, 0, 100, 3);
+        var from=Choice("Options from",[""],editable:true);
+        var to=Choice("Existing target",[""],editable:true);
         Command("Read functions and cases", () =>
         {
             int n = 0;
@@ -62,11 +84,32 @@ internal sealed partial class SetupReviewForm
             modal.Items.Clear();
             modal.Items.AddRange(CaseNames(eLoadCaseType.Modal));
             var table = Table($"Spectrum cases • {_model.GetPresentUnits()}", "Case", "Direction", "Function", "Scale", "System", "Angle (°)");
-            foreach (string c in CaseNames(eLoadCaseType.ResponseSpectrum))
+            var spectrumCases=CaseNames(eLoadCaseType.ResponseSpectrum);
+            foreach(var box in new[]{from,to}){box.Items.Clear();box.Items.AddRange(spectrumCases);}
+            foreach (string c in spectrumCases)
                 foreach (var e in ReadExcitation(c)) table.Rows.Add(c, e.Direction, e.Function, e.Factor, e.System, e.Angle);
             Present(table, $"Found {n} spectrum functions and {modal.Items.Count} modal cases. Select them above.");
         });
         NextLine();
+        Command("Preview combination and sign options",()=>{
+            Snapshot();
+            var saved=ReportSource.Read(_model);
+            ModelWriteGuard.Model(_model,saved);
+            const string key="Load Case Definitions - Response Spectrum";
+            var before=EccentricityWriteForm.ReadTable(_model,key);
+            string source=NameOf(from),target=NameOf(to);
+            var after=CopySpectrumOptions(before,source,target);
+            var data=Table("Response spectrum options","Target","Field","Current","From "+source);
+            int row=Array.FindIndex(before.Rows,r=>r[Array.IndexOf(before.Fields,"Name")]==target);
+            for(int i=0;i<before.Fields.Length;i++)
+                if(before.Rows[row][i]!=after.Rows[row][i])data.Rows.Add(target,before.Fields[i],before.Rows[row][i],after.Rows[row][i]);
+            Require(data.Rows.Count>0,"Selected options are identical.");
+            Present(data,$"Copy combination and sign options from {source} to {target}. Verify direction, mode and function applicability. Other pending edits may apply.",()=>{
+                Require(saved==ReportSource.Read(_model)&&EccentricityWriteForm.Same(before,EccentricityWriteForm.ReadTable(_model,key)),"Spectrum definitions changed.");
+                EccentricityWriteForm.Import(_model,key,before,after.Rows);
+                Require(EccentricityWriteForm.Same(after,EccentricityWriteForm.ReadTable(_model,key)),"Spectrum readback differs.");
+            });
+        });
         Command("Preview spectrum", () =>
         {
             var c = config();
