@@ -1,8 +1,8 @@
 ﻿{
     "schema_version":  "2.0",
     "evaluator_version":  "2.0.0",
-    "generated_utc":  "2026-12-26T06:51:34.2854662Z",
-    "trusted_base_tag":  "autoverify-trusted-base",
+    "generated_utc":  "2026-12-26T07:48:43Z",
+    "trusted_base_tag":  "autoverify-trusted-base-net8-v1",
     "baseline_g3_test_count":  24,
     "baseline_g6_test_count":  1,
     "protected_files":  {
@@ -12,7 +12,7 @@
                             ".cursor/rules/optistruct-autoverify.mdc":  "48821CD71C9ED6162BC6CFF8564DA5F25A05E6C81F723A07076AB1A53CE5B480",
                             ".editorconfig":  "672D3D92C1F724C22A586DC9C88C887C483994254535F0CC2D61F42EE170BF41",
                             ".github/CODEOWNERS":  "0C7A87CA31AE701178525749DEA51D789633B9771EE7CFA90162CE46FD1D55D5",
-                            ".github/workflows/autoverify.yml":  "634B5B6E446DC2B1FD193C222CDD215C0CFD22C73D035FFEB6E6D663347DA41F",
+                            ".github/workflows/autoverify.yml":  "0B7B8AF5BD9CC54360F77A6C180D8DBE0BDC05500880FE821EBA4C6BD5B3BCAE",
                             ".github/workflows/ci.yml":  "F1D1470601612EB5992797944F8FD9BF229DDF63C4E1568CE06D342FAF4B9732",
                             "AGENTS.md":  "05179A42365CD7FCEC1ABD89B223F51D74C1083C2FC70F52B413E309C07E6C6D",
                             "AutoVerify/benchmarks/benchmark.template.json":  "7C0C1EDC0462775818AFDA162365C3C9621C847FCD3667C12EB6D99A3FF9E8B2",
