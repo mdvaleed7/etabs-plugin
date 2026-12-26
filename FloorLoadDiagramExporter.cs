@@ -256,6 +256,220 @@ namespace CSiNET8PluginExample1
 
         internal sealed record PageLayout(string Paper = "A4", bool Landscape = true);
 
+        internal enum HatchStyle { ForwardDiag, BackwardDiag, Cross, Horizontal, Vertical, Dots }
+
+        internal sealed record SlabLoadType(
+            string Key,
+            string LoadSignature,
+            string LoadsText,
+            string FillHex,
+            string StrokeHex,
+            string AciColor,
+            HatchStyle Hatch,
+            int PanelCount,
+            string Description = "");
+
+        internal sealed record BeamLoadType(
+            string Key,
+            string LoadSignature,
+            string LoadsText,
+            string StrokeHex,
+            string AciColor,
+            int BeamCount,
+            string Description = "");
+
+        internal sealed record RoomAreaOverride(
+            string Key,
+            string Name,
+            string LoadSignature,
+            string LoadsText,
+            string FillHex,
+            string StrokeHex,
+            string AciColor,
+            HatchStyle Hatch,
+            HashSet<string> PanelRefs);
+
+        internal sealed record LoadLegendConfig(
+            IReadOnlyList<SlabLoadType> SlabTypes,
+            IReadOnlyList<BeamLoadType> BeamTypes,
+            IReadOnlyList<RoomAreaOverride> RoomAreas,
+            bool ColorAndHatch = true,
+            bool ShowPanelKey = true,
+            bool ShowLoadValuesInPanel = false);
+
+        private static readonly (string Fill, string Stroke, string Aci, HatchStyle Hatch)[] SlabPalette =
+        [
+            ("#D6EAF8", "#1F618D", "5",  HatchStyle.ForwardDiag),
+            ("#D5F5E3", "#1E8449", "3",  HatchStyle.BackwardDiag),
+            ("#FCF3CF", "#B7950B", "2",  HatchStyle.Cross),
+            ("#FADBD8", "#A93226", "1",  HatchStyle.Horizontal),
+            ("#E8DAEF", "#6C3483", "6",  HatchStyle.Vertical),
+            ("#D1F2EB", "#117A65", "4",  HatchStyle.Dots),
+            ("#FDEBD0", "#BA4A00", "30", HatchStyle.ForwardDiag),
+            ("#D4E6F1", "#21618C", "150",HatchStyle.BackwardDiag),
+            ("#E9F7EF", "#196F3D", "92", HatchStyle.Cross),
+            ("#F5EEF8", "#5B2C6F", "210",HatchStyle.Horizontal),
+            ("#FEF9E7", "#9A7D0A", "50", HatchStyle.Vertical),
+            ("#FDEDEC", "#922B21", "10", HatchStyle.Dots)
+        ];
+
+        private static readonly (string Stroke, string Aci)[] BeamPalette =
+        [
+            ("#D97706", "30"),
+            ("#B91C1C", "1"),
+            ("#0F766E", "4"),
+            ("#7C3AED", "6"),
+            ("#1D4ED8", "5"),
+            ("#4D7C0F", "3"),
+            ("#BE185D", "210"),
+            ("#92400E", "34")
+        ];
+
+        internal static string PanelRefKey(double? levelMm, string panelName) =>
+            $"{(levelMm.HasValue ? RoundMm(levelMm.Value) : "WALL")}|{panelName}";
+
+        internal static string PanelLoadSignature(Panel p)
+        {
+            if (p.Opening) return "";
+            var direct = p.Loads
+                .OrderBy(l => l.Pattern, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => l.System, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(l => l.Direction)
+                .Select(l =>
+                {
+                    double v = Math.Round(l.Value, 6, MidpointRounding.AwayFromZero);
+                    return $"{l.Pattern}:{l.System}:{l.Direction}:{(v == 0 ? 0 : v).ToString("G10", CultureInfo.InvariantCulture)}";
+                });
+            var sets = p.SetLabels.OrderBy(s => s, StringComparer.Ordinal);
+            return string.Join(" | ", direct.Concat(sets));
+        }
+
+        internal static string PanelLoadsSummary(Panel p)
+        {
+            if (p.Opening) return "Opening";
+            var parts = p.Loads.Select(l =>
+            {
+                int idx = l.Label.IndexOf(" | dir", StringComparison.Ordinal);
+                return idx > 0 ? l.Label[..idx] : l.Label;
+            }).Concat(p.SetLabels).ToArray();
+            return parts.Length == 0 ? "No direct load" : string.Join("; ", parts);
+        }
+
+        internal static string BeamLoadSignature(Segment l) => l.Label.Trim();
+
+        internal static string BeamLoadsSummary(Segment l)
+        {
+            if (string.IsNullOrWhiteSpace(l.Label)) return "";
+            int idx = l.Label.IndexOf(" | dir", StringComparison.Ordinal);
+            return idx > 0 ? l.Label[..idx] : l.Label;
+        }
+
+        internal static (string Fill, string Stroke, string Aci, HatchStyle Hatch) RoomPaletteAt(int index) =>
+            SlabPalette[(index + 6) % SlabPalette.Length];
+
+        /// <summary>
+        /// Classifies all loaded slab panels into S1, S2, ... and loaded level beams into W1, W2, ...
+        /// with distinct colors, hatch styles, and optional user-supplied descriptions.
+        /// </summary>
+        internal static LoadLegendConfig ClassifyLoadTypes(
+            IReadOnlyList<FloorPlanRow> floors,
+            IReadOnlyDictionary<string, string>? savedDescriptions = null,
+            IReadOnlyList<RoomAreaOverride>? roomAreas = null,
+            bool colorAndHatch = true,
+            bool showPanelKey = true,
+            bool showLoadValuesInPanel = false)
+        {
+            var slabBuckets = new Dictionary<string, (string Summary, int Count)>(StringComparer.Ordinal);
+            var beamBuckets = new Dictionary<string, (string Summary, int Count)>(StringComparer.Ordinal);
+
+            foreach (var row in floors)
+            {
+                foreach (var p in row.Sheet.Panels)
+                {
+                    if (p.Opening) continue;
+                    string sig = PanelLoadSignature(p);
+                    if (sig.Length == 0) continue;
+                    if (slabBuckets.TryGetValue(sig, out var cur))
+                        slabBuckets[sig] = (cur.Summary, cur.Count + 1);
+                    else
+                        slabBuckets[sig] = (PanelLoadsSummary(p), 1);
+                }
+                foreach (var l in row.Sheet.Lines)
+                {
+                    string sig = BeamLoadSignature(l);
+                    if (sig.Length == 0) continue;
+                    if (beamBuckets.TryGetValue(sig, out var cur))
+                        beamBuckets[sig] = (cur.Summary, cur.Count + 1);
+                    else
+                        beamBuckets[sig] = (BeamLoadsSummary(l), 1);
+                }
+            }
+
+            var slabTypes = new List<SlabLoadType>();
+            int si = 0;
+            foreach (var kv in slabBuckets.OrderByDescending(x => x.Value.Count).ThenBy(x => x.Value.Summary, StringComparer.OrdinalIgnoreCase))
+            {
+                string key = $"S{si + 1}";
+                var pal = SlabPalette[si % SlabPalette.Length];
+                string desc = "";
+                if (savedDescriptions != null)
+                {
+                    if (!savedDescriptions.TryGetValue("S|" + kv.Key, out desc!))
+                        savedDescriptions.TryGetValue("SK|" + key, out desc!);
+                }
+                slabTypes.Add(new SlabLoadType(key, kv.Key, kv.Value.Summary, pal.Fill, pal.Stroke, pal.Aci, pal.Hatch, kv.Value.Count, desc ?? ""));
+                si++;
+            }
+
+            var beamTypes = new List<BeamLoadType>();
+            int wi = 0;
+            foreach (var kv in beamBuckets.OrderByDescending(x => x.Value.Count).ThenBy(x => x.Value.Summary, StringComparer.OrdinalIgnoreCase))
+            {
+                string key = $"W{wi + 1}";
+                var pal = BeamPalette[wi % BeamPalette.Length];
+                string desc = "";
+                if (savedDescriptions != null)
+                {
+                    if (!savedDescriptions.TryGetValue("W|" + kv.Key, out desc!))
+                        savedDescriptions.TryGetValue("WK|" + key, out desc!);
+                }
+                beamTypes.Add(new BeamLoadType(key, kv.Key, kv.Value.Summary, pal.Stroke, pal.Aci, kv.Value.Count, desc ?? ""));
+                wi++;
+            }
+
+            return new LoadLegendConfig(
+                slabTypes,
+                beamTypes,
+                roomAreas?.ToList() ?? [],
+                colorAndHatch,
+                showPanelKey,
+                showLoadValuesInPanel);
+        }
+
+        internal static (string Key, string Label, string FillHex, string StrokeHex, string AciColor, HatchStyle Hatch)?
+            ResolvePanelStyle(LoadLegendConfig? legend, double? levelMm, Panel panel)
+        {
+            if (legend == null || panel.Opening) return null;
+            string pref = PanelRefKey(levelMm, panel.Name);
+            foreach (var room in legend.RoomAreas)
+            {
+                if (room.PanelRefs.Contains(pref))
+                    return (room.Key, room.Name, room.FillHex, room.StrokeHex, room.AciColor, room.Hatch);
+            }
+            string sig = PanelLoadSignature(panel);
+            if (sig.Length == 0) return null;
+            var st = legend.SlabTypes.FirstOrDefault(x => x.LoadSignature == sig);
+            if (st == null) return null;
+            return (st.Key, string.IsNullOrWhiteSpace(st.Description) ? st.Key : st.Description, st.FillHex, st.StrokeHex, st.AciColor, st.Hatch);
+        }
+
+        internal static BeamLoadType? ResolveBeamStyle(LoadLegendConfig? legend, Segment line)
+        {
+            if (legend == null || string.IsNullOrWhiteSpace(line.Label)) return null;
+            string sig = BeamLoadSignature(line);
+            return legend.BeamTypes.FirstOrDefault(x => x.LoadSignature == sig);
+        }
+
         internal sealed record FloorPlanRow(
             string StoryName,
             double LevelMm,
@@ -493,7 +707,8 @@ namespace CSiNET8PluginExample1
             IReadOnlyList<FloorPlanRow> floorRows,
             bool includeWalls = true,
             IReadOnlyList<CadPreviewUnderlay>? cad = null,
-            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null)
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
+            LoadLegendConfig? legend = null)
         {
             if (review != null && cad?.Count > 0)
                 throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
@@ -529,7 +744,7 @@ namespace CSiNET8PluginExample1
             foreach (var wall in walls)
                 renderGroups.Add((wall.Title, [wall], true, null));
 
-            return RenderDxfGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, overlays, cad, reviewed);
+            return RenderDxfGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, overlays, cad, reviewed, legend);
         }
 
         internal static string BuildPrintSheetsFromBundle(
@@ -540,7 +755,8 @@ namespace CSiNET8PluginExample1
             ReportHeader? titleBlock = null,
             IReadOnlyList<PlanUnderlay>? underlays = null,
             IReadOnlyList<CadPreviewUnderlay>? cad = null,
-            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null)
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
+            LoadLegendConfig? legend = null)
         {
             if (review != null && cad?.Count > 0)
                 throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
@@ -577,7 +793,7 @@ namespace CSiNET8PluginExample1
             foreach (var wall in walls)
                 renderGroups.Add((wall.Title, [wall], true, null));
 
-            return RenderPrintGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, page ?? new PageLayout(), titleBlock, overlays, cadOverlays, reviewed);
+            return RenderPrintGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, page ?? new PageLayout(), titleBlock, overlays, cadOverlays, reviewed, legend);
         }
 
         private static string GroupTitle(List<Sheet> group)=>group.Count==1?group[0].Title:
@@ -613,11 +829,12 @@ namespace CSiNET8PluginExample1
             IReadOnlyList<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)> groups,
             Dictionary<double, CadPreviewUnderlay> overlays,
             IReadOnlyList<CadPreviewUnderlay>? cad,
-            CadUnderlay.Registration? reviewed)
+            CadUnderlay.Registration? reviewed,
+            LoadLegendConfig? legend = null)
         {
             var dxf = new StringBuilder();
             AddHeader(dxf);
-            AddLayers(dxf, cad, reviewed!=null);
+            AddLayers(dxf, cad, reviewed!=null, legend);
             Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "ENTITIES");
             double rowY = 0;
             foreach (var (groupTitle, group, loadsMatch, warning) in groups)
@@ -659,10 +876,18 @@ namespace CSiNET8PluginExample1
                 for(int pi=0;pi<sheet.Panels.Length;pi++)
                 {
                     var panel=sheet.Panels[pi];
-                    AddPolyline(dxf, panel.Points.Select(p => (p.X + shiftX, p.Y + shiftY)), panel.Opening ? "OPENING" : wall ? "WALL" : "FLOOR");
+                    var pStyle = !wall ? ResolvePanelStyle(legend, sheet.LevelMm, panel) : null;
+                    string panelLayer = panel.Opening ? "OPENING" : wall ? "WALL" :
+                        (pStyle != null && legend!.ColorAndHatch ? $"SLAB_{pStyle.Value.Key}" : "FLOOR");
+                    AddPolyline(dxf, panel.Points.Select(p => (p.X + shiftX, p.Y + shiftY)), panelLayer);
                     if (!wall)
-                        AddText(dxf, panel.Name, panel.Points.Average(p => p.X) + shiftX,
+                    {
+                        string tagText = pStyle != null && legend!.ShowPanelKey
+                            ? (pStyle.Value.Label == pStyle.Value.Key ? pStyle.Value.Key : $"{pStyle.Value.Key} ({pStyle.Value.Label})")
+                            : panel.Name;
+                        AddText(dxf, tagText, panel.Points.Average(p => p.X) + shiftX,
                             panel.Points.Average(p => p.Y) + shiftY, 180, "LOADTEXT");
+                    }
                     foreach (var load in panel.Labels(selected != null))
                     {
                         AddText(dxf, wall ? load : $"{ObjectNames(group, s => pi < s.Panels.Length ? s.Panels[pi].Name : null, loadsMatch)} | {load}", scheduleX, lineY, 150, "LOADTEXT");
@@ -673,12 +898,16 @@ namespace CSiNET8PluginExample1
                 {
                     var line=sheet.Lines[li];
                     bool loaded = line.Label.Length > 0;
-                    Pair(dxf, 0, "LINE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, loaded ? "LINELOAD" : "FRAME");
+                    var bStyle = loaded ? ResolveBeamStyle(legend, line) : null;
+                    string lineLayer = !loaded ? "FRAME" :
+                        (bStyle != null && legend!.ColorAndHatch ? $"WALL_LOAD_{bStyle.Key}" : "LINELOAD");
+                    Pair(dxf, 0, "LINE"); Pair(dxf, 100, "AcDbEntity"); Pair(dxf, 8, lineLayer);
                     Pair(dxf, 100, "AcDbLine");
                     Pair(dxf, 10, N(line.X1 + shiftX)); Pair(dxf, 20, N(line.Y1 + shiftY));
                     Pair(dxf, 11, N(line.X2 + shiftX)); Pair(dxf, 21, N(line.Y2 + shiftY));
                     if (!loaded) continue;
-                    AddText(dxf, line.Name, (line.X1 + line.X2) / 2 + shiftX, (line.Y1 + line.Y2) / 2 + shiftY, 130, "LINELOAD");
+                    string bTag = bStyle != null && legend!.ShowPanelKey ? bStyle.Key : line.Name;
+                    AddText(dxf, bTag, (line.X1 + line.X2) / 2 + shiftX, (line.Y1 + line.Y2) / 2 + shiftY, 130, lineLayer);
                     AddText(dxf, ObjectNames(group, s => li < s.Lines.Count ? s.Lines[li].Name : null, loadsMatch) + " | " + line.Label, scheduleX, lineY, 150, "LOADTEXT");
                     lineY += 250;
                 }
@@ -699,6 +928,18 @@ namespace CSiNET8PluginExample1
                 rowY = Math.Max(points.Max(p => p.Y) + shiftY, lineY) + 700;
                 AddText(dxf, groupTitle, 0, rowY, 300, "TITLE");
                 rowY += 1100;
+            }
+
+            if (legend != null && (legend.SlabTypes.Count > 0 || legend.RoomAreas.Count > 0 || legend.BeamTypes.Count > 0))
+            {
+                AddText(dxf, "LOAD TYPE & ROOM-TAG LEGEND", 0, rowY += 350, 240, "TITLE");
+                foreach (var st in legend.SlabTypes)
+                    AddText(dxf, $"SLAB {st.Key} | {(string.IsNullOrWhiteSpace(st.Description) ? "Floor load type" : st.Description)} | {st.LoadsText} | {st.PanelCount} panel(s)", 0, rowY += 260, 160, $"SLAB_{st.Key}");
+                foreach (var rm in legend.RoomAreas)
+                    AddText(dxf, $"ROOM {rm.Key} | {rm.Name} | {rm.LoadsText} | {rm.PanelRefs.Count} panel(s)", 0, rowY += 260, 160, $"SLAB_{rm.Key}");
+                foreach (var bt in legend.BeamTypes)
+                    AddText(dxf, $"WALL/BEAM {bt.Key} | {(string.IsNullOrWhiteSpace(bt.Description) ? "Line load type" : bt.Description)} | {bt.LoadsText} | {bt.BeamCount} beam(s)", 0, rowY += 260, 160, $"WALL_LOAD_{bt.Key}");
+                rowY += 300;
             }
 
             AddText(dxf, "NOT FOR CONSTRUCTION - assignment diagram, not load path or structural analysis", 0, rowY += 400, 200, "TITLE");
@@ -745,7 +986,8 @@ namespace CSiNET8PluginExample1
             ReportHeader? titleBlock,
             Dictionary<double, PlanUnderlay> overlays,
             Dictionary<double, CadPreviewUnderlay> cadOverlays,
-            CadUnderlay.Registration? reviewed)
+            CadUnderlay.Registration? reviewed,
+            LoadLegendConfig? legend = null)
         {
             string pageCss = ReportPageLayout.CssPageRule(page.Paper, page.Landscape, 12.0);
             var html = new StringBuilder($$$"""
@@ -756,14 +998,16 @@ namespace CSiNET8PluginExample1
                 section{background:white;padding:2rem;margin-bottom:1rem;overflow-wrap:anywhere}
                 .tb{display:flex;justify-content:space-between;align-items:center;border:1px solid #b2c3d0;padding:.6rem .9rem;margin-bottom:.8rem;background:#f7fafc;font-size:12px}
                 .warn{border-left:4px solid #c27803;background:#fff8e7;padding:.6rem .9rem;margin:.6rem 0;color:#723b13;font-weight:bold}
-                h1{margin:0;font-size:1.4em}small{color:#436276}svg{width:100%;height:360px;margin:1rem 0}
+                .legend-title{margin:.8rem 0 .3rem;font-size:1em;color:#173b70}
+                .swatch{display:inline-block;width:36px;height:18px;vertical-align:middle;border:1px solid #18324a}
+                h1{margin:0;font-size:1.4em}small{color:#436276}svg.plan{width:100%;height:360px;margin:1rem 0}
                 polygon{stroke:#17527a;fill:#f1f7fc;fill-opacity:.35;stroke-width:1.3}text{fill:#123952;font:bold 13px Arial}
                 polygon.opening{fill:white;stroke:#a43b43;stroke-dasharray:6 3}
-                table{width:100%;border-collapse:collapse}th,td{padding:.4em;text-align:left;border-bottom:1px solid #b2c3d0}
+                table{width:100%;border-collapse:collapse;margin-bottom:.8rem}th,td{padding:.4em;text-align:left;border-bottom:1px solid #b2c3d0}
                 th{border-top:2px solid #17527a}tr{break-inside:avoid}thead{display:table-header-group}
                 {{{pageCss}}}
                 @media print{body{background:white;font-size:10pt}button{display:none}section{margin:0;padding:0}
-                section+section{break-before:page}svg{height:90mm;break-inside:avoid}}
+                section+section{break-before:page}svg.plan{height:90mm;break-inside:avoid}}
                 </style><body><button onclick="window.print()">Print / Save as PDF</button>
                 """);
             static string H(string text) => WebUtility.HtmlEncode(text);
@@ -804,7 +1048,9 @@ namespace CSiNET8PluginExample1
                 if(overlay!=null)html.Append($"<p>Architectural underlay · {H(overlay.Name)} · calibrated using two points. Verify alignment.</p>");
                 if(cadOverlay!=null)html.Append($"<p>CAD underlay VISUAL PREVIEW NOT CHECKED · {H(cadOverlay.Name)} · {H(cadOverlay.Units)} · layers {H(string.Join(", ",cadOverlay.Paths.Select(p=>p.Layer).Distinct()))}. Verify alignment. Arcs sampled at 5°.</p>");
                 if(reviewed!=null&&sheet.LevelMm==reviewed.LevelMm)html.Append($"<p>{H(reviewed.Basis)}</p>");
-                AddSvg(html, sheet,overlay,cadOverlay,reviewed);
+                AddSvg(html, sheet, overlay, cadOverlay, reviewed, legend, i);
+                if (legend != null && sheet.LevelMm.HasValue)
+                    AppendHtmlLegend(html, sheet, legend, i);
                 if (sheet.Panels.Length > 0)
                 {
                     html.Append("<table><thead><tr><th>Mark</th><th>ETABS area")
@@ -840,7 +1086,67 @@ namespace CSiNET8PluginExample1
             return html.Append("</body></html>").ToString();
         }
 
-        private static void AddSvg(StringBuilder html, Sheet sheet,PlanUnderlay? underlay=null,CadPreviewUnderlay? cad=null,CadUnderlay.Registration? reviewed=null)
+        private static string SvgHatchPattern(string id, string fillHex, string strokeHex, HatchStyle hatch)
+        {
+            string lines = hatch switch
+            {
+                HatchStyle.ForwardDiag => $"<path d='M0,8 L8,0 M-2,2 L2,-2 M6,10 L10,6' stroke='{strokeHex}' stroke-width='1' opacity='.55'/>",
+                HatchStyle.BackwardDiag => $"<path d='M0,0 L8,8 M-2,6 L2,10 M6,-2 L10,2' stroke='{strokeHex}' stroke-width='1' opacity='.55'/>",
+                HatchStyle.Cross => $"<path d='M0,8 L8,0 M0,0 L8,8' stroke='{strokeHex}' stroke-width='.9' opacity='.48'/>",
+                HatchStyle.Horizontal => $"<path d='M0,4 L8,4' stroke='{strokeHex}' stroke-width='1' opacity='.52'/>",
+                HatchStyle.Vertical => $"<path d='M4,0 L4,8' stroke='{strokeHex}' stroke-width='1' opacity='.52'/>",
+                _ => $"<circle cx='4' cy='4' r='1.3' fill='{strokeHex}' opacity='.55'/>"
+            };
+            return $"<pattern id='{id}' width='8' height='8' patternUnits='userSpaceOnUse'><rect width='8' height='8' fill='{fillHex}'/>{lines}</pattern>";
+        }
+
+        private static void AppendHtmlLegend(StringBuilder html, Sheet sheet, LoadLegendConfig legend, int sheetIndex)
+        {
+            static string H(string s) => WebUtility.HtmlEncode(s);
+            var usedSlabs = new HashSet<string>(StringComparer.Ordinal);
+            var usedRooms = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var p in sheet.Panels)
+            {
+                var st = ResolvePanelStyle(legend, sheet.LevelMm, p);
+                if (st == null) continue;
+                if (legend.RoomAreas.Any(r => r.Key == st.Value.Key)) usedRooms.Add(st.Value.Key);
+                else usedSlabs.Add(st.Value.Key);
+            }
+            var usedBeams = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var l in sheet.Lines)
+            {
+                var bt = ResolveBeamStyle(legend, l);
+                if (bt != null) usedBeams.Add(bt.Key);
+            }
+            if (usedSlabs.Count == 0 && usedRooms.Count == 0 && usedBeams.Count == 0) return;
+
+            html.Append("<h3 class='legend-title'>Floor &amp; Wall Load Legend</h3>")
+                .Append("<table><thead><tr><th style='width:58px'>Hatch</th><th style='width:68px'>Key</th><th>Room / Load Description</th><th>Assigned Loads</th><th style='width:72px'>Count</th></tr></thead><tbody>");
+
+            foreach (var st in legend.SlabTypes.Where(s => usedSlabs.Contains(s.Key)))
+            {
+                string patId = $"sw_{sheetIndex}_{st.Key}";
+                string swatch = $"<svg class='swatch' viewBox='0 0 36 18'><defs>{SvgHatchPattern(patId, st.FillHex, st.StrokeHex, st.Hatch)}</defs><rect width='36' height='18' fill='url(#{patId})' stroke='{st.StrokeHex}' stroke-width='1.5'/></svg>";
+                string desc = string.IsNullOrWhiteSpace(st.Description) ? "Floor slab loading" : st.Description;
+                html.Append($"<tr><td>{swatch}</td><td><strong>{H(st.Key)}</strong></td><td>{H(desc)}</td><td>{H(st.LoadsText)}</td><td>{st.PanelCount}</td></tr>");
+            }
+            foreach (var rm in legend.RoomAreas.Where(r => usedRooms.Contains(r.Key)))
+            {
+                string patId = $"sw_{sheetIndex}_{rm.Key}";
+                string swatch = $"<svg class='swatch' viewBox='0 0 36 18'><defs>{SvgHatchPattern(patId, rm.FillHex, rm.StrokeHex, rm.Hatch)}</defs><rect width='36' height='18' fill='url(#{patId})' stroke='{rm.StrokeHex}' stroke-width='1.5'/></svg>";
+                html.Append($"<tr><td>{swatch}</td><td><strong>{H(rm.Key)}</strong></td><td>{H(rm.Name)} (room area)</td><td>{H(rm.LoadsText)}</td><td>{rm.PanelRefs.Count}</td></tr>");
+            }
+            foreach (var bt in legend.BeamTypes.Where(b => usedBeams.Contains(b.Key)))
+            {
+                string swatch = $"<svg class='swatch' viewBox='0 0 36 18'><line x1='2' y1='9' x2='34' y2='9' stroke='{bt.StrokeHex}' stroke-width='4'/></svg>";
+                string desc = string.IsNullOrWhiteSpace(bt.Description) ? "Beam / wall line load" : bt.Description;
+                html.Append($"<tr><td>{swatch}</td><td><strong>{H(bt.Key)}</strong></td><td>{H(desc)}</td><td>{H(bt.LoadsText)}</td><td>{bt.BeamCount}</td></tr>");
+            }
+            html.Append("</tbody></table>");
+        }
+
+        private static void AddSvg(StringBuilder html, Sheet sheet, PlanUnderlay? underlay = null, CadPreviewUnderlay? cad = null,
+            CadUnderlay.Registration? reviewed = null, LoadLegendConfig? legend = null, int sheetIndex = 0)
         {
             var points = WithOverlay(sheet,reviewed).Concat(cad?.Paths.SelectMany(p=>p.Points)??[]).ToArray();
             double left = points.Min(p => p.X), top = points.Max(p => p.Y);
@@ -849,8 +1155,17 @@ namespace CSiNET8PluginExample1
             double scale = Math.Min(890 / Math.Max(width, 1), 300 / Math.Max(height, 1));
             double X(double x) => 480 + (x - left - width / 2) * scale;
             double Y(double y) => 180 + (top - y - height / 2) * scale;
-            html.Append("<svg role='img' viewBox='0 0 960 360'><title>")
+            html.Append("<svg class='plan' role='img' viewBox='0 0 960 360'><title>")
                 .Append(WebUtility.HtmlEncode(sheet.Title)).Append("</title>");
+            if (legend != null && legend.ColorAndHatch && sheet.LevelMm.HasValue)
+            {
+                html.Append("<defs>");
+                foreach (var st in legend.SlabTypes)
+                    html.Append(SvgHatchPattern($"p_{sheetIndex}_{st.Key}", st.FillHex, st.StrokeHex, st.Hatch));
+                foreach (var rm in legend.RoomAreas)
+                    html.Append(SvgHatchPattern($"p_{sheetIndex}_{rm.Key}", rm.FillHex, rm.StrokeHex, rm.Hatch));
+                html.Append("</defs>");
+            }
             if(underlay!=null)
             {
                 var (a,b,tx,ty)=underlay.Transform();
@@ -872,16 +1187,28 @@ namespace CSiNET8PluginExample1
                 html.Append($"<line class='cad-underlay' x1='{N(X(l.A.X))}' y1='{N(Y(l.A.Y))}' x2='{N(X(l.B.X))}' y2='{N(Y(l.B.Y))}' stroke='#76838b' stroke-width='1' stroke-dasharray='3 2' opacity='.7'/>");
             foreach (var panel in sheet.Panels)
             {
-                html.Append(panel.Opening ? "<polygon class='opening' points='" : "<polygon points='");
+                var pStyle = sheet.LevelMm.HasValue ? ResolvePanelStyle(legend, sheet.LevelMm, panel) : null;
+                if (panel.Opening)
+                    html.Append("<polygon class='opening' points='");
+                else if (pStyle != null && legend!.ColorAndHatch)
+                    html.Append($"<polygon style='fill:url(#p_{sheetIndex}_{pStyle.Value.Key});fill-opacity:.85;stroke:{pStyle.Value.StrokeHex};stroke-width:1.4' points='");
+                else
+                    html.Append("<polygon points='");
                 foreach (var p in panel.Points) html.Append($"{N(X(p.X))},{N(Y(p.Y))} ");
                 html.Append("'/>");
             }
             foreach (var line in sheet.Lines.OrderBy(l => l.Label.Length))
             {
                 bool loaded = line.Label.Length > 0;
-                string style = loaded ? "stroke='#d97706' stroke-width='3'" : "stroke='#668192' stroke-width='1'";
+                var bStyle = loaded ? ResolveBeamStyle(legend, line) : null;
+                string stroke = !loaded ? "#668192" : (bStyle != null && legend!.ColorAndHatch ? bStyle.StrokeHex : "#d97706");
+                string style = loaded ? $"stroke='{stroke}' stroke-width='3.2'" : $"stroke='{stroke}' stroke-width='1'";
                 html.Append($"<line x1='{N(X(line.X1))}' y1='{N(Y(line.Y1))}' x2='{N(X(line.X2))}' y2='{N(Y(line.Y2))}' {style}/>");
-                if (loaded) html.Append($"<text x='{N(X((line.X1 + line.X2) / 2))}' y='{N(Y((line.Y1 + line.Y2) / 2) - 4)}'>{WebUtility.HtmlEncode(line.Name)}</text>");
+                if (loaded)
+                {
+                    string lbl = bStyle != null && legend!.ShowPanelKey ? bStyle.Key : line.Name;
+                    html.Append($"<text x='{N(X((line.X1 + line.X2) / 2))}' y='{N(Y((line.Y1 + line.Y2) / 2) - 4)}'>{WebUtility.HtmlEncode(lbl)}</text>");
+                }
             }
             foreach (var p in sheet.Marks.Select(m => (m.Name, m.X, m.Y)).Distinct())
             {
@@ -892,9 +1219,20 @@ namespace CSiNET8PluginExample1
             }
             for (int i = 0; i < sheet.Panels.Length; i++)
             {
-                var corners = sheet.Panels[i].Points;
-                html.Append($"<text text-anchor='middle' x='{N(X(corners.Average(p => p.X)))}' ")
-                    .Append($"y='{N(Y(corners.Average(p => p.Y)) + 4)}'>{i + 1}</text>");
+                var panel = sheet.Panels[i];
+                var corners = panel.Points;
+                var pStyle = sheet.LevelMm.HasValue ? ResolvePanelStyle(legend, sheet.LevelMm, panel) : null;
+                string txt = pStyle != null && legend != null && legend.ShowPanelKey
+                    ? pStyle.Value.Key
+                    : (i + 1).ToString(CultureInfo.InvariantCulture);
+                double cx = X(corners.Average(p => p.X));
+                double cy = Y(corners.Average(p => p.Y));
+                html.Append($"<text text-anchor='middle' x='{N(cx)}' y='{N(cy + 4)}'>{WebUtility.HtmlEncode(txt)}</text>");
+                if (pStyle != null && legend != null && legend.ShowLoadValuesInPanel)
+                {
+                    string val = PanelLoadsSummary(panel);
+                    html.Append($"<text text-anchor='middle' style='font-size:9px;font-weight:normal' x='{N(cx)}' y='{N(cy + 16)}'>{WebUtility.HtmlEncode(val)}</text>");
+                }
             }
             html.Append("</svg>");
         }
@@ -938,11 +1276,18 @@ namespace CSiNET8PluginExample1
             Pair(dxf, 0, "ENDSEC");
         }
 
-        private static void AddLayers(StringBuilder dxf,IReadOnlyList<CadPreviewUnderlay>? cad=null,bool reviewed=false)
+        private static void AddLayers(StringBuilder dxf, IReadOnlyList<CadPreviewUnderlay>? cad = null, bool reviewed = false, LoadLegendConfig? legend = null)
         {
             Pair(dxf, 0, "SECTION"); Pair(dxf, 2, "TABLES");
             var cadLayers=(cad??[]).SelectMany(c=>c.Paths).Select(p=>CadPreviewUnderlay.LayerName(p.Layer)).Distinct().ToArray();
-            Pair(dxf, 0, "TABLE"); Pair(dxf, 2, "LAYER"); Pair(dxf, 100, "AcDbSymbolTable"); Pair(dxf, 70, (9+cadLayers.Length+(reviewed?1:0)).ToString(CultureInfo.InvariantCulture));
+            var extraLayers = new List<(string Name, string Aci)>();
+            if (legend != null)
+            {
+                foreach (var st in legend.SlabTypes) extraLayers.Add(($"SLAB_{st.Key}", st.AciColor));
+                foreach (var rm in legend.RoomAreas) extraLayers.Add(($"SLAB_{rm.Key}", rm.AciColor));
+                foreach (var bt in legend.BeamTypes) extraLayers.Add(($"WALL_LOAD_{bt.Key}", bt.AciColor));
+            }
+            Pair(dxf, 0, "TABLE"); Pair(dxf, 2, "LAYER"); Pair(dxf, 100, "AcDbSymbolTable"); Pair(dxf, 70, (9+cadLayers.Length+extraLayers.Count+(reviewed?1:0)).ToString(CultureInfo.InvariantCulture));
             if(reviewed)AddLayer(dxf,"CAD_UNDERLAY_REVIEW","8");
             AddLayer(dxf, "FRAME", "9");
             AddLayer(dxf, "LINELOAD", "30");
@@ -954,6 +1299,7 @@ namespace CSiNET8PluginExample1
             AddLayer(dxf, "TITLE", "2");
             AddLayer(dxf, "LOADTEXT", "3");
             foreach(string layer in cadLayers)AddLayer(dxf,layer,"4");
+            foreach(var (name, aci) in extraLayers) AddLayer(dxf, name, aci);
             Pair(dxf, 0, "ENDTAB"); Pair(dxf, 0, "ENDSEC");
         }
 

@@ -17,7 +17,10 @@ namespace CSiNET8PluginExample1;
 /// </summary>
 internal sealed class WindStudioForm : Form
 {
-    private readonly cSapModel? _model;
+    private cSapModel? _model;
+    private ToolModelPickerBar _modelBar = null!;
+    private Button? _btnReadEtabs;
+    private Button? _btnJumpApplyEtabs;
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 34, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 2, 8, 2), BackColor = Color.FromArgb(245, 248, 252) };
 
@@ -118,8 +121,23 @@ internal sealed class WindStudioForm : Form
             BuildTraceTab()
         ]);
 
+        _modelBar = new ToolModelPickerBar(_model, "Independent of Hub — pick e.g. SLS model here while Hub stays on ULS.");
+        _modelBar.ModelChanged += (newModel, _, name) =>
+        {
+            _model = newModel;
+            _sourceFile = null;
+            ClearCalculation();
+            if (_btnReadEtabs != null) _btnReadEtabs.Enabled = _model != null;
+            if (_btnJumpApplyEtabs != null) _btnJumpApplyEtabs.Enabled = _model != null;
+            _btnApplyEtabs.Enabled = false;
+            _status.Text = _model == null
+                ? "Wind studio switched to Offline Mode."
+                : $"Wind studio switched to {name}. Click 'Read Model & Periods from ETABS' to read this model.";
+        };
+
         Controls.Add(_tabs);
         Controls.Add(topBar);
+        Controls.Add(_modelBar);
         Controls.Add(_status);
         UiTheme.Apply(this);
 
@@ -215,8 +233,10 @@ internal sealed class WindStudioForm : Form
         var btnCalc = MakeBtn("▶ Calculate Wind Loads", Color.FromArgb(15, 76, 129), Color.White);
         var btnRead = MakeBtn("Read Model & Periods from ETABS", Color.FromArgb(24, 98, 62), Color.White);
         btnRead.Enabled = _model != null;
+        _btnReadEtabs = btnRead;
         var btnJumpApply = MakeBtn("Preview & Apply to ETABS →", Color.FromArgb(165, 42, 42), Color.White);
         btnJumpApply.Enabled = _model != null;
+        _btnJumpApplyEtabs = btnJumpApply;
         btnJumpApply.Click += (_, _) => { RefreshPushPreview(); _tabs.SelectedIndex = 4; };
         var btnSample = MakeBtn("30-Storey Tall Sample", Color.White, Color.FromArgb(24, 58, 93));
         var btnExpTable = MakeBtn("Export Active Table / Add to Report…", Color.White, Color.FromArgb(24, 58, 93));
@@ -596,6 +616,7 @@ internal sealed class WindStudioForm : Form
         _chart.Visible = true;
         _lastActiveTable = Is875WindStudioEngine.ToStoreyDataTable(d);
         _resGrid.DataSource = _lastActiveTable;
+        SessionReportStore.RecordModuleRun("12  Wind loads", _lastActiveTable);
 
         string accTxt = !d.HasMassData ? "Mass=0 (enter storey mass for accel)"
             : $"{d.AccelCombinedMps2:F3} m/s² (Al={d.AccelAlongMps2:F3}, Ac={d.AccelAcrossMps2:F3}) vs {d.AccelLimitMps2:F2} -> {(d.AccelPassed ? "PASS" : "FAIL")}";

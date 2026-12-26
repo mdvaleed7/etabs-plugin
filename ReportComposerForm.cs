@@ -7,31 +7,45 @@ using ETABSv1;
 namespace CSiNET8PluginExample1;
 
 /// <summary>
-/// Unified Engineering Report Composer (StructDesk-parity + ETABS Helper SHA-256 provenance):
-/// - Automatically lists all captured tool results and drawings from SessionReportStore
+/// Unified Engineering Report Composer (full StructDesk parity + ETABS Helper SHA-256 provenance):
+/// - Automatically lists all 20 canonical toolkit modules with live "Ready" vs "not run yet" status
+/// - Also includes manual "Add to session report" captures, reviewed drawings, and ETABS model tables
 /// - Persistent Title Block &amp; Logo branding editor
 /// - Paper size (A4 / A3), Orientation (Portrait / Landscape), Number format
-/// - Per-capture Detailed vs Summary mode (retaining every FAIL/WARNING/NOT CHECKED row)
-/// - Live HTML Preview + Print Preview dialog
-/// - Word-free native OOXML (.docx), PDF (Word COM with graceful .docx fallback), and HTML export.
+/// - Per-section Detailed vs Summary mode (retaining 100% of FAIL/WARNING/NOT CHECKED rows)
+/// - Live HTML Preview + Print Preview, zero-Word native OOXML (.docx), PDF (Word COM with .docx fallback) &amp; HTML.
 /// </summary>
 internal sealed class ReportComposerForm : Form
 {
     private readonly cSapModel? _model;
     private readonly string _activeModelName;
-    private readonly List<object> _displayedItems = [];
+    private readonly List<object> _manualItems = [];
     private readonly List<DataTable> _extraTables = [];
+    private readonly Dictionary<int, SessionReportStore.ModuleRunEntry?> _moduleSlots = [];
     private ReportBranding _branding;
+    private bool _updatingChecks;
 
     private readonly Label _brandingSummary = new() { AutoSize = true, MaximumSize = new Size(760, 36), ForeColor = UiTheme.Ink };
-    private readonly CheckedListBox _checklist = new()
+    private readonly Label _readinessBanner = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = UiTheme.NavyDark };
+
+    private readonly CheckedListBox _modulesList = new()
     {
         Dock = DockStyle.Fill,
         CheckOnClick = true,
         IntegralHeight = false,
         HorizontalScrollbar = true,
-        Font = new Font("Segoe UI", 9.2f)
+        Font = new Font("Segoe UI", 9.1f)
     };
+
+    private readonly CheckedListBox _manualList = new()
+    {
+        Dock = DockStyle.Fill,
+        CheckOnClick = true,
+        IntegralHeight = false,
+        HorizontalScrollbar = true,
+        Font = new Font("Segoe UI", 9.0f)
+    };
+
     private readonly TextBox _reportTitle = new() { Dock = DockStyle.Fill, Text = "ETABS Structural Engineering Report" };
     private readonly ComboBox _paper = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
     private readonly ComboBox _orientation = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
@@ -51,7 +65,7 @@ internal sealed class ReportComposerForm : Form
     private readonly TextBox _log = new()
     {
         Dock = DockStyle.Bottom,
-        Height = 96,
+        Height = 92,
         Multiline = true,
         ReadOnly = true,
         ScrollBars = ScrollBars.Vertical,
@@ -75,7 +89,7 @@ internal sealed class ReportComposerForm : Form
         _branding = ReportBranding.Load();
 
         Text = "Engineering Reports — Combined Document Composer";
-        Size = new Size(1160, 760);
+        Size = new Size(1180, 780);
         MinimumSize = new Size(920, 600);
         StartPosition = FormStartPosition.CenterParent;
 
@@ -124,49 +138,88 @@ internal sealed class ReportComposerForm : Form
         topBar.Controls.Add(topLeft);
         topBar.Controls.Add(btnTitleBlock);
 
-        // Main Split: Left = Checklist & actions | Right = Options & Summary/Detailed
+        // Main Split
         var split = new SplitContainer
         {
-            Size = new Size(1120, 560),
+            Size = new Size(1140, 560),
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
-            Panel1MinSize = 360,
+            Panel1MinSize = 380,
             Panel2MinSize = 320,
-            SplitterDistance = 540
+            SplitterDistance = 570
         };
 
-        // Left Pane
-        var leftPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 8, 8) };
-        var leftHint = new Label
+        // Left Pane: Split vertically between Auto-Collected Modules & Manual Captures/Drawings/Tables
+        var leftSplit = new SplitContainer
+        {
+            Size = new Size(550, 540),
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            Panel1MinSize = 200,
+            Panel2MinSize = 130,
+            SplitterDistance = 320
+        };
+
+        // Top-left: Auto-Collected Toolkit Modules
+        var modPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 8, 4) };
+        var modHint = new Label
         {
             Dock = DockStyle.Top,
-            Height = 40,
+            Height = 32,
             ForeColor = UiTheme.Muted,
-            Text = "Tick captured results, drawings and model tables to combine into one report. Opening a tool does not create a capture; click Export → Add to session report inside any studio."
+            Text = "Auto-collected session modules (populated automatically when you calculate/read results; unrun modules cannot be ticked):"
         };
-        var listButtons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 6, 0, 0) };
+        _modulesList.ItemCheck += (_, e) =>
+        {
+            if (_updatingChecks) return;
+            if (e.NewValue == CheckState.Checked && (!_moduleSlots.TryGetValue(e.Index, out var entry) || entry == null))
+            {
+                e.NewValue = CheckState.Unchecked;
+                Log($"Cannot include '{SessionReportStore.CanonicalModules[e.Index]}' — run that tool first to generate verified results.");
+            }
+        };
         Button LBtn(string text, Action act)
         {
             var b = new Button { Text = text, AutoSize = true, Margin = new Padding(0, 0, 6, 4) };
             b.Click += (_, _) => act();
             return b;
         }
-        listButtons.Controls.AddRange([
+        var modBtns = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 4, 0, 0) };
+        modBtns.Controls.AddRange([
             LBtn("Refresh", () => RefreshRoster(preserveChecks: true)),
-            LBtn("Select All", () => SetAllChecked(true)),
-            LBtn("Select None", () => SetAllChecked(false)),
-            LBtn("Move Up", () => MoveSelected(-1)),
-            LBtn("Move Down", () => MoveSelected(1)),
-            LBtn("Remove", RemoveSelected),
+            LBtn("Select All Ready", SelectAllReady),
+            LBtn("Select None", SelectNoneAll)
+        ]);
+        modPanel.Controls.Add(_modulesList);
+        modPanel.Controls.Add(modHint);
+        modPanel.Controls.Add(_readinessBanner);
+        modPanel.Controls.Add(modBtns);
+        leftSplit.Panel1.Controls.Add(modPanel);
+
+        // Bottom-left: Manual Captures, Drawings & ETABS Model Tables
+        var manPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 4, 8, 8) };
+        var manLabel = new Label
+        {
+            Dock = DockStyle.Top,
+            Height = 22,
+            Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+            Text = "Additional manual captures, reviewed drawings & ETABS model tables:"
+        };
+        var manBtns = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 4, 0, 0) };
+        manBtns.Controls.AddRange([
+            LBtn("Move Up", () => MoveManual(-1)),
+            LBtn("Move Down", () => MoveManual(1)),
+            LBtn("Remove", RemoveManual),
             LBtn("Add reviewed drawing…", AddReviewedDrawing),
             LBtn("Add ETABS model table…", AddModelTable)
         ]);
-        leftPanel.Controls.Add(_checklist);
-        leftPanel.Controls.Add(leftHint);
-        leftPanel.Controls.Add(listButtons);
-        split.Panel1.Controls.Add(leftPanel);
+        manPanel.Controls.Add(_manualList);
+        manPanel.Controls.Add(manLabel);
+        manPanel.Controls.Add(manBtns);
+        leftSplit.Panel2.Controls.Add(manPanel);
+        split.Panel1.Controls.Add(leftSplit);
 
-        // Right Pane
+        // Right Pane: Report Options & Per-Section Detail
         var rightPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 8, 12, 8) };
         var optsPanel = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
         optsPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
@@ -198,10 +251,10 @@ internal sealed class ReportComposerForm : Form
             Height = 36,
             Padding = new Padding(0, 10, 0, 4),
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-            Text = "Per-section report detail (Summary keeps key + FAIL / WARNING / NOT CHECKED rows):"
+            Text = "Per-section report detail (Summary keeps key + 100% of FAIL / WARNING / NOT CHECKED rows):"
         };
 
-        _detailGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "title", HeaderText = "Captured Section", ReadOnly = true, FillWeight = 58 });
+        _detailGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "title", HeaderText = "Ready Module / Capture", ReadOnly = true, FillWeight = 58 });
         _detailGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "rows", HeaderText = "Rows", ReadOnly = true, FillWeight = 16 });
         var modeCol = new DataGridViewComboBoxColumn
         {
@@ -268,59 +321,124 @@ internal sealed class ReportComposerForm : Form
 
     private void RefreshRoster(bool preserveChecks)
     {
-        var uncheckedSet = new HashSet<object>();
+        var uncheckedModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (preserveChecks)
         {
-            for (int i = 0; i < _checklist.Items.Count && i < _displayedItems.Count; i++)
-                if (!_checklist.GetItemChecked(i)) uncheckedSet.Add(_displayedItems[i]);
+            for (int i = 0; i < _modulesList.Items.Count && i < SessionReportStore.CanonicalModules.Length; i++)
+                if (_moduleSlots.TryGetValue(i, out var e) && e != null && !_modulesList.GetItemChecked(i))
+                    uncheckedModules.Add(SessionReportStore.CanonicalModules[i]);
         }
 
-        _displayedItems.Clear();
-        _displayedItems.AddRange(SessionReportStore.Snapshot());
-        _displayedItems.AddRange(_extraTables);
-
-        _checklist.Items.Clear();
-        foreach (var item in _displayedItems)
+        var uncheckedManual = new HashSet<object>();
+        if (preserveChecks)
         {
-            string label = item is DataTable dt ? $"Model table   •   {dt.TableName} ({dt.Rows.Count} rows)" : item.ToString() ?? "";
-            _checklist.Items.Add(label, !uncheckedSet.Contains(item));
+            for (int i = 0; i < _manualList.Items.Count && i < _manualItems.Count; i++)
+                if (!_manualList.GetItemChecked(i)) uncheckedManual.Add(_manualItems[i]);
         }
 
-        _detailGrid.Rows.Clear();
-        foreach (var cap in _displayedItems.OfType<ReportCapture>())
+        var runs = SessionReportStore.SnapshotModuleRuns();
+        _updatingChecks = true;
+        try
         {
-            int idx = _detailGrid.Rows.Add(
-                cap.Title,
-                cap.Result.Size,
-                SessionReportStore.IsSummary(cap.Digest) ? "Summary" : "Detailed");
-            _detailGrid.Rows[idx].Tag = cap.Digest;
-        }
+            _modulesList.Items.Clear();
+            _moduleSlots.Clear();
+            int readyCount = 0;
+            for (int i = 0; i < SessionReportStore.CanonicalModules.Length; i++)
+            {
+                string key = SessionReportStore.CanonicalModules[i];
+                runs.TryGetValue(key, out var entry);
+                _moduleSlots[i] = entry;
+                if (entry != null)
+                {
+                    readyCount++;
+                    string text = $"{key}   — Ready ({entry.Capture.Result.Size} · {entry.RecordedAt:HH:mm:ss})";
+                    _modulesList.Items.Add(text, !uncheckedModules.Contains(key));
+                }
+                else
+                {
+                    _modulesList.Items.Add($"{key}   — not run yet", false);
+                }
+            }
 
-        Log($"{_displayedItems.Count} item(s) in report roster ({SessionReportStore.CaptureCount} capture(s), {SessionReportStore.DrawingCount} drawing(s), {_extraTables.Count} model table(s)).");
+            _manualItems.Clear();
+            _manualItems.AddRange(SessionReportStore.Snapshot());
+            _manualItems.AddRange(_extraTables);
+            _manualList.Items.Clear();
+            foreach (var item in _manualItems)
+            {
+                string label = item is DataTable dt ? $"Model table   •   {dt.TableName} ({dt.Rows.Count} rows)" : item.ToString() ?? "";
+                _manualList.Items.Add(label, !uncheckedManual.Contains(item));
+            }
+
+            _readinessBanner.Text = $"{readyCount} of {SessionReportStore.CanonicalModules.Length} toolkit modules ready (auto-collected)  ·  {_manualItems.Count} additional item(s)";
+            _readinessBanner.ForeColor = readyCount > 0 || _manualItems.Count > 0 ? UiTheme.PassFg : UiTheme.AmberAccent;
+
+            _detailGrid.Rows.Clear();
+            foreach (string key in SessionReportStore.CanonicalModules)
+            {
+                if (runs.TryGetValue(key, out var entry) && entry != null)
+                {
+                    int idx = _detailGrid.Rows.Add(
+                        $"[Auto] {key}",
+                        entry.Capture.Result.Size,
+                        SessionReportStore.IsSummary(entry.Capture.Digest) ? "Summary" : "Detailed");
+                    _detailGrid.Rows[idx].Tag = entry.Capture.Digest;
+                }
+            }
+            foreach (var cap in _manualItems.OfType<ReportCapture>())
+            {
+                int idx = _detailGrid.Rows.Add(
+                    cap.Title,
+                    cap.Result.Size,
+                    SessionReportStore.IsSummary(cap.Digest) ? "Summary" : "Detailed");
+                _detailGrid.Rows[idx].Tag = cap.Digest;
+            }
+        }
+        finally { _updatingChecks = false; }
+
+        Log($"Refreshed report roster: {SessionReportStore.ReadyModuleCount} ready module(s), {SessionReportStore.CaptureCount} manual capture(s), {SessionReportStore.DrawingCount} drawing(s), {_extraTables.Count} model table(s).");
     }
 
-    private void SetAllChecked(bool check)
+    private void SelectAllReady()
     {
-        for (int i = 0; i < _checklist.Items.Count; i++)
-            _checklist.SetItemChecked(i, check);
+        _updatingChecks = true;
+        try
+        {
+            for (int i = 0; i < _modulesList.Items.Count; i++)
+                _modulesList.SetItemChecked(i, _moduleSlots.TryGetValue(i, out var e) && e != null);
+            for (int i = 0; i < _manualList.Items.Count; i++)
+                _manualList.SetItemChecked(i, true);
+        }
+        finally { _updatingChecks = false; }
     }
 
-    private void MoveSelected(int delta)
+    private void SelectNoneAll()
     {
-        int i = _checklist.SelectedIndex;
+        _updatingChecks = true;
+        try
+        {
+            for (int i = 0; i < _modulesList.Items.Count; i++) _modulesList.SetItemChecked(i, false);
+            for (int i = 0; i < _manualList.Items.Count; i++) _manualList.SetItemChecked(i, false);
+        }
+        finally { _updatingChecks = false; }
+    }
+
+    private void MoveManual(int delta)
+    {
+        int i = _manualList.SelectedIndex;
         int storeCount = SessionReportStore.Count;
         if (i < 0 || i >= storeCount) return;
         if (SessionReportStore.Move(i, delta))
         {
             RefreshRoster(preserveChecks: true);
-            _checklist.SelectedIndex = Math.Clamp(i + delta, 0, _checklist.Items.Count - 1);
+            _manualList.SelectedIndex = Math.Clamp(i + delta, 0, _manualList.Items.Count - 1);
         }
     }
 
-    private void RemoveSelected()
+    private void RemoveManual()
     {
-        int i = _checklist.SelectedIndex;
-        if (i < 0 || i >= _displayedItems.Count) return;
+        int i = _manualList.SelectedIndex;
+        if (i < 0 || i >= _manualItems.Count) return;
         int storeCount = SessionReportStore.Count;
         if (i < storeCount)
         {
@@ -336,9 +454,12 @@ internal sealed class ReportComposerForm : Form
 
     private void AddReviewedDrawing()
     {
-        ReportCapture? selectedCapture = _checklist.SelectedIndex >= 0 && _checklist.SelectedIndex < _displayedItems.Count
-            ? _displayedItems[_checklist.SelectedIndex] as ReportCapture
+        ReportCapture? selectedCapture = _manualList.SelectedIndex >= 0 && _manualList.SelectedIndex < _manualItems.Count
+            ? _manualItems[_manualList.SelectedIndex] as ReportCapture
             : null;
+        if (selectedCapture == null && _modulesList.SelectedIndex >= 0 && _moduleSlots.TryGetValue(_modulesList.SelectedIndex, out var entry))
+            selectedCapture = entry?.Capture;
+
         using var dlg = new ReportDrawingForm(selectedCapture);
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Drawing == null) return;
         try
@@ -415,22 +536,30 @@ internal sealed class ReportComposerForm : Form
         }
     }
 
-    private (List<object> RosterItems, List<DataTable> Tables, ReportHeader Header, Dictionary<string, bool> SummaryModes) CollectSelection()
+    internal (List<object> RosterItems, List<DataTable> Tables, ReportHeader Header, Dictionary<string, bool> SummaryModes) CollectSelection()
     {
         var roster = new List<object>();
         var tables = new List<DataTable>();
-        for (int i = 0; i < _checklist.Items.Count && i < _displayedItems.Count; i++)
+
+        // 1. Checked auto-collected modules in canonical workflow order
+        for (int i = 0; i < _modulesList.Items.Count; i++)
         {
-            if (!_checklist.GetItemChecked(i)) continue;
-            var item = _displayedItems[i];
+            if (_modulesList.GetItemChecked(i) && _moduleSlots.TryGetValue(i, out var entry) && entry != null)
+                roster.Add(entry.Capture);
+        }
+
+        // 2. Checked manual captures, drawings, and model tables
+        for (int i = 0; i < _manualList.Items.Count && i < _manualItems.Count; i++)
+        {
+            if (!_manualList.GetItemChecked(i)) continue;
+            var item = _manualItems[i];
             if (item is DataTable dt) tables.Add(dt);
             else roster.Add(item);
         }
 
         if (roster.Count == 0 && tables.Count == 0)
-            throw new InvalidOperationException("Tick at least one captured result, drawing, or model table first.");
+            throw new InvalidOperationException("Tick at least one ready module, captured result, drawing, or model table first.");
 
-        // Validate drawing associations against checked captures
         ReportDrawing.ValidateRoster(roster);
 
         string paper = _paper.SelectedItem?.ToString() ?? "A4";
@@ -484,7 +613,7 @@ internal sealed class ReportComposerForm : Form
             }
 
             _browser?.Navigate(new Uri(htmlPath));
-            Log($"Opened live preview ({roster.Count} item(s), {tables.Count} model table(s), {header.PaperSize} {(header.Landscape ? "Landscape" : "Portrait")}).");
+            Log($"Opened live preview ({roster.Count} section(s), {tables.Count} model table(s), {header.PaperSize} {(header.Landscape ? "Landscape" : "Portrait")}).");
         }
         catch (Exception ex)
         {
@@ -570,10 +699,7 @@ internal sealed class ReportComposerForm : Form
             Log("PDF export failed: " + ex.Message);
             MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
-        finally
-        {
-            Cursor = Cursors.Default;
-        }
+        finally { Cursor = Cursors.Default; }
     }
 
     private void ExportHtml()
@@ -581,6 +707,9 @@ internal sealed class ReportComposerForm : Form
         try
         {
             var (roster, tables, header, modes) = CollectSelection();
+            string html = HtmlReportGenerator.Build(
+                DateTimeOffset.Now, null, null, null, tables, _reportTitle.Text,
+                header, items: roster, wordCompatible: false, summaryModes: modes);
             using var dlg = new SaveFileDialog
             {
                 Title = "Export HTML report",
@@ -590,9 +719,6 @@ internal sealed class ReportComposerForm : Form
             };
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
 
-            string html = HtmlReportGenerator.Build(
-                DateTimeOffset.Now, null, null, null, tables, _reportTitle.Text,
-                header, items: roster, wordCompatible: false, summaryModes: modes);
             File.WriteAllText(dlg.FileName, html, new System.Text.UTF8Encoding(false));
             Log($"Saved HTML report: {dlg.FileName}");
             MessageBox.Show(this, $"HTML report saved:\r\n{dlg.FileName}", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);

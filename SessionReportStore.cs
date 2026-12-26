@@ -3,14 +3,42 @@ using System.Data;
 namespace CSiNET8PluginExample1;
 
 /// <summary>
-/// Shared session-scoped report capture roster accessible from FluentHubWindow, Form1,
-/// and all launched engineering studios so "Add to report" works everywhere.
-/// Also provides transparent Summary vs Detailed row filtering (never hiding FAIL/WARNING/NOT CHECKED rows).
+/// Shared session-scoped report registry accessible from FluentHubWindow, Form1, and all studios.
+/// Combines StructDesk-style automatic collection of run modules (strictly only when verified
+/// non-empty results are actually computed — opening a tool never counts as a run!) with
+/// explicit manual captures, reviewed drawings, and SHA-256 provenance.
 /// </summary>
 internal static class SessionReportStore
 {
+    internal static readonly string[] CanonicalModules =
+    [
+        "01  Mass source & loads",
+        "02  Stiffness modifiers",
+        "03  Modal case",
+        "04  Modal check",
+        "05  Fundamental period",
+        "06  Principal axes",
+        "07  Response spectrum",
+        "08  Torsional irregularity",
+        "09  Drift & displacement",
+        "10  Base shear share",
+        "11  Wall density",
+        "Diaphragm CM / CR",
+        "12  Wind loads",
+        "13  Load combinations",
+        "Equivalent loads & thickness",
+        "15  RC beam detailing",
+        "16  Columns & wall boundaries",
+        "Tall-building code review",
+        "Foundation demands & SAFE handoff",
+        "Construction sequence & shortening"
+    ];
+
+    internal sealed record ModuleRunEntry(string ModuleKey, ReportCapture Capture, DateTimeOffset RecordedAt);
+
     private static readonly object Gate = new();
     private static readonly List<object> Items = [];
+    private static readonly Dictionary<string, ModuleRunEntry> ModuleRuns = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, bool> SummaryModes = new(StringComparer.Ordinal);
 
     internal static bool SessionActive { get; set; }
@@ -32,9 +60,53 @@ internal static class SessionReportStore
         get { lock (Gate) return Items.OfType<ReportDrawing>().Count(); }
     }
 
+    internal static int ReadyModuleCount
+    {
+        get { lock (Gate) return ModuleRuns.Count; }
+    }
+
     internal static object[] Snapshot()
     {
         lock (Gate) return Items.ToArray();
+    }
+
+    internal static Dictionary<string, ModuleRunEntry> SnapshotModuleRuns()
+    {
+        lock (Gate) return new Dictionary<string, ModuleRunEntry>(ModuleRuns, StringComparer.OrdinalIgnoreCase);
+    }
+
+    internal static ModuleRunEntry? TryGetModuleRun(string moduleKey)
+    {
+        lock (Gate) return ModuleRuns.TryGetValue(moduleKey, out var entry) ? entry : null;
+    }
+
+    /// <summary>
+    /// Automatically registers the latest verified non-empty result table produced by a workflow module.
+    /// Does nothing (and never throws) if the table is empty or malformed, ensuring unrun/failed tools
+    /// remain honestly marked "not run yet".
+    /// </summary>
+    internal static ReportCapture? RecordModuleRun(string moduleKey, DataTable? table, DataTable? basis = null, DateTimeOffset? at = null)
+    {
+        if (string.IsNullOrWhiteSpace(moduleKey) || table == null || table.Columns.Count == 0 || table.Rows.Count == 0)
+            return null;
+        try
+        {
+            var timestamp = at ?? DateTimeOffset.UtcNow;
+            var capture = ReportCapture.Take(table, basis, timestamp);
+            lock (Gate)
+            {
+                bool priorSummary = ModuleRuns.TryGetValue(moduleKey, out var old) &&
+                                    SummaryModes.TryGetValue(old.Capture.Digest, out bool s) && s;
+                ModuleRuns[moduleKey] = new ModuleRunEntry(moduleKey, capture, timestamp);
+                SummaryModes[capture.Digest] = priorSummary;
+            }
+            Changed?.Invoke();
+            return capture;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     internal static Dictionary<string, bool> SnapshotSummaryModes()
@@ -71,7 +143,7 @@ internal static class SessionReportStore
         ArgumentNullException.ThrowIfNull(drawing);
         lock (Gate)
         {
-            var candidate = Items.Append(drawing).ToArray();
+            var candidate = ModuleRuns.Values.Select(m => (object)m.Capture).Concat(Items).Append(drawing).ToArray();
             ReportDrawing.ValidateRoster(candidate);
             Items.Add(drawing);
         }
@@ -116,11 +188,18 @@ internal static class SessionReportStore
         return true;
     }
 
+    internal static void ClearModuleRuns()
+    {
+        lock (Gate) ModuleRuns.Clear();
+        Changed?.Invoke();
+    }
+
     internal static void Clear()
     {
         lock (Gate)
         {
             Items.Clear();
+            ModuleRuns.Clear();
             SummaryModes.Clear();
         }
         Changed?.Invoke();
@@ -128,10 +207,11 @@ internal static class SessionReportStore
 
     internal static string SummaryText()
     {
+        int mods = ReadyModuleCount;
         int caps = CaptureCount;
         int draws = DrawingCount;
-        if (caps == 0 && draws == 0)
-            return "No results captured yet in this session. Export a table from any tool and choose 'Add to session report', or add model tables inside Reports.";
-        return $"{caps} captured result{(caps == 1 ? "" : "s")} and {draws} drawing{(draws == 1 ? "" : "s")} ready for combined report (opening a tool alone does not count as a result).";
+        if (mods == 0 && caps == 0 && draws == 0)
+            return "0 of " + CanonicalModules.Length + " modules run yet. Run any studio check to auto-collect it for Reports (opening a tool alone does not count as a result).";
+        return $"{mods} of {CanonicalModules.Length} module{(mods == 1 ? "" : "s")} auto-collected  ·  {caps} manual capture{(caps == 1 ? "" : "s")}  ·  {draws} drawing{(draws == 1 ? "" : "s")} ready for combined report.";
     }
 }

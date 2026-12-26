@@ -258,7 +258,9 @@ internal sealed class FoundationHandoffForm : Form
             var scoped = _reactions.Where(r => r.JointId == input.SupportId).ToArray();
             if (scoped.Length == 0) throw new InvalidOperationException($"No reactions available for support '{input.SupportId}'.");
             _lastScreening = EvaluateIsolatedFooting(input, scoped);
-            _checksGrid.DataSource = ToChecksTable(_lastScreening);
+            var checksTable = ToChecksTable(_lastScreening);
+            _checksGrid.DataSource = checksTable;
+            SessionReportStore.RecordModuleRun("Foundation demands & SAFE handoff", checksTable);
             _btnExportReport.Enabled = true;
 
             _screenBanner.Text = $"Support {input.SupportId}  •  {input.Code}  •  OVERALL: {StatusLabel(_lastScreening.OverallStatus)}  |  Governing: {_lastScreening.GoverningCheck} (Util={_lastScreening.MaxUtilization:F3})  |  Rebar X: {_lastScreening.RebarX}  /  Y: {_lastScreening.RebarY}";

@@ -9,6 +9,7 @@ namespace CSiNET8PluginExample1;
 internal sealed class LoadStudiesForm : Form
 {
     private readonly cSapModel _model;
+    private readonly int _step;
     private readonly string _file;
     private readonly FlowLayoutPanel _controls = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 4, 0, 4) };
     private readonly FlowLayoutPanel _bottomBar = new() { AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(0, 6, 0, 2) };
@@ -27,6 +28,7 @@ internal sealed class LoadStudiesForm : Form
     internal LoadStudiesForm(cSapModel model, int step)
     {
         _model = model;
+        _step = step;
         _file = model?.GetModelFilename(true) ?? string.Empty;
         Size = new Size(1120, 780);
         MinimumSize = new Size(760, 580);
@@ -76,14 +78,24 @@ internal sealed class LoadStudiesForm : Form
         catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
+    private string? AutoReportModuleKey() => _step switch
+    {
+        12 => "12  Wind loads",
+        13 => "13  Load combinations",
+        17 or 18 => "Construction sequence & shortening",
+        _ => null
+    };
+
     private void CalculateButton(Func<DataTable> run)
     {
         var button = new Button { Text = "Calculate", AutoSize = true };
         button.Click += (_, _) => Guard(() =>
         {
             ResetResults();
-            _output.DataSource = run();
+            var dt = run();
+            _output.DataSource = dt;
             _export.Enabled = true;
+            if (AutoReportModuleKey() is { } mk) SessionReportStore.RecordModuleRun(mk, dt);
         });
         _controls.Controls.Add(button);
     }
@@ -341,7 +353,9 @@ internal sealed class LoadStudiesForm : Form
             tools.Controls.Add(include);
             Command("Update preview", () =>
             {
-                _output.DataSource = Preview(draft, include.Checked);
+                var dt = Preview(draft, include.Checked);
+                _output.DataSource = dt;
+                if (AutoReportModuleKey() is { } mk) SessionReportStore.RecordModuleRun(mk, dt);
                 dialog.DialogResult = DialogResult.OK;
             });
             Command("Cancel", () => dialog.DialogResult = DialogResult.Cancel);

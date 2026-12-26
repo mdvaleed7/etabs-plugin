@@ -5,7 +5,9 @@ namespace CSiNET8PluginExample1;
 
 internal sealed partial class SetupReviewForm : Form
 {
-    private readonly cSapModel _model;
+    private cSapModel _model;
+    private readonly int _step;
+    private ToolModelPickerBar _modelBar = null!;
     private readonly FlowLayoutPanel _inputs = new() { Dock = DockStyle.Top, AutoSize = true, AutoScroll = true, MaximumSize = new Size(0, 215), Padding = new Padding(0, 4, 0, 4) };
     private readonly FlowLayoutPanel _commandBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 4, 0, 6) };
     private readonly Label _note = new() { Dock = DockStyle.Top, Height = 48, ForeColor = Color.MidnightBlue };
@@ -28,6 +30,7 @@ internal sealed partial class SetupReviewForm : Form
     internal SetupReviewForm(cSapModel model, int step, string? initialModifierBasis = null)
     {
         _model = model;
+        _step = step;
         _initialModifierBasis = initialModifierBasis;
         StartPosition = FormStartPosition.CenterParent;
         Size = new(1150, 760);
@@ -75,7 +78,20 @@ internal sealed partial class SetupReviewForm : Form
             };
             _grid.DataSourceChanged += (_, _) => { if (_grid.DataSource == null) detail.DataSource = null; };
         }
-        Controls.AddRange([resultView, _commandBar, _inputs, _note, header, _status, actions]);
+        _modelBar = new ToolModelPickerBar(_model, "Independent of Hub — switch between ULS / SLS or another open ETABS model.");
+        _modelBar.ModelChanged += (newModel, _, name) =>
+        {
+            if (newModel == null)
+            {
+                _status.Text = "Setup review requires a live ETABS model; select a running ETABS instance.";
+                return;
+            }
+            _model = newModel;
+            _grid.DataSource = null;
+            InvalidatePreview();
+            _status.Text = $"Switched to {name}. Read or preview again on this model before applying.";
+        };
+        Controls.AddRange([resultView, _commandBar, _inputs, _note, header, _modelBar, _status, actions]);
         _apply.Click += (_, _) => Run(Commit);
         export.Click += (_, _) => Run(() =>
         {
@@ -209,6 +225,15 @@ internal sealed partial class SetupReviewForm : Form
             ? "Preview ready — verify rows above, then click Apply preview to ETABS."
             : "Read-only preview (Apply disabled for this view or held by validation guard above).";
         _tip.SetToolTip(_apply, _applyHint.Text);
+        string? modKey = _step switch
+        {
+            1 => "01  Mass source & loads",
+            2 => "02  Stiffness modifiers",
+            3 => "03  Modal case",
+            7 => "07  Response spectrum",
+            _ => null
+        };
+        if (modKey != null) SessionReportStore.RecordModuleRun(modKey, data);
     }
 
     private void Snapshot()

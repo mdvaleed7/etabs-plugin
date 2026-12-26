@@ -79,6 +79,7 @@ internal sealed class BeamPlanForm : Form
             foreach (DataGridViewColumn column in _results.Columns) table.Columns.Add(column.HeaderText);
             foreach (DataGridViewRow row in _results.Rows)
                 table.Rows.Add(row.Cells.Cast<DataGridViewCell>().Select(c => c.Value).ToArray());
+            SessionReportStore.RecordModuleRun("15  RC beam detailing", table);
             ScheduleExport.Save(this, table);
         });
         _view.Controls.Add(_plan);

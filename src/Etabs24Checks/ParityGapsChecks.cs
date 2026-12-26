@@ -117,10 +117,55 @@ internal static class ParityGapsChecks
                 "One sheet per floor restores 6 individual sheets");
 
             VerifyDialogButtons("LoadingDiagramStudioForm", () => new LoadingDiagramStudioForm(null), new Size(960, 620),
-                "Find typical floors", "Group selected rows", "One sheet per floor", "Export DXF", "Export Print / PDF Sheets", "Close");
+                "Switch ETABS model", "Find typical floors", "Group selected rows", "One sheet per floor", "Export DXF", "Export Print / PDF Sheets", "Close");
 
             // ============================================================
-            // 2. MODEL SWITCHING PARITY CHECKS
+            // 1B. ROOM-TAG COLOR/HATCH LEGENDS IN LOADING DIAGRAMS
+            // ============================================================
+            var sLegendFloor = new FloorLoadDiagramExporter.Sheet("L1", [pBase, pDiffLoad], 3000);
+            sLegendFloor.Lines.Add(new("B1", 0, 0, 5000, 0, "WALL | 12.5 to 12.5 kN/m | dir 10 Global | I fractions 0 to 1"));
+            var legendRows = FloorLoadDiagramExporter.BuildFloorRows([sLegendFloor], new Dictionary<double, string> { [3000] = "Story1" });
+            var savedDescs = new Dictionary<string, string>
+            {
+                ["S|" + FloorLoadDiagramExporter.PanelLoadSignature(pBase)] = "Residential rooms",
+                ["W|" + FloorLoadDiagramExporter.BeamLoadSignature(sLegendFloor.Lines[0])] = "230 mm brick wall, 2.85 m high"
+            };
+            var roomPal = FloorLoadDiagramExporter.RoomPaletteAt(0);
+            var customRoom = new FloorLoadDiagramExporter.RoomAreaOverride(
+                "R1", "Master Bedroom",
+                FloorLoadDiagramExporter.PanelLoadSignature(pBase),
+                FloorLoadDiagramExporter.PanelLoadsSummary(pBase),
+                roomPal.Fill, roomPal.Stroke, roomPal.Aci, roomPal.Hatch,
+                [FloorLoadDiagramExporter.PanelRefKey(3000, pBase.Name)]);
+
+            var legend = FloorLoadDiagramExporter.ClassifyLoadTypes(legendRows, savedDescs, [customRoom], colorAndHatch: true, showPanelKey: true, showLoadValuesInPanel: true);
+            Must(legend.SlabTypes.Count == 2 && legend.BeamTypes.Count == 1 && legend.RoomAreas.Count == 1,
+                "ClassifyLoadTypes discovered 2 slab load types, 1 beam line-load type and 1 room area");
+            Must(legend.SlabTypes.Any(s => s.Description == "Residential rooms") &&
+                 legend.BeamTypes[0].Description == "230 mm brick wall, 2.85 m high",
+                "ClassifyLoadTypes applied saved slab and wall descriptions");
+            var resolvedRoom = FloorLoadDiagramExporter.ResolvePanelStyle(legend, 3000, pBase);
+            var resolvedOther = FloorLoadDiagramExporter.ResolvePanelStyle(legend, 3000, pDiffLoad);
+            Must(resolvedRoom?.Key == "R1" && resolvedRoom?.Label == "Master Bedroom" &&
+                 resolvedOther != null && resolvedOther.Value.Key.StartsWith("S"),
+                "RoomAreaOverride takes precedence for tagged panel while sibling panels keep S-type key");
+
+            var legendBundle = new FloorLoadDiagramExporter.DiagramBundle(fakeCapture, 0, legendRows, [], null);
+            string legendHtml = FloorLoadDiagramExporter.BuildPrintSheetsFromBundle(legendBundle, legendRows, includeWalls: false,
+                new FloorLoadDiagramExporter.PageLayout("A4", true), tbHeader, legend: legend);
+            Must(legendHtml.Contains("<pattern id='p_0_R1'") &&
+                 legendHtml.Contains("Floor &amp; Wall Load Legend") &&
+                 legendHtml.Contains("Master Bedroom (room area)") &&
+                 legendHtml.Contains("230 mm brick wall, 2.85 m high"),
+                "Print HTML embeds SVG hatch patterns, room-tag override, and Floor & Wall Load Legend table");
+
+            string legendDxf = FloorLoadDiagramExporter.BuildDxfFromBundle(legendBundle, legendRows, includeWalls: false, legend: legend);
+            Must(legendDxf.Contains("SLAB_R1") && legendDxf.Contains("WALL_LOAD_W1") &&
+                 legendDxf.Contains("LOAD TYPE & ROOM-TAG LEGEND") && legendDxf.Contains("Master Bedroom"),
+                "DXF emits colour-coded slab/room/wall layers and LOAD TYPE & ROOM-TAG LEGEND block");
+
+            // ============================================================
+            // 2. MODEL SWITCHING & PER-TOOL PICKER PARITY CHECKS
             // ============================================================
             Must(EtabsInstanceDiscovery.ParseMajorVersion("24.0.0") == 24 &&
                  EtabsInstanceDiscovery.ParseMajorVersion(@"C:\Program Files\Computers and Structures\ETABS 23\ETABSv1.dll") == 23 &&
@@ -143,6 +188,13 @@ internal static class ParityGapsChecks
                 ]);
                 return d;
             }, new Size(560, 340), "Refresh", "Switch to Offline Mode", "Connect", "Cancel");
+
+            VerifyDialogButtons("WindStudioForm (per-tool picker)", () => new WindStudioForm(null), new Size(1060, 660),
+                "Switch ETABS model", "Calculate Wind Loads", "Preview & Apply to ETABS");
+            VerifyDialogButtons("SetupReviewForm(2) (per-tool picker)", () => new SetupReviewForm(null!, 2), new Size(960, 610),
+                "Switch ETABS model", "Apply preview to ETABS", "Close");
+            VerifyDialogButtons("ConfinementWallStudioForm (per-tool picker)", () => new ConfinementWallStudioForm(null), new Size(980, 620),
+                "Switch ETABS model", "Design & Verify", "Read Column / Pier from ETABS");
 
             // ============================================================
             // 3. REPORT GENERATION, BRANDING & ZERO-WORD NATIVE DOCX CHECKS
@@ -255,7 +307,44 @@ internal static class ParityGapsChecks
                 VerifyDialogButtons("TitleBlockSettingsForm", () => new TitleBlockSettingsForm(reloaded, brandFile), new Size(680, 580),
                     "Choose logo", "Save Title Block", "Cancel");
                 VerifyDialogButtons("ReportComposerForm", () => new ReportComposerForm(null, "TowerB.EDB"), new Size(920, 600),
-                    "Title Block", "Preview Report", "Export Word (.docx)", "Export PDF (.pdf)", "Export HTML", "Close");
+                    "Title Block", "Select All Ready", "Preview Report", "Export Word (.docx)", "Export PDF (.pdf)", "Export HTML", "Close");
+
+                // ============================================================
+                // 3B. AUTO-COLLECTED RUN MODULES IN REPORTS
+                // ============================================================
+                SessionReportStore.Clear();
+                var emptyDt = new DataTable("Empty");
+                emptyDt.Columns.Add("Col");
+                Must(SessionReportStore.RecordModuleRun("04  Modal check", emptyDt) == null && SessionReportStore.ReadyModuleCount == 0,
+                    "Auto-collector ignores empty tables; unrun tools stay marked not-run");
+
+                var windDt = new DataTable("Wind X 50yr");
+                windDt.Columns.Add("Story"); windDt.Columns.Add("Force_kN", typeof(double));
+                windDt.Rows.Add("Roof", 420.5);
+                var modalDt = new DataTable("Modal Participation");
+                modalDt.Columns.Add("Mode"); modalDt.Columns.Add("Period_s", typeof(double));
+                modalDt.Rows.Add("1", 1.85);
+
+                // Record out-of-order (Wind first, Modal second) — composer must emit in canonical order (04 Modal before 12 Wind)!
+                SessionReportStore.RecordModuleRun("12  Wind loads", windDt, at: DateTimeOffset.UnixEpoch.AddMinutes(1));
+                SessionReportStore.RecordModuleRun("04  Modal check", modalDt, at: DateTimeOffset.UnixEpoch.AddMinutes(2));
+                Must(SessionReportStore.ReadyModuleCount == 2 && SessionReportStore.SummaryText().Contains("2 of 20 modules auto-collected"),
+                    "SessionReportStore auto-collects 2 ready modules with accurate hub summary");
+
+                using (var composer = new ReportComposerForm(null, "TowerB.EDB"))
+                {
+                    var (autoRoster, _, autoHeader, autoModes) = composer.CollectSelection();
+                    var titles = autoRoster.OfType<ReportCapture>().Select(c => c.Title).ToArray();
+                    Must(titles.Length == 2 && titles[0] == "Modal Participation" && titles[1] == "Wind X 50yr",
+                        "ReportComposerForm auto-collects ready modules in canonical workflow order (04 Modal before 12 Wind)");
+                    byte[] autoDocx = NativeDocxReportWriter.Build(DateTimeOffset.UnixEpoch, "Combined Auto Report", autoHeader, items: autoRoster, summaryModes: autoModes);
+                    using var ams = new MemoryStream(autoDocx);
+                    using var azip = new ZipArchive(ams, ZipArchiveMode.Read);
+                    using var asr = new StreamReader(azip.GetEntry("word/document.xml")!.Open(), Encoding.UTF8);
+                    string autoXml = asr.ReadToEnd();
+                    Must(autoXml.IndexOf("Modal Participation", StringComparison.Ordinal) < autoXml.IndexOf("Wind X 50yr", StringComparison.Ordinal),
+                        "Combined native DOCX emits auto-collected modules in canonical engineering order");
+                }
 
                 SessionReportStore.Clear();
             }
