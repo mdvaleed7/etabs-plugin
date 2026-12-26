@@ -2,12 +2,11 @@
   <PropertyGroup>
     <!-- Roslyn / .NET 8 SDK Analyzers (MIT) -->
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
-    <AnalysisLevel Condition="'$(OptiStructStrictAnalyzers)' == 'true' or '$(OptiStructEnableSonar)' == 'true'">latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
   </PropertyGroup>
 
   <!-- SonarAnalyzer.CSharp pinned to 9.32.0.97167 (LGPL-3.0, build-time analyzer only, PrivateAssets=all so never shipped in plugin binaries).
-       Enabled on AutoVerify vertical-slice targets and whenever G2 passes -p:OptiStructStrictAnalyzers=true. -->
+       ItemGroup conditions evaluate after project PropertyGroups. -->
   <ItemGroup Condition="'$(OptiStructStrictAnalyzers)' == 'true' or '$(OptiStructEnableSonar)' == 'true'">
     <PackageReference Include="SonarAnalyzer.CSharp" Version="9.32.0.97167" PrivateAssets="all" IncludeAssets="runtime; build; native; contentfiles; analyzers; buildtransitive" />
   </ItemGroup>

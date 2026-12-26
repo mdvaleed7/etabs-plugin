@@ -203,4 +203,32 @@ public sealed class FoundationPropertyTests
         Assert.True(ok);
         return ok.ToProperty();
     }
+
+    [Property(MaxTest = 100)]
+    public Property LoadReversal180Degrees_PreservesCornerPressuresAndEccentricities(
+        int rLx, int rBy, int rDf, int rFz, int rFx, int rFy, int rMx, int rMy)
+    {
+        double lx = Map(rLx, 1.5, 6.0);
+        double by = Map(rBy, 1.5, 6.0);
+        double df = Map(rDf, 0.0, 3.0);
+        double fz = Map(rFz, 200.0, 4000.0);
+        double fx = Map(rFx, -250.0, 250.0);
+        double fy = Map(rFy, -250.0, 250.0);
+        double mx = Map(rMx, -300.0, 300.0);
+        double my = Map(rMy, -300.0, 300.0);
+
+        var f = MakeFooting(lx, by, 0.60, df, 0.45, 0.45);
+        var bpPos = ComputeRigidBasePressure(MakeRx(fx, fy, fz, mx, my), f);
+        var bpNeg = ComputeRigidBasePressure(MakeRx(-fx, -fy, fz, -mx, -my), f);
+
+        bool inv = Math.Abs(bpPos.DirectKpa - bpNeg.DirectKpa) < 1e-9
+            && Math.Abs(bpPos.MaxKpa - bpNeg.MaxKpa) < 1e-9
+            && Math.Abs(bpPos.MinKpa - bpNeg.MinKpa) < 1e-9
+            && Math.Abs(bpPos.EccXM - bpNeg.EccXM) < 1e-9
+            && Math.Abs(bpPos.EccYM - bpNeg.EccYM) < 1e-9
+            && Math.Abs(bpPos.MxBaseKnM + bpNeg.MxBaseKnM) < 1e-9
+            && Math.Abs(bpPos.MyBaseKnM + bpNeg.MyBaseKnM) < 1e-9;
+        Assert.True(inv);
+        return inv.ToProperty();
+    }
 }

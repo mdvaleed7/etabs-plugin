@@ -9,11 +9,19 @@ namespace CSiNET8PluginExample1;
 internal static partial class FoundationDemandEngine
 {
     internal sealed record ExtractionBundle(ReportSource Source, string EtabsVersion, DateTimeOffset ReadUtc,
-        SupportJoint[] Supports, SignedReaction[] Reactions, string[] Warnings);
+        SupportJoint[] Supports, SignedReaction[] Reactions, string[] Warnings, int ApiCallCount = 0);
+
+    private static void RequireStaForCom()
+    {
+        if (OperatingSystem.IsWindows() && Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+            throw new InvalidOperationException(
+                $"COM thread affinity violation: ETABS API must run on an STA thread (current: {Thread.CurrentThread.GetApartmentState()}).");
+    }
 
     internal static (string Name, string Kind)[] ListCandidateSources(cSapModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
+        RequireStaForCom();
         var list = new List<(string, string)>();
         int n = 0; string[] names = [];
         if (model.LoadCases.GetNameList(ref n, ref names) == 0 && n > 0 && names?.Length == n)
@@ -38,11 +46,17 @@ internal static partial class FoundationDemandEngine
         return list.OrderBy(x => x.Item2).ThenBy(x => x.Item1, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    internal static SupportJoint[] ReadRestrainedSupports(cSapModel model)
+    internal static SupportJoint[] ReadRestrainedSupports(cSapModel model) =>
+        ReadRestrainedSupports(model, out _);
+
+    internal static SupportJoint[] ReadRestrainedSupports(cSapModel model, out int apiCalls)
     {
         ArgumentNullException.ThrowIfNull(model);
-        var u = GravityUnits.From(model.GetPresentUnits());
+        RequireStaForCom();
+        apiCalls = 0;
+        var u = GravityUnits.From(model.GetPresentUnits()); apiCalls++;
         int n = 0; string[] names = [];
+        apiCalls++;
         if (model.PointObj.GetNameList(ref n, ref names) != 0 || n < 0 || (n > 0 && names?.Length != n))
             throw new InvalidOperationException("ETABS could not return the point object list.");
         var supports = new List<SupportJoint>();
@@ -50,13 +64,16 @@ internal static partial class FoundationDemandEngine
         {
             string pt = names[i];
             bool[] r = [];
+            apiCalls++;
             if (model.PointObj.GetRestraint(pt, ref r) != 0 || r?.Length != 6) continue;
             if (!r[2]) continue; // Require vertical UZ support restraint
             double x = 0, y = 0, z = 0;
+            apiCalls++;
             if (model.PointObj.GetCoordCartesian(pt, ref x, ref y, ref z, "Global") != 0 ||
                 !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z))
                 throw new InvalidOperationException($"Could not read coordinates of support joint '{pt}'.");
             double a = 0, b = 0, c = 0; bool adv = false;
+            apiCalls++;
             bool globalAxes = model.PointObj.GetLocalAxes(pt, ref a, ref b, ref c, ref adv) == 0 &&
                 !adv && Math.Abs(a) + Math.Abs(b) + Math.Abs(c) <= 1e-8;
             supports.Add(new(pt, x * u.Metres, y * u.Metres, z * u.Metres, r[0], r[1], r[2], r[3], r[4], r[5], globalAxes));
@@ -69,22 +86,26 @@ internal static partial class FoundationDemandEngine
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(sourceClassifications);
+        RequireStaForCom();
+        int apiCalls = 0;
         var requested = sourceClassifications.Where(kv => kv.Value != LimitState.Ignore).ToArray();
         if (requested.Length == 0)
             throw new InvalidDataException("Assign at least one load case or combination as Service (SLS) or Ultimate (ULS).");
 
-        var before = ReportSource.Read(model);
+        var before = ReportSource.Read(model); apiCalls += 4;
         if (!before.Locked)
             throw new InvalidOperationException("ETABS model is unlocked. Analyse and lock the model before extracting support reactions.");
 
         string version = ""; double numVer = 0;
+        apiCalls++;
         if (model.GetVersion(ref version, ref numVer) != 0) version = "Unknown";
 
-        var units = GravityUnits.From(model.GetPresentUnits());
+        var units = GravityUnits.From(model.GetPresentUnits()); apiCalls++;
         double kN = units.Kilonewtons;
         double kNm = units.Kilonewtons * units.Metres;
 
         int nStatus = 0; string[] statusNames = []; int[] statuses = [];
+        apiCalls++;
         if (model.Analyze.GetCaseStatus(ref nStatus, ref statusNames, ref statuses) != 0 ||
             nStatus <= 0 || statusNames?.Length != nStatus || statuses?.Length != nStatus)
             throw new InvalidOperationException("Cannot verify ETABS analysis case statuses.");
@@ -93,7 +114,8 @@ internal static partial class FoundationDemandEngine
             StringComparer.OrdinalIgnoreCase);
 
         var warnings = new List<string>();
-        var supports = ReadRestrainedSupports(model);
+        var supports = ReadRestrainedSupports(model, out int supportCalls);
+        apiCalls += supportCalls;
         if (supports.Length == 0)
             throw new InvalidOperationException("No vertically restrained (UZ) base support joints found in ETABS.");
 
@@ -101,19 +123,23 @@ internal static partial class FoundationDemandEngine
         foreach (var (name, ls) in requested)
         {
             bool selected = false;
+            apiCalls++;
             if (model.Results.Setup.GetCaseSelectedForOutput(name, ref selected) == 0 && selected)
             {
                 eLoadCaseType type = default; int sub = 0;
+                apiCalls++;
                 if (model.LoadCases.GetTypeOAPI(name, ref type, ref sub) != 0 || type != eLoadCaseType.LinearStatic || !finished.Contains(name))
                     throw new InvalidOperationException($"Case '{name}' must be a finished LinearStatic case.");
                 activeNames[name] = ls;
             }
-            else if (model.Results.Setup.GetComboSelectedForOutput(name, ref selected) == 0 && selected)
+            else if ((apiCalls++ >= 0) && model.Results.Setup.GetComboSelectedForOutput(name, ref selected) == 0 && selected)
             {
                 int comboType = -1;
+                apiCalls++;
                 if (model.RespCombo.GetTypeCombo(name, ref comboType) != 0 || comboType != 0)
                     throw new InvalidOperationException($"Combination '{name}' must be a Linear Additive combination (envelopes cannot supply concurrent vectors).");
                 int cnt = 0; eCNameType[] types = []; string[] items = []; double[] factors = [];
+                apiCalls++;
                 if (model.RespCombo.GetCaseList(name, ref cnt, ref types, ref items, ref factors) != 0 || cnt < 1 ||
                     types?.Length != cnt || items?.Length != cnt || factors?.Length != cnt)
                     throw new InvalidOperationException($"Combination '{name}' definition could not be read.");
@@ -133,6 +159,7 @@ internal static partial class FoundationDemandEngine
             int count = 0;
             string[] objs = [], elms = [], cases = [], stepTypes = [];
             double[] steps = [], f1 = [], f2 = [], f3 = [], m1 = [], m2 = [], m3 = [];
+            apiCalls++;
             int rc = model.Results.JointReact(s.JointId, eItemTypeElm.ObjectElm, ref count,
                 ref objs, ref elms, ref cases, ref stepTypes, ref steps,
                 ref f1, ref f2, ref f3, ref m1, ref m2, ref m3);
@@ -149,8 +176,12 @@ internal static partial class FoundationDemandEngine
 
                 bool elmGlobal = s.LocalAxesGlobal;
                 double[] tmat = [];
-                if (!string.IsNullOrWhiteSpace(elms[i]) && model.PointElm.GetTransformationMatrix(elms[i], ref tmat) == 0 && tmat?.Length == 9)
-                    elmGlobal = Enumerable.Range(0, 9).All(k => double.IsFinite(tmat[k]) && Math.Abs(tmat[k] - (k % 4 == 0 ? 1.0 : 0.0)) <= 1e-9);
+                if (!string.IsNullOrWhiteSpace(elms[i]))
+                {
+                    apiCalls++;
+                    if (model.PointElm.GetTransformationMatrix(elms[i], ref tmat) == 0 && tmat?.Length == 9)
+                        elmGlobal = Enumerable.Range(0, 9).All(k => double.IsFinite(tmat[k]) && Math.Abs(tmat[k] - (k % 4 == 0 ? 1.0 : 0.0)) <= 1e-9);
+                }
                 if (!elmGlobal)
                     warnings.Add($"Support '{s.JointId}' ({cases[i]}) has rotated local axes; review axis transformation before footing design.");
 
@@ -168,10 +199,11 @@ internal static partial class FoundationDemandEngine
             }
         }
 
+        apiCalls += 4;
         if (before != ReportSource.Read(model))
             throw new InvalidOperationException("ETABS model state, units, or lock changed during support reaction extraction.");
 
-        return new(before, version, DateTimeOffset.UtcNow, supports, reactions.ToArray(), warnings.Distinct().ToArray());
+        return new(before, version, DateTimeOffset.UtcNow, supports, reactions.ToArray(), warnings.Distinct().ToArray(), apiCalls);
     }
 
     internal static string BuildHandoffJson(ExtractionBundle? bundle, FootingScreeningInput? screening,

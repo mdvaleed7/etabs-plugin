@@ -1,0 +1,53 @@
+{
+  "schema_version": "1.0",
+  "approved_by": "mdvaleed7",
+  "approved_date_utc": "2026-12-26T06:43:18Z",
+  "policy": "Every mandatory test FQN below MUST be both discovered (--list-tests) and executed with outcome Passed (0 skipped, 0 missing, 0 filtered). Never quarantine a test without explicit human approval; any quarantined mandatory test forces its gate to BLOCKED until resolved.",
+  "gates": {
+    "G3": {
+      "project": "tests/OptiStruct.AutoVerify.Tests/OptiStruct.AutoVerify.Tests.csproj",
+      "filter": "Gate=G3",
+      "mandatory_tests": [
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.RigidBasePressure_SatisfiesExactGaussEquilibriumForAllFiniteInputs",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.RigidBasePressure_IsLinearUnderUniformForceScaling",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.FootingPressureAndPunching_AreInvariantUnder90DegreeXYSwap",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.ConcentricLimit_ConvergesToUniformPressureAndZeroOverburden",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.BearingPressure_IsStrictlyMonotoneInCompressiveAxialLoad",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.Is456Table19_IsMonotoneNonDecreasingInPtAndFck",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.CantileverFlexureMoment_MatchesExactTrapezoidalStatics",
+        "OptiStruct.AutoVerify.Tests.FoundationPropertyTests.LoadReversal180Degrees_PreservesCornerPressuresAndEccentricities",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.ConcentricFooting_ComputesExactBearingAndGaussClosure",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.BiaxialWithBaseShear_TransfersMomentsWithRightHandRule",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.EdgeTension_ForcesFailAndNeverPasses",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.NetUplift_ForcesFailAndWarningInBothSlsAndUls",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.UnconfirmedBearingOrMissingLimitState_ReturnsNotCheckedNeverPass",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.InvalidGeometryOrMaterials_ReturnsFailAndThrowsOnTooThinSlab",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.SlidingAndOverturning_HandleZeroAndFailureProperly",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.Aci318_19_And_Is456_RemainStrictlyIsolated_AndMarkRaftNotChecked",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.OverReinforcedThinFooting_FailsFlexureInBothCodes",
+        "OptiStruct.AutoVerify.Tests.FoundationUnitAndRegressionTests.HandoffJsonCsvAndChecksTable_PreserveSchemaUpliftAndNotCheckedStatus",
+        "OptiStruct.AutoVerify.Tests.NumericalIntegrityAndPerformanceTests.NonFiniteAndBoundaryInputs_NeverReturnNaNInfinityOrFalsePass",
+        "OptiStruct.AutoVerify.Tests.NumericalIntegrityAndPerformanceTests.FloatingPointConditioningAndSmallPerturbation_RemainsFiniteAndContinuous",
+        "OptiStruct.AutoVerify.Tests.NumericalIntegrityAndPerformanceTests.EquationValidityLimits_EnforceCodeBoundsWithoutSilentExtrapolation",
+        "OptiStruct.AutoVerify.Tests.NumericalIntegrityAndPerformanceTests.DimensionalConsistency_BuckinghamPiScalingPreservesBearingStress",
+        "OptiStruct.AutoVerify.Tests.NumericalIntegrityAndPerformanceTests.RightHandCoordinateSignConvention_VerifiedAcrossAllFourShearQuadrants",
+        "OptiStruct.AutoVerify.Tests.NumericalIntegrityAndPerformanceTests.EngineThroughputAndMemoryMicrobenchmark_StaysWithinResourceEnvelope"
+      ]
+    },
+    "G4": {
+      "project": "tests/OptiStruct.AutoVerify.Tests/OptiStruct.AutoVerify.Tests.csproj",
+      "filter": "Gate=G4",
+      "mandatory_tests": [
+        "OptiStruct.AutoVerify.Tests.ApprovedBenchmarkTests.AllEngineeringBenchmarks_MustBeHumanApprovedAndWithinTolerance"
+      ]
+    },
+    "G6": {
+      "project": "tests/OptiStruct.AutoVerify.GuiTests/OptiStruct.AutoVerify.GuiTests.csproj",
+      "filter": "Gate=G6",
+      "mandatory_tests": [
+        "OptiStruct.AutoVerify.GuiTests.FoundationHandoffFlaUiTests.RunScreeningButton_ProducesCorrectPassNotCheckedAndFailOutcomes"
+      ]
+    }
+  },
+  "quarantined_tests": []
+}

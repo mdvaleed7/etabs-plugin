@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Input;
@@ -67,11 +68,13 @@ public sealed class FoundationHandoffFlaUiTests
 
             var btnRun = window.FindFirstDescendant(cf => cf.ByAutomationId("BtnRunScreening"))?.AsButton();
             Assert.NotNull(btnRun);
+            var swClick1 = Stopwatch.StartNew();
             btnRun.Invoke();
 
             var notCheckedOk = Retry.WhileFalse(
                 () => (window.FindFirstDescendant(cf => cf.ByAutomationId("LblScreenBanner"))?.Name ?? "").Contains("OVERALL: NOT CHECKED", StringComparison.Ordinal),
                 TimeSpan.FromSeconds(4));
+            swClick1.Stop();
             string afterUncheck = window.FindFirstDescendant(cf => cf.ByAutomationId("LblScreenBanner"))?.Name ?? "";
             Assert.True(notCheckedOk.Result, $"Clicking BtnRunScreening after unchecking Gross SBC must produce OVERALL: NOT CHECKED (actual: '{afterUncheck}').");
 
@@ -83,6 +86,7 @@ public sealed class FoundationHandoffFlaUiTests
             cmbCode.Focus();
             Keyboard.Press(VirtualKeyShort.DOWN);
             Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(150));
+            var swClick2 = Stopwatch.StartNew();
             btnRun.Invoke();
 
             var aciOk = Retry.WhileFalse(
@@ -94,6 +98,7 @@ public sealed class FoundationHandoffFlaUiTests
                         && txt.Contains("OVERALL: FAIL", StringComparison.Ordinal);
                 },
                 TimeSpan.FromSeconds(4));
+            swClick2.Stop();
             string afterAci = window.FindFirstDescendant(cf => cf.ByAutomationId("LblScreenBanner"))?.Name ?? "";
             Assert.True(aciOk.Result, $"Clicking BtnRunScreening after selecting ACI 318-19 must produce ACI318_19 + One-Way Shear X FAIL (actual: '{afterAci}').");
 
@@ -103,6 +108,7 @@ public sealed class FoundationHandoffFlaUiTests
             cmbSupport.Focus();
             Keyboard.Press(VirtualKeyShort.DOWN);
             Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(150));
+            var swClick3 = Stopwatch.StartNew();
             btnRun.Invoke();
 
             var failOk = Retry.WhileFalse(
@@ -113,8 +119,28 @@ public sealed class FoundationHandoffFlaUiTests
                         && txt.Contains("OVERALL: FAIL", StringComparison.Ordinal);
                 },
                 TimeSpan.FromSeconds(4));
+            swClick3.Stop();
             string afterUplift = window.FindFirstDescendant(cf => cf.ByAutomationId("LblScreenBanner"))?.Name ?? "";
             Assert.True(failOk.Result, $"Clicking BtnRunScreening for C2_UPLIFT must produce C2_UPLIFT + OVERALL: FAIL (actual: '{afterUplift}').");
+
+            double maxClickMs = Math.Round(Math.Max(swClick1.Elapsed.TotalMilliseconds,
+                Math.Max(swClick2.Elapsed.TotalMilliseconds, swClick3.Elapsed.TotalMilliseconds)), 2);
+            Assert.True(maxClickMs < 3500.0, $"GUI BtnRunScreening max latency {maxClickMs} ms exceeded 3500 ms responsiveness ceiling.");
+
+            string? perfOut = Environment.GetEnvironmentVariable("OPTISTRUCT_GUI_PERF_OUT");
+            if (!string.IsNullOrWhiteSpace(perfOut))
+            {
+                string? dir = Path.GetDirectoryName(perfOut);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                var payload = new
+                {
+                    click1_not_checked_ms = Math.Round(swClick1.Elapsed.TotalMilliseconds, 2),
+                    click2_aci318_fail_ms = Math.Round(swClick2.Elapsed.TotalMilliseconds, 2),
+                    click3_uplift_fail_ms = Math.Round(swClick3.Elapsed.TotalMilliseconds, 2),
+                    max_click_latency_ms = maxClickMs
+                };
+                File.WriteAllText(perfOut, JsonSerializer.Serialize(payload));
+            }
         }
         finally
         {

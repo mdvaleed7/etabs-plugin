@@ -1,18 +1,34 @@
-# Protected files — require explicit human repository owner review (Trust Rule #2)
-/AutoVerify/ @mdvaleed7
-/tests/ @mdvaleed7
-/src/Etabs24Checks/ @mdvaleed7
-/src/EtabsWindAutomation.SmokeTests/ @mdvaleed7
-/src/ReconstructedBeamChecks/ @mdvaleed7
-/src/ReconstructedFloorChecks/ @mdvaleed7
-/src/ReconstructedReportChecks/ @mdvaleed7
-/src/OptiStruct.AutoVerify.UiHarness/ @mdvaleed7
-/.github/ @mdvaleed7
-/Directory.Build.props @mdvaleed7
-/.editorconfig @mdvaleed7
-/.config/dotnet-tools.json @mdvaleed7
-/AGENTS.md @mdvaleed7
-/CLAUDE.md @mdvaleed7
-/.codex/ @mdvaleed7
-/.cursor/ @mdvaleed7
-/.agent/ @mdvaleed7
+# OptiStruct-AutoVerify Protected Files (Trust Rule #2 & Controls 1, 2, 3, 9)
+# Any change to tests, benchmarks, tolerances, test inventories, NuGet lock files,
+# analyzer configs, evaluator scripts, live CSI check harnesses, or CI requires
+# explicit human owner review.
+
+/AutoVerify/verify.ps1                          @mdvaleed7
+/AutoVerify/run-trusted-evaluator.ps1           @mdvaleed7
+/AutoVerify/Install-EvaluatorIsolation.ps1      @mdvaleed7
+/AutoVerify/program.md                          @mdvaleed7
+/AutoVerify/protected_manifest.json             @mdvaleed7
+/AutoVerify/stryker-config.json                 @mdvaleed7
+/AutoVerify/results.schema.json                 @mdvaleed7
+/AutoVerify/warning_baseline.json               @mdvaleed7
+/AutoVerify/test_inventory.json                 @mdvaleed7
+/AutoVerify/environment_baseline.json           @mdvaleed7
+/AutoVerify/performance_baseline.json           @mdvaleed7
+/AutoVerify/RELEASE_QUALIFICATION_GATE.md       @mdvaleed7
+/AutoVerify/benchmarks/                         @mdvaleed7
+/Directory.Build.props                          @mdvaleed7
+/Directory.Build.targets                        @mdvaleed7
+/.editorconfig                                  @mdvaleed7
+/.config/dotnet-tools.json                      @mdvaleed7
+/src/OptiStruct.AutoVerify.Core/packages.lock.json @mdvaleed7
+/src/OptiStruct.AutoVerify.Core/OptiStruct.AutoVerify.Core.csproj @mdvaleed7
+/src/Etabs24Checks/AutoVerifyLiveChecks.cs      @mdvaleed7
+/src/Etabs24Checks/Program.cs                   @mdvaleed7
+/tests/                                         @mdvaleed7
+/src/OptiStruct.AutoVerify.UiHarness/           @mdvaleed7
+/.github/                                       @mdvaleed7
+/AGENTS.md                                      @mdvaleed7
+/CLAUDE.md                                      @mdvaleed7
+/.codex/                                        @mdvaleed7
+/.cursor/rules/                                 @mdvaleed7
+/.agent/rules/                                  @mdvaleed7

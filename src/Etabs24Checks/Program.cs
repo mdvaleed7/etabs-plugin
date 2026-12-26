@@ -18,6 +18,7 @@ internal static class Program
         if(args is ["--mesh-offline"]) return MeshDesignerChecks.Run();
         if(args is ["--foundation-offline"]) return FoundationChecks.Run();
         if(args is ["--apply-ui-offline"]) return ApplyUiChecks.Run();
+        if(args.Length > 0 && args[0] == "--autoverify-live") return AutoVerifyLiveChecks.Run(args);
         if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
         if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
         if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);
