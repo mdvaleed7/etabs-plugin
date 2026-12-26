@@ -35,18 +35,32 @@ jobs:
 
       - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/autoverify-dotnet
         with:
           dotnet-version: 8.0.x
 
       - name: Restore local dotnet tools (Stryker.NET 4.8.1, ilspycmd 9.0.0.7889)
-        run: dotnet tool restore
+        run: |
+          $sdk = dotnet --version
+          if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^8\.0\.\d+$') { throw "Expected .NET 8 SDK, got '$sdk'" }
+          Write-Host "AutoVerify SDK $sdk"
+          dotnet tool restore
+
+      - name: Build the offline smoke suite for G3
+        run: dotnet build src/EtabsWindAutomation.SmokeTests/EtabsWindAutomation.SmokeTests.csproj -c Release --nologo
 
       - name: Run Trusted Evaluator outside workspace from trusted base commit (Controls 1, 2, 3, 7, 8, 9)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $baseRef = if ($env:GITHUB_BASE_REF) { "origin/$($env:GITHUB_BASE_REF)" } else { "autoverify-trusted-base" }
-          $baseSha = (git rev-parse --verify $baseRef).Trim()
+          $mainArgs = @()
+          if ($env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -in 'push','workflow_dispatch') {
+            $mainArgs = @('-AllowOnMain')
+          }
+          $baseRef = if ($env:GITHUB_BASE_REF) { "refs/remotes/origin/$($env:GITHUB_BASE_REF)" } else { "refs/tags/autoverify-trusted-base-net8-v1" }
+          $baseSha = (git rev-parse --verify "$baseRef^{commit}").Trim()
+          if ($LASTEXITCODE -ne 0 -or $baseSha -notmatch '^[0-9a-f]{40}$') { throw "Missing trusted base $baseRef" }
           $evalDir = Join-Path $env:RUNNER_TEMP 'optistruct-trusted-evaluator'
           $evidenceDir = Join-Path $env:RUNNER_TEMP 'optistruct-evidence'
           New-Item -ItemType Directory -Path $evalDir, $evidenceDir -Force | Out-Null
@@ -88,7 +102,8 @@ jobs:
             -RepoRootOverride $env:GITHUB_WORKSPACE `
             -EvidenceRoot $evidenceDir `
             -ExpectedEvaluatorSha256 $expectedSha `
-            -IsolatedExecution
+            -IsolatedExecution @mainArgs
+          if ($LASTEXITCODE -eq 2) { Write-Host '::warning::AutoVerify BLOCKED. See the gate results and evidence for required approvals or checks.' }
           exit $LASTEXITCODE
 
       - name: Upload Isolated AutoVerify Evidence & Verdicts
@@ -118,18 +133,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: actions/setup-dotnet@v4
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/autoverify-dotnet
+        with:
+          dotnet-version: 8.0.x
       - name: Run Out-of-Workspace Trusted Evaluator on Disposable CSI Copies Only
+        env:
+          ETABS_COPY_PID: ${{ inputs.etabs_copy_pid }}
         shell: powershell
         run: |
           $evalLauncher = 'C:\OptiStruct-TrustedEvaluator\run-trusted-evaluator.ps1'
           if (!(Test-Path -LiteralPath $evalLauncher)) {
             throw "FAIL-CLOSED (Control 1): Provision external trusted evaluator at C:\OptiStruct-TrustedEvaluator via Install-EvaluatorIsolation.ps1."
           }
-          $pidVal = [int]"${{ inputs.etabs_copy_pid }}"
+          $mainArgs = @()
+          if ($env:GITHUB_REF -ceq 'refs/heads/main') { $mainArgs = @('-AllowOnMain') }
+          $pidVal = [int]$env:ETABS_COPY_PID
           powershell -NoProfile -ExecutionPolicy Bypass -File "$evalLauncher" `
             -TargetRepo $env:GITHUB_WORKSPACE `
             -Mode verify `
             -ChangeScope all `
             -EtabsPid $pidVal `
-            -IncludePrivateHoldout
+            -IncludePrivateHoldout @mainArgs
           exit $LASTEXITCODE
