@@ -10,11 +10,13 @@ internal sealed class LoadStudiesForm : Form
 {
     private readonly cSapModel _model;
     private readonly string _file;
-    private readonly FlowLayoutPanel _controls = new() { AutoSize = true, Dock = DockStyle.Top };
+    private readonly FlowLayoutPanel _controls = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 4, 0, 4) };
+    private readonly FlowLayoutPanel _bottomBar = new() { AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(0, 6, 0, 2) };
+    private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 30, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray, Text = "1. Review inputs  →  2. Click Calculate  →  3. Confirm & Apply to ETABS" };
     private readonly DataGridView _input = Grid(false), _output = Grid(true);
     private readonly Label _note = new() { Dock = DockStyle.Top, Height = 55, ForeColor = Color.MidnightBlue };
-    private readonly Button _export = new() { Text = "Export results…", AutoSize = true, Enabled = false };
-    private readonly Button _apply = new() { Text = "Add new combinations…", AutoSize = true, Enabled = false };
+    private readonly Button _export = new() { Text = "Export results…", AutoSize = true, MinimumSize = new Size(120, 32), Enabled = false };
+    private readonly Button _apply = new() { Text = "Apply combinations to ETABS…", AutoSize = true, MinimumSize = new Size(190, 32), Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
     private static DataGridView Grid(bool readOnly) => new()
     {
         Dock = DockStyle.Fill, ReadOnly = readOnly, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
@@ -25,15 +27,15 @@ internal sealed class LoadStudiesForm : Form
     internal LoadStudiesForm(cSapModel model, int step)
     {
         _model = model;
-        _file = model.GetModelFilename(true);
+        _file = model?.GetModelFilename(true) ?? string.Empty;
         Size = new Size(1120, 780);
         MinimumSize = new Size(760, 580);
         Padding = new Padding(12);
         StartPosition = FormStartPosition.CenterParent;
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, Size = new(1010, 580), SplitterDistance = 215 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, Size = new(1010, 520), SplitterDistance = 210 };
         split.Panel1.Controls.Add(_input);
         split.Panel2.Controls.Add(_output);
-        Controls.AddRange([split, _controls, _note]);
+        Controls.AddRange([split, _controls, _note, _status, _bottomBar]);
         _input.CellValueChanged += (_, _) => ResetResults();
         _input.CurrentCellDirtyStateChanged += (_, _) =>
         {
@@ -48,14 +50,19 @@ internal sealed class LoadStudiesForm : Form
             case 18: Schedule(); break;
             default: Stages(); break;
         }
-        _controls.Controls.Add(_export);
+        var closeBtn = new Button { Text = "Close", AutoSize = true, MinimumSize = new Size(80, 32) };
+        closeBtn.Click += (_, _) => Close();
+        _bottomBar.Controls.Add(_export);
+        _bottomBar.Controls.Add(closeBtn);
         Text += " • " + Path.GetFileName(_file);
+        UiTheme.Apply(this);
     }
 
     private void ResetResults()
     {
         _output.DataSource = null;
         _export.Enabled = _apply.Enabled = false;
+        _status.Text = "Inputs modified. Click Calculate to refresh preview before applying.";
     }
 
     private void Guard(Action action)
@@ -109,15 +116,19 @@ internal sealed class LoadStudiesForm : Form
     {
         Text = "Static wind • storey forces";
         _note.Text = "Enter Vz including site and height factors. Base at global zero. For optional assignment enter comma-separated ETABS joint unique names on every level. Each receives an equal share. Check diaphragm connectivity, eccentricities and plan widths.";
-        var display = _model.GetPresentUnits();
-        var length = GravityUnits.From(display).Metres;
-        var stories = EtabsModelExtractor.ReadStories(_model, new WindSettings(), new StringBuilder());
-        if (display != _model.GetPresentUnits()) throw new InvalidOperationException("ETABS display units changed.");
         foreach (string label in new[] { "Storey", "Top m", "Exposed height m", "Width X m", "Width Y m", "Vz m/s", "Receiving joints" })
             _input.Columns.Add(label, label);
         _input.Columns[0].ReadOnly = true;
-        foreach (var s in stories) _input.Rows.Add(s.Name, s.HeightAboveGroundM * length,
-            Math.Min(s.StoryHeightM, s.HeightAboveGroundM) * length, s.WidthXM * length, s.WidthYM * length, "");
+        eUnits display = default;
+        if (_model != null)
+        {
+            display = _model.GetPresentUnits();
+            var length = GravityUnits.From(display).Metres;
+            var stories = EtabsModelExtractor.ReadStories(_model, new WindSettings(), new StringBuilder());
+            if (display != _model.GetPresentUnits()) throw new InvalidOperationException("ETABS display units changed.");
+            foreach (var s in stories) _input.Rows.Add(s.Name, s.HeightAboveGroundM * length,
+                Math.Min(s.StoryHeightM, s.HeightAboveGroundM) * length, s.WidthXM * length, s.WidthYM * length, "");
+        }
         var kd = Number("Kd", 1);
         var ka = Number("Ka", 1);
         var kc = Number("Kc", 1);
@@ -125,6 +136,24 @@ internal sealed class LoadStudiesForm : Form
         var cy = Number("Cf Y", 1);
         var prefix = new TextBox { Width = 88, Text = "SW_" };
         Field("Pattern prefix", prefix);
+        var fillJoints = new Button { Text = "Read storey joints from ETABS", AutoSize = true };
+        fillJoints.Click += (_, _) => Guard(() =>
+        {
+            int filled = 0;
+            foreach (DataGridViewRow row in _input.Rows)
+            {
+                string storyName = row.Cells[0].Value?.ToString() ?? "";
+                int cnt = 0; string[] ids = [];
+                if (_model.PointObj.GetNameListOnStory(storyName, ref cnt, ref ids) == 0 && cnt > 0 && ids?.Length == cnt)
+                {
+                    row.Cells[6].Value = string.Join(", ", ids);
+                    filled++;
+                }
+            }
+            ResetResults();
+            _status.Text = $"Populated receiving joints on {filled} storey(s). Enter Vz (m/s) and click Calculate to preview & enable Apply.";
+        });
+        _controls.Controls.Add(fillJoints);
         CalculateButton(() =>
         {
             Face Parse(DataGridViewRow row)
@@ -143,10 +172,15 @@ internal sealed class LoadStudiesForm : Form
             {
                 WindReceivers(preview, receivers, prefix.Text.Trim());
                 _apply.Enabled = true;
+                _status.Text = "Preview ready — click 'Apply X & Y Wind Patterns to ETABS' below to write and verify.";
+            }
+            else
+            {
+                _status.Text = "Preview calculated. Click 'Read storey joints from ETABS' (or enter Receiving joints) and recalculate to enable Apply.";
             }
             return preview;
         });
-        _apply.Text = "Add X and Y patterns…";
+        _apply.Text = "Apply X & Y Wind Patterns to ETABS…";
         _apply.Click += (_, _) => Guard(() =>
         {
             if (_output.DataSource is not DataTable preview) return;
@@ -157,9 +191,10 @@ internal sealed class LoadStudiesForm : Form
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             _apply.Enabled = false;
             int count = StaticWindAssignment.Apply(_model, _file, display, preview, stem);
+            _status.Text = $"Applied & verified {count} wind joint force assignments ({stem}X, {stem}Y).";
             MessageBox.Show(this, $"Verified {count} force assignments across {stem}X and {stem}Y. Review the model before analysis.", Text);
         });
-        _controls.Controls.Add(_apply);
+        _bottomBar.Controls.Add(_apply);
     }
 
     private string[] CaseNames()
@@ -179,10 +214,13 @@ internal sealed class LoadStudiesForm : Form
         _input.Columns[0].ReadOnly = true;
         _input.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = "Role • click to assign", DataSource = Roles });
         _input.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-        var defaults = GravityInventory.Cases(_model).Where(c => c.Kind is "Dead" or "Live").ToArray();
-        var preferred = GravityInventory.DefaultCases(defaults);
-        var lookup = defaults.Where(c => preferred.Contains(c.Name)).ToDictionary(c => c.Name, c => c.Kind);
-        foreach (string c in CaseNames()) _input.Rows.Add(c, lookup.GetValueOrDefault(c, "Ignore"));
+        if (_model != null)
+        {
+            var defaults = GravityInventory.Cases(_model).Where(c => c.Kind is "Dead" or "Live").ToArray();
+            var preferred = GravityInventory.DefaultCases(defaults);
+            var lookup = defaults.Where(c => preferred.Contains(c.Name)).ToDictionary(c => c.Name, c => c.Kind);
+            foreach (string c in CaseNames()) _input.Rows.Add(c, lookup.GetValueOrDefault(c, "Ignore"));
+        }
         var uls = Flag("Design", true);
         var sls = Flag("Service", true);
         var orth = Flag("100/30 directions", true);
@@ -205,9 +243,9 @@ internal sealed class LoadStudiesForm : Form
         Dictionary<string, string> roles = new();
         bool scaledInDesign = false;
         string gravityEvidence="";
-        var confirmCode = new CheckBox { Text="Reviewed project code edition, factors and concurrency", AutoSize=true };
-        _output.DataSourceChanged += (_,_)=>{confirmCode.Checked=false;_apply.Enabled=false;};
-        confirmCode.CheckedChanged += (_,_)=>_apply.Enabled=confirmCode.Checked&&_output.DataSource is DataTable;
+        var confirmCode = new CheckBox { Text="Reviewed project code edition, factors and concurrency", AutoSize=true, Margin = new Padding(6, 7, 8, 2) };
+        _output.DataSourceChanged += (_,_)=>{confirmCode.Checked=false;_apply.Enabled=false;if(_output.DataSource is DataTable)_status.Text="Preview ready — review factors, check confirmation below, then click Apply combinations to ETABS.";};
+        confirmCode.CheckedChanged += (_,_)=>{_apply.Enabled=confirmCode.Checked&&_output.DataSource is DataTable;_status.Text=_apply.Enabled?"Confirmed — ready to click Apply combinations to ETABS.":"Check confirmation box after reviewing combinations to enable Apply.";};
         DataTable Preview(DataTable matrix, bool includeScaled)
         {
             gravityEvidence=GravityRoleEvidence(roles,GravityInventory.Cases(_model));
@@ -315,9 +353,10 @@ internal sealed class LoadStudiesForm : Form
                 throw new InvalidOperationException("Review the adopted project combination basis and refresh changed gravity cases before any application.");
             Apply(pending);
         });
-        var strength=new Button{Text="Concrete strength selection…",AutoSize=true};
+        var strength=new Button{Text="Concrete strength selection…",AutoSize=true,MinimumSize=new Size(175,32)};
         strength.Click+=(_,_)=>Guard(ConcreteStrength);
-        _controls.Controls.AddRange([edit, confirmCode, _apply,strength]);
+        _controls.Controls.Add(edit);
+        _bottomBar.Controls.AddRange([confirmCode, _apply, strength]);
     }
 
     internal static HashSet<string> StrengthRoster(EccentricityWriteForm.Table table,string[] names)

@@ -12,7 +12,7 @@ internal sealed class NativeSeismicForm : Form
     private readonly DataGridView grid=new(){Dock=DockStyle.Top,Height=180,AllowUserToAddRows=true,
         AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
     private readonly TextBox fields=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
-    private readonly Button apply=new(){Text="Create native patterns…",AutoSize=true,Enabled=false};
+    private readonly Button apply=new(){Text="Apply Native Seismic Patterns to ETABS…",AutoSize=true,MinimumSize=new Size(235,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=45,TextAlign=ContentAlignment.MiddleLeft};
     private Table? native,definitions;
     private ReportSource? source;
@@ -25,9 +25,13 @@ internal sealed class NativeSeismicForm : Form
         bar.Controls.Add(new Label{Text="Native IS 1893:2016 table",AutoSize=true,Margin=new(5,8,2,0)});
         bar.Controls.Add(tables);
         var inspect=new Button{Text="Read template fields",AutoSize=true};var preview=new Button{Text="Preview patterns",AutoSize=true};
-        var periods=new Button{Text="Edit existing periods…",AutoSize=true};
+        var periods=new Button{Text="Apply Existing Period Edits to ETABS…",AutoSize=true,MinimumSize=new Size(220,32)};
         periods.Click+=(_,_)=>Run(()=>{grid.EndEdit();Reset();EditPeriods();});
-        bar.Controls.AddRange([inspect,preview,apply,periods]);Controls.AddRange([fields,grid,status,bar]);
+        bar.Controls.AddRange([inspect,preview]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([apply,periods,closeBtn]);
+        Controls.AddRange([fields,grid,status,bar,bottom]);
         foreach(string c in new[]{"Existing template pattern","New pattern and case","Overrides (field=value) or existing period (s)"})grid.Columns.Add(c,c);
         void Reset(){native=null;definitions=null;source=null;requests=[];apply.Enabled=false;}
         grid.CellBeginEdit+=(_,_)=>Reset();grid.CellValueChanged+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();

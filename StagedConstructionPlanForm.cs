@@ -15,8 +15,10 @@ internal sealed class StagedConstructionPlanForm:Form
     private readonly DataTable _operations=Table("Operations","Stage","Sequence","Operation (Add/Load/Remove/Wait)","Group","Pattern","Increment factor","Cast day (Add only)","Evidence");
     private readonly DataGridView _mapped=Grid(true),_pairRead=Grid(true),_created=Grid(true);
     private readonly DataGridView _materialGrid=Grid(false),_stageGrid=Grid(false),_opGrid=Grid(false),_inventory=Grid(true),_result=Grid(true),_raw=Grid(true);
-    private readonly Button _export=new(){Text="Export staged plan HTML…",AutoSize=true,Enabled=false},
-        _schedule=new(){Text="Export register…",AutoSize=true,Enabled=false},_applyElastic=new(){Text="Create reviewed elastic case…",AutoSize=true,Enabled=false},_receipt=new(){Text="Export elastic receipt…",AutoSize=true,Enabled=false};
+    private readonly Button _export=new(){Text="Export staged plan HTML…",AutoSize=true,MinimumSize=new Size(165,32),Enabled=false},
+        _schedule=new(){Text="Export register…",AutoSize=true,MinimumSize=new Size(120,32),Enabled=false},
+        _applyElastic=new(){Text="Apply Reviewed Elastic Case to ETABS…",AutoSize=true,MinimumSize=new Size(235,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)},
+        _receipt=new(){Text="Export elastic receipt…",AutoSize=true,MinimumSize=new Size(145,32),Enabled=false};
     private ReportSource? _source;
     private Group[] _groups=[];
     private HashSet<string> _patterns=new(StringComparer.Ordinal),_existingCases=new(StringComparer.OrdinalIgnoreCase);
@@ -25,7 +27,7 @@ internal sealed class StagedConstructionPlanForm:Form
     internal StagedConstructionPlanForm(cSapModel model)
     {
         _model=model;Text="Staged construction • reviewed material and case plans";
-        Width=1360;Height=790;StartPosition=FormStartPosition.CenterParent;
+        Width=1360;Height=790;MinimumSize=new(940,620);StartPosition=FormStartPosition.CenterParent;
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(8)};
         void Field(string label,Control c){bar.Controls.Add(new Label{Text=label,AutoSize=true,Padding=new(3,6,0,0)});bar.Controls.Add(c);c.TextChanged+=(_,_)=>{_review.Checked=false;ClearPlan();};}
         Field("Exact concrete groups (comma separated)",_names);Field("Elastic case (new / existing)",_elastic);Field("Timed case (new / existing)",_timed);Field("Adopted plan basis",_basis);
@@ -33,7 +35,10 @@ internal sealed class StagedConstructionPlanForm:Form
         var raw=new Button{Text="Read native time-dependent fields",AutoSize=true};bar.Controls.Add(raw);
         var readPair=new Button{Text="Read existing staged pair…",AutoSize=true};bar.Controls.Add(readPair);
         var build=new Button{Text="Review paired plan",AutoSize=true};
-        bar.Controls.AddRange([_review,build,_schedule,_export,_applyElastic,_receipt]);
+        bar.Controls.AddRange([_review,build]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([_applyElastic,_schedule,_export,_receipt,closeBtn]);
         void Page(string name,DataGridView grid,DataTable? data=null){if(data!=null)grid.DataSource=data;_tabs.TabPages.Add(new TabPage(name){Controls={grid}});}
         Page("1 Exact source groups",_inventory);Page("2 Reviewed material settings",_materialGrid,_materials);
         Page("3 Stage durations / output",_stageGrid,_stages);Page("4 Ordered operations",_opGrid,_operations);
@@ -60,7 +65,8 @@ internal sealed class StagedConstructionPlanForm:Form
             if(f.ShowDialog(this)==DialogResult.OK){if(!Path.GetExtension(f.FileName).Equals(".html",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use HTML extension.");File.WriteAllText(f.FileName,Html(_plan),new System.Text.UTF8Encoding(false));}
         });
         _schedule.Click+=(_,_)=>Guard(()=>{if(_plan!=null)ScheduleExport.Save(this,Register(_plan),StagedAssignmentEvidence.PlanMapping(_plan));});
-        Controls.AddRange([_tabs,bar,_status]);
+        Controls.AddRange([_tabs,bar,_status,bottom]);
+        UiTheme.Apply(this);
         _status.Text="Select existing nonoverlapping concrete-only groups. Material parameters and operation times are independently reviewed inputs. No model assignments.";
     }
     private static DataGridView Grid(bool readOnly)=>new(){Dock=DockStyle.Fill,ReadOnly=readOnly,AllowUserToAddRows=!readOnly,AllowUserToDeleteRows=!readOnly,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};

@@ -1,0 +1,37 @@
+# Foundation Designer Audit & ETABS Helper Integration
+
+**Audited Reference Repository:** `https://github.com/mdvaleed7/foundationplugin` (HEAD `bd63074`, **Foundation Designer**)  
+**Reference Test Run Executed Locally:** `dotnet test FoundationDesigner.Tests.csproj -c Release` → **Passed 189 / 189** (0 failed, 0 skipped, 6 s)  
+**Architectural Decision:** Maintain **Foundation Designer** as a specialized independent application for complete foundation detailing, DXF/QuestPDF drawing packages, and SAFE 22 automation. Integrate a dedicated, non-duplicative **Foundation Demands & SAFE Handoff** workflow directly inside **ETABS Helper** (`Foundations → Foundation demands & SAFE handoff` via `FoundationDemandEngine.cs` + `FoundationHandoffForm.cs`).
+
+## 1. Comprehensive 22-Capability Foundation Engineering Audit
+
+| # | Capability | Foundation Designer (`bd63074`) Status | ETABS Helper Integration (`FoundationDemandEngine.cs`) | Honest Qualification Status |
+|---:|---|---|---|---|
+| 1 | ETABS support reaction extraction | Implemented (`BoundEtabs24ReactionReader.cs` — `Results.JointReact`, `PointObj.GetRestraint`, `PointElm.GetTransformationMatrix`) | **Integrated natively** (`FoundationDemandEngine.ExtractSupportReactions` — read-only, unit-converted, live ETABS 24 verified `691.50 kN == 691.50 kN` vs MCP) | **Live Read-Only Verified (ETABS 24)** |
+| 2 | Load case & combination mapping | Implemented (`ReactionImport.cs`, linear-static & linear-additive guards) | **Integrated** (`ListCandidateSources` + Tab 1 explicit `Ignore / Service / Ultimate` grid) | **Unit + Live Catalog Verified** |
+| 3 | Serviceability (SLS) & Ultimate (ULS) separation | Implemented (strict SLS vs ULS separation) | **Integrated** (missing SLS or ULS forces `NOT CHECKED`, never `PASS`) | **Unit Verified (`BM-F9`)** |
+| 4 | Column & wall support geometry | Implemented (column pier dims, eccentricity offsets) | **Integrated** (`ReadRestrainedSupports` reads exact X, Y, Z, 6-DOF restraints, global local-axis check; column `cx, cy` inputs) | **Live Read-Only Verified** |
+| 5 | Isolated footings (IS 456:2000 & ACI 318-19) | Implemented (IS 456:2000; `FootingDesignEvaluator`, `FootingSizer`, `FootingOptimizer`) | **Integrated & Expanded** (strictly isolated IS 456:2000/IS 1904 AND ACI 318-19/ASCE 7 screening) | **Unit & Hand-Benchmark Verified (`BM-F1..BM-F9`)** |
+| 6 | Combined footings | Implemented (1D Euler-Bernoulli Winkler beam strip `FEEngine`) | Delegated to Foundation Designer via JSON/CSV handoff | **Maintained in Foundation Designer** |
+| 7 | Raft / mat foundations (2D flexible plate-on-soil) | **Explicitly unimplemented / held:** 2D flexible plate throws `NotSupportedException`; SAFE handoff `VERIFICATION_MATRIX.md` holds My convergence (7.36% > 2%) & torsion (-6.03 vs -12 kNm) | **Explicitly `NOT CHECKED`** in UI grid, report, and JSON (`FlexibleRaftSoilSolver = "NOT_CHECKED"`); delegates to SAFE 22 / Foundation Designer | **NOT CHECKED (Hold Preserved)** |
+| 8 | Pile foundations & pile group analysis | Partial / reference only (`PileDesign` / SAFE MCP `safe_check_pile_reactions`) | Delegated to Foundation Designer / CSI SAFE 22 | **NOT CHECKED** |
+| 9 | Pile caps (strut-and-tie / beam analogy) | Partial / unvalidated for production | Explicitly listed `NOT CHECKED` in ETABS Helper | **NOT CHECKED** |
+| 10 | Pedestals & dowel bearing | Partial in Foundation Designer | Explicitly listed `NOT CHECKED` in ETABS Helper | **NOT CHECKED** |
+| 11 | Soil bearing pressure (Gross SBC) | Implemented (`BearingPressureCalculator.cs`, explicit gross-bearing confirmation) | **Integrated** (`ComputeRigidBasePressure`, unconfirmed Gross SBC returns `NOT CHECKED`) | **Unit & Hand-Benchmark Verified (`BM-F1`, `BM-F9`)** |
+| 12 | Biaxial eccentricity & base shear moment transfer | Implemented (`RigidFootingContact.cs`) | **Integrated** (`Mx_base = Mx - Fy*Df`, `My_base = My + Fx*Df` + independent 2×2 Gauss quadrature equilibrium closure `< 1e-9`) | **Unit & Hand-Benchmark Verified (`BM-F2`)** |
+| 13 | Partial soil contact & uplift | Implemented (uplift never masked by `Math.Abs`; tension edge flags) | **Integrated** (`q_min < 0 → FAIL`, `Fz <= 0 → FAIL` + `UpliftFlag=true` in JSON/CSV; nonlinear uplift delegated to SAFE 22) | **Unit Verified (`BM-F3`, `BM-F4`)** |
+| 14 | Sliding & overturning stability | Implemented (`FOS >= 1.50`) | **Integrated** (`FOS >= 1.50` using `sqrt(Fx² + Fy²)` and X/Y base moments; `NOT APPLICABLE` when `H=0` or `M_base=0`) | **Unit Verified (`BM-F8`)** |
+| 15 | One-way shear (at `d` from column face) | Implemented (IS 456:2000 Table 19) | **Integrated** (exact bilinear interpolation on official IS 456:2000 Table 19 + ACI 318-19 Table 22.5.5.1(c) with size-effect `λs` & `ρw^(1/3)`) | **Unit & Hand-Benchmark Verified (`BM-F5`, `BM-F7`)** |
+| 16 | Two-way punching shear (at `d/2` from column face) | Implemented (IS 456:2000 Cl. 31.6.3.1, concentric) | **Integrated** (IS 456:2000 Cl. 31.6.3.1 with symmetric `ks = min(1, 0.5 + βc)` + ACI 318-19 Table 22.6.5.2 with `λs`, `αs=40`; unbalanced moment transfer explicitly noted `NOT CHECKED`) | **Unit & Hand-Benchmark Verified (`BM-F6`, `BM-F7`)** |
+| 17 | Flexural reinforcement (X & Y directions) | Implemented (IS 456:2000 Cl. 34.2.3 & Annex G) | **Integrated** (IS 456:2000 Cl. 34.2.3 + ACI 318-19 §13.2.7/Table 21.2.2 tension-controlled limit + practical bar callout) | **Unit Verified (`BM-F6`, `BM-F7`)** |
+| 18 | Crack-width calculations | Held (`NOT CHECKED` in `foundationplugin`) | Explicitly `NOT CHECKED` | **NOT CHECKED** |
+| 19 | Foundation settlements (immediate & consolidation) | Held (`NOT CHECKED` in `foundationplugin`) | Explicitly `NOT CHECKED` | **NOT CHECKED** |
+| 20 | Soil-structure interaction (SSI) | 1D Winkler strip only; 2D flexible raft throws `NotSupportedException` | Explicitly `NOT CHECKED`; `ks` subgrade modulus exported in handoff JSON for SAFE 22 | **NOT CHECKED** |
+| 21 | SAFE 22 model generation & data transfer | Implemented (`SafeFoundationHandoff.cs`, `SAFEv1.dll` installed locally at `C:\Program Files\Computers and Structures\SAFE 22\SAFE.exe`, currently disconnected) | **Integrated** (`BuildHandoffJson` `SchemaVersion = 1` + `BuildReactionsCsv` preserving model SHA-256, coordinates, restraints, signed reactions, uplift flags, and qualification status) | **Schema Verified (`BM-F10`); Live SAFE 22 Import `VALIDATION PENDING`** |
+| 22 | Design strips, DXF detailing & PDF reports | Implemented in `FoundationDesigner.Drawing` (`netDxf`) & `FoundationDesigner.Reporting` (`QuestPDF`) | Screening table integrates with ETABS Helper session report (`ScheduleExport`); full foundation drawings delegated to Foundation Designer | **Maintained in Foundation Designer** |
+
+## 2. Production Safety Guarantees
+
+- **Zero Unvalidated Raft Claims:** Neither ETABS Helper nor Foundation Designer claims a qualified 2D flexible raft-soil solver. Both explicitly block/mark flexible raft SSI as `NOT CHECKED` and direct users to CSI SAFE 22.
+- **Exact Live Sign Verification:** On live ETABS 24 (`building-02.mcp-copy.EDB`), `FoundationDemandEngine.ExtractSupportReactions` read all 4 base supports (`UZ` restrained) via `Results.JointReact` and computed `sum Fz(Dead) = 691.50 kN`, matching both ETABS `Base Reactions` (`691.50 kN`) and independent ETABS MCP `etabs_get_base_reactions` (`691.4999999999992 kN`) with **0.000% error** and zero model mutation.

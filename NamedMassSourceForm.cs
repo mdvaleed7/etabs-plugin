@@ -16,18 +16,21 @@ internal sealed class NamedMassSourceForm : Form
     private readonly DataGridView grid=new(){Dock=DockStyle.Fill,AllowUserToAddRows=true,AllowUserToDeleteRows=true,
         AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.DisplayedCells};
     private readonly TextBox note=new(){Dock=DockStyle.Bottom,Height=115,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
-    private readonly Button apply=new(){Text="Apply reviewed source…",AutoSize=true,Enabled=false};
+    private readonly Button apply=new(){Text="Apply Reviewed Mass Source to ETABS…",AutoSize=true,MinimumSize=new Size(220,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private Table? snapshot;
     private ReportSource? source;
     private string[][]? proposed;
     internal NamedMassSourceForm(cSapModel model)
     {
-        this.model=model;Text="Named mass sources";Size=new(1150,650);
+        this.model=model;Text="Named mass sources";Size=new(1150,670);MinimumSize=new(860,520);StartPosition=FormStartPosition.CenterParent;
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(8)};
-        var read=new Button{Text="Read sources",AutoSize=true};var edit=new Button{Text="Load source",AutoSize=true};
-        var preview=new Button{Text="Preview rows",AutoSize=true};
-        bar.Controls.AddRange([read,original,new Label{Text="Destination name",AutoSize=true},destination,makeDefault,edit,preview,apply]);
-        Controls.AddRange([grid,note,bar]);
+        var read=new Button{Text="1. Read sources",AutoSize=true};var edit=new Button{Text="2. Load source",AutoSize=true};
+        var preview=new Button{Text="3. Preview rows",AutoSize=true};
+        bar.Controls.AddRange([read,original,new Label{Text="Destination name",AutoSize=true,Margin=new(6,8,2,0)},destination,makeDefault,edit,preview]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([apply,closeBtn]);
+        Controls.AddRange([grid,note,bar,bottom]);
         void Reset(){source=null;snapshot=null;proposed=null;apply.Enabled=false;}
         original.SelectedIndexChanged+=(_,_)=>Reset();destination.TextChanged+=(_,_)=>Reset();makeDefault.CheckedChanged+=(_,_)=>Reset();
         grid.CellBeginEdit+=(_,_)=>Reset();grid.CellValueChanged+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();
@@ -117,6 +120,7 @@ internal sealed class NamedMassSourceForm : Form
             }
             note.AppendText("\r\nSource read back. Check case mass-source assignments separately.");
         });
+        Shown+=(_,_)=>{try{read.PerformClick();}catch{}};
         UiTheme.Apply(this);
     }
     private static bool Equal(string a,string b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase);

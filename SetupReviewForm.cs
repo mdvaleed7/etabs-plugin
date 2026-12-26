@@ -6,7 +6,8 @@ namespace CSiNET8PluginExample1;
 internal sealed partial class SetupReviewForm : Form
 {
     private readonly cSapModel _model;
-    private readonly FlowLayoutPanel _inputs = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
+    private readonly FlowLayoutPanel _inputs = new() { Dock = DockStyle.Top, AutoSize = true, AutoScroll = true, MaximumSize = new Size(0, 215), Padding = new Padding(0, 4, 0, 4) };
+    private readonly FlowLayoutPanel _commandBar = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 4, 0, 6) };
     private readonly Label _note = new() { Dock = DockStyle.Top, Height = 48, ForeColor = Color.MidnightBlue };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 54, TextAlign = ContentAlignment.MiddleLeft };
     private readonly DataGridView _grid = new()
@@ -15,7 +16,10 @@ internal sealed partial class SetupReviewForm : Form
         RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
         DefaultCellStyle = new DataGridViewCellStyle { Format = "G9" }
     };
-    private readonly Button _apply = new() { Text = "Apply preview…", AutoSize = true, Enabled = false };
+    private readonly Button _apply = new() { Text = "Apply preview to ETABS…", AutoSize = true, MinimumSize = new Size(175, 32), Enabled = false, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+    private readonly Button _resetPreview = new() { Text = "Clear preview", AutoSize = true, MinimumSize = new Size(100, 32), Enabled = false };
+    private readonly Label _applyHint = new() { AutoSize = true, Margin = new Padding(10, 8, 4, 4), ForeColor = Color.DimGray, Text = "Step 1: Read or Preview changes  →  Step 2: Click Apply preview to ETABS" };
+    private readonly ToolTip _tip = new();
     private Action? _write;
     private string _file = "";
     private eUnits _units;
@@ -38,9 +42,14 @@ internal sealed partial class SetupReviewForm : Form
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
         var header = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
-        var export = new Button { Text = "Export table…", AutoSize = true };
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
-        actions.Controls.AddRange([_apply, export]);
+        var export = new Button { Text = "Export table…", AutoSize = true, MinimumSize = new Size(110, 32) };
+        var closeBtn = new Button { Text = "Close", AutoSize = true, MinimumSize = new Size(80, 32) };
+        closeBtn.Click += (_, _) => Close();
+        _resetPreview.Click += (_, _) => { _grid.DataSource = null; InvalidatePreview(); _status.Text = "Preview cleared. Review inputs and preview again before applying."; };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 6, 0, 2) };
+        actions.Controls.AddRange([_apply, _resetPreview, export, closeBtn, _applyHint]);
+        _tip.SetToolTip(_apply, "Run a Preview first to inspect exact ETABS changes before applying.");
+        Disposed += (_, _) => _tip.Dispose();
         Control resultView = _grid;
         if (step == 2)
         {
@@ -66,7 +75,7 @@ internal sealed partial class SetupReviewForm : Form
             };
             _grid.DataSourceChanged += (_, _) => { if (_grid.DataSource == null) detail.DataSource = null; };
         }
-        Controls.AddRange([resultView, _inputs, _note, header, _status, actions]);
+        Controls.AddRange([resultView, _commandBar, _inputs, _note, header, _status, actions]);
         _apply.Click += (_, _) => Run(Commit);
         export.Click += (_, _) => Run(() =>
         {
@@ -83,15 +92,17 @@ internal sealed partial class SetupReviewForm : Form
             {
                 foreach (Button b in header.Controls) b.Enabled = b != button;
                 _inputs.SuspendLayout();
+                _commandBar.SuspendLayout();
                 try
                 {
                     foreach (Control c in _inputs.Controls.Cast<Control>().ToArray()) c.Dispose();
+                    foreach (Control c in _commandBar.Controls.Cast<Control>().ToArray()) c.Dispose();
                     _grid.DataSource = null;
                     InvalidatePreview();
                     _status.Text = "Preview changes before applying. Verify inputs on a backup. Changes are not transactional.";
                     build();
                 }
-                finally { _inputs.ResumeLayout(true); if(LegacyDialogPresentation.IsDark(this)) LegacyDialogPresentation.DarkReview(this); }
+                finally { _inputs.ResumeLayout(true); _commandBar.ResumeLayout(true); if(LegacyDialogPresentation.IsDark(this)) LegacyDialogPresentation.DarkReview(this); }
             }
             button.Click += (_, _) => Run(Open);
             if (header.Controls.Count == 1) Open();
@@ -158,7 +169,7 @@ internal sealed partial class SetupReviewForm : Form
     {
         var button = new Button { Text = title, AutoSize = true };
         button.Click += (_, _) => Run(() => { InvalidateForCommand(preserveReadOnly); action(); });
-        _inputs.Controls.Add(button);
+        _commandBar.Controls.Add(button);
     }
 
     internal void InvalidateForCommand(bool preserveReadOnly)
@@ -166,7 +177,11 @@ internal sealed partial class SetupReviewForm : Form
         if (!preserveReadOnly || _write != null) InvalidatePreview();
     }
 
-    private void NextLine() => _inputs.SetFlowBreak(_inputs.Controls[_inputs.Controls.Count - 1], true);
+    private void NextLine()
+    {
+        if (_inputs.Controls.Count > 0)
+            _inputs.SetFlowBreak(_inputs.Controls[_inputs.Controls.Count - 1], true);
+    }
 
     private void InvalidatePreview()
     {
@@ -176,7 +191,10 @@ internal sealed partial class SetupReviewForm : Form
             _status.Text = "Inputs changed. Preview again before applying.";
         }
         _apply.Enabled = false;
+        _resetPreview.Enabled = false;
         _write = null;
+        _applyHint.Text = "Preview changes first to enable Apply.";
+        _tip.SetToolTip(_apply, "Preview changes first to enable Apply.");
     }
 
     private void Present(DataTable data, string description, Action? write = null)
@@ -186,6 +204,11 @@ internal sealed partial class SetupReviewForm : Form
         _status.Text = description;
         _write = write;
         _apply.Enabled = write != null;
+        _resetPreview.Enabled = data.Rows.Count > 0;
+        _applyHint.Text = write != null
+            ? "Preview ready — verify rows above, then click Apply preview to ETABS."
+            : "Read-only preview (Apply disabled for this view or held by validation guard above).";
+        _tip.SetToolTip(_apply, _applyHint.Text);
     }
 
     private void Snapshot()

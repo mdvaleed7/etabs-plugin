@@ -14,8 +14,8 @@ internal sealed class StagedConstructionForm : Form
     private readonly TextBox loads=new(){Width=180,PlaceholderText="DEAD=1;SDL=1"};
     private readonly CheckBox existing=new(){Text="Use existing groups",AutoSize=true};
     private readonly CheckBox pDelta=new(){Text="Include P–Delta",AutoSize=true};
-    private readonly CheckBox reviewed=new(){Text="Reviewed groups, loads, ages and time-dependent material settings",AutoSize=true};
-    private readonly Button apply=new(){Text="Create elastic and timed cases…",AutoSize=true,Enabled=false};
+    private readonly CheckBox reviewed=new(){Text="Reviewed groups, loads, ages and time-dependent material settings",AutoSize=true,Margin=new(6,7,8,2)};
+    private readonly Button apply=new(){Text="Apply Elastic & Timed Cases to ETABS…",AutoSize=true,MinimumSize=new Size(235,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Button view=new(){Text="Stage views…",AutoSize=true,Enabled=false};
     private readonly TextBox report=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both,WordWrap=false};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=42,TextAlign=ContentAlignment.MiddleLeft};
@@ -36,10 +36,13 @@ internal sealed class StagedConstructionForm : Form
         material.Click+=(_,_)=>{using var f=new TimeMaterialForm(model);f.ShowDialog(this);};
         geometry.Click+=(_,_)=>{using var f=new StagedGeometryForm(model);f.ShowDialog(this);};
         combinations.Click+=(_,_)=>{using var f=new StagedCombinationForm(model);f.ShowDialog(this);};
-        bar.Controls.AddRange([seed,generate,pDelta,preview,view,reviewed,apply,material,geometry,combinations]);
+        bar.Controls.AddRange([seed,generate,pDelta,preview,view,material,geometry,combinations]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([reviewed,apply,closeBtn]);
         var tabs=new TabControl{Dock=DockStyle.Fill};var p=new TabPage("Stage inputs");p.Controls.Add(grid);
         var q=new TabPage("Review groups and operations");q.Controls.Add(report);tabs.TabPages.AddRange([p,q]);
-        Controls.AddRange([tabs,status,bar]);
+        Controls.AddRange([tabs,status,bar,bottom]);
         foreach(string c in new[]{"Storey","Group","Duration days","Age at add days","New group loads (name=factor;...)",
             "Earlier group loads (group|name=factor;...)","Objects (All / V / H)"})grid.Columns.Add(c,c);
         void Reset(){stages=null;source=null;groups=[];apply.Enabled=false;view.Enabled=false;reviewed.Checked=false;report.Clear();}

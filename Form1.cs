@@ -478,6 +478,12 @@ namespace CSiNET8PluginExample1
                 form.ShowDialog(this);
             });
             Tool("16B  IS 13920 Confinement & Wall BE", "Rect/circular column hoops, auto <=300 mm cross-ties, Cl. 7.5 capacity shear, Cl. 10.4 wall BE sizing & GDI+ cage.", () => Open(new ConfinementWallStudioForm(_sapModel)));
+            Tool("16C  Grouped column & wall cages", "Share, split or regroup common column and wall confinement cages with JSON save/open.", () => Open(new GroupedConfinementForm(_sapModel)));
+            Tool("16D  Grouped full wall assemblies", "Inspect multi-pier full wall assemblies, boundary zones and web reinforcement.", () => Open(new WallAssemblyGroupForm(_sapModel)));
+            Tool("Foundation demands & SAFE handoff", "Extract live ETABS support reactions, screen isolated footings (IS 456 / ACI 318), and export SAFE 22 / Foundation Designer handoff packages.", () => Open(new FoundationHandoffForm(_sapModel)));
+            Tool("Named mass sources", "Inspect, preview and write named ETABS mass sources with self-weight and pattern multipliers.", () => Open(new NamedMassSourceForm(_sapModel)));
+            Tool("IS 16700 overall stability", "Review IS 16700 overturning, sliding and slenderness stability checks.", () => Open(new IsTallStabilityForm()));
+            Tool("IS 16700 backstay transfer plan", "Review backstay upper/lower-bound stiffness transfer plans.", () => Open(new IsBackstayBoundPlanForm()));
             Tool("Construction sequence", "Build a calendar of pours, finishes and occupancy from storey levels.", () => Open(new LoadStudiesForm(_sapModel, 18)));
             Tool("Staged case and material plan", "Review exact groups, concrete ageing, creep/shrinkage, stage loads and paired cases; export only.", () => Open(new StagedConstructionPlanForm(_sapModel)));
             Tool("Differential shortening", "Compare post-cast joint movements across analysed construction stages.", () => Open(new LoadStudiesForm(_sapModel, 17)));
@@ -922,47 +928,48 @@ namespace CSiNET8PluginExample1
             _dgvSlabs.Columns.Add("Status", "Status");
             _dgvSlabs.SelectionChanged += (s, e) => SlabSelectionChanged();
 
+            var slabActions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 6, 0, 2), WrapContents = true };
             var btnExtractSlabs = new Button
             {
-                Dock = DockStyle.Bottom,
-                Height = 42,
-                Text = "Extract and Screen Slabs"
+                AutoSize = true,
+                MinimumSize = new Size(160, 34),
+                Text = "Extract & Screen Slabs",
+                BackColor = UiTheme.PrimaryBlue,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold)
             };
             btnExtractSlabs.Click += (s, e) => ExtractAndDesignSlabs();
-
-            leftPanel.Controls.Add(_dgvSlabs);
-            leftPanel.Controls.Add(btnExtractSlabs);
-            var btnSlabReview = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Reviewed slab design demand and detailing…" };
+            var btnSlabReview = new Button { AutoSize = true, MinimumSize = new Size(150, 34), Text = "Slab Mat / Openings Review…" };
             btnSlabReview.Click += (s, e) =>
             {
                 var selected = _dgvSlabs.SelectedRows.Count > 0 ? _dgvSlabs.SelectedRows[0].Tag as SlabData : null;
                 using var review = new SlabMatReviewForm(selected);
                 review.ShowDialog(this);
             };
-            leftPanel.Controls.Add(btnSlabReview);
-            var btnCantileverSlab = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Cantilever slab: top main / support detail…" };
+            var btnCantileverSlab = new Button { AutoSize = true, MinimumSize = new Size(140, 34), Text = "Cantilever Slab…" };
             btnCantileverSlab.Click += (s, e) =>
             {
                 var selected = _dgvSlabs.SelectedRows.Count > 0 ? _dgvSlabs.SelectedRows[0].Tag as SlabData : null;
                 using var review = new SlabCantileverForm(selected);
                 review.ShowDialog(this);
             };
-            leftPanel.Controls.Add(btnCantileverSlab);
-            var btnFlatSlab = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Interior flat slab: reviewed strips / punching…" };
+            var btnFlatSlab = new Button { AutoSize = true, MinimumSize = new Size(150, 34), Text = "Flat Slab / Punching…" };
             btnFlatSlab.Click += (s, e) =>
             {
                 var selected = _dgvSlabs.SelectedRows.Count > 0 ? _dgvSlabs.SelectedRows[0].Tag as SlabData : null;
                 using var review = new SlabFlatStripForm(selected);
                 review.ShowDialog(this);
             };
-            leftPanel.Controls.Add(btnFlatSlab);
-            var btnNativeStrips = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "Read native slab strip design outputs…" };
+            var btnNativeStrips = new Button { AutoSize = true, MinimumSize = new Size(145, 34), Text = "Native Slab Strips…" };
             btnNativeStrips.Click += (s, e) =>
             {
                 using var review = new SlabNativeStripForm(_sapModel);
                 review.ShowDialog(this);
             };
-            leftPanel.Controls.Add(btnNativeStrips);
+            slabActions.Controls.AddRange([btnExtractSlabs, btnSlabReview, btnCantileverSlab, btnFlatSlab, btnNativeStrips]);
+            leftPanel.Controls.Add(_dgvSlabs);
+            leftPanel.Controls.Add(slabActions);
 
 
 
@@ -1007,45 +1014,59 @@ namespace CSiNET8PluginExample1
             {
                 Text = "Selected Slab",
                 Dock = DockStyle.Fill,
-                Padding = new Padding(10)
+                Padding = new Padding(8)
             };
+            var detailScroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
 
-            _lblSlabName = MakeDetailLabel("Select a slab", 24, true);
-            _lblSlabThickness = MakeDetailLabel("Thickness: -", 58);
-            _lblSlabStatus = MakeDetailLabel("Status: -", 86);
-            _lblSlabMaterials = MakeDetailLabel("Materials: -", 114);
-            _lblSlabTopSteel = MakeDetailLabel("Top steel: -", 156);
-            _lblSlabBottomSteel = MakeDetailLabel("Bottom steel: -", 204);
-            _lblSlabNotes = MakeDetailLabel("Notes: -", 252);
-            _lblSlabNotes.Size = new Size(330, 100);
+            _lblSlabName = MakeDetailLabel("Select a slab", 6, true);
+            _lblSlabThickness = MakeDetailLabel("Thickness: -", 40);
+            _lblSlabStatus = MakeDetailLabel("Status: -", 68);
+            _lblSlabMaterials = MakeDetailLabel("Materials: -", 96);
+            _lblSlabTopSteel = MakeDetailLabel("Top steel: -", 138);
+            _lblSlabBottomSteel = MakeDetailLabel("Bottom steel: -", 186);
+            _lblSlabNotes = MakeDetailLabel("Notes: -", 234);
+            _lblSlabNotes.Size = new Size(320, 100);
+
+            var pushBar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(0, 6, 0, 0)
+            };
 
             _btnPushSelectedSlab = new Button
             {
-                Text = "Push Selected Thickness",
-                Location = new Point(14, 365),
-                Size = new Size(330, 34),
-                Enabled = false
+                Text = "Apply Selected Thickness to ETABS…",
+                Size = new Size(340, 34),
+                Enabled = false,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 0, 6)
             };
             _btnPushSelectedSlab.Click += (s, e) => PushSelectedSlab();
 
             _btnPushAllSlabs = new Button
             {
-                Text = "Apply Eligible Increases",
-                Location = new Point(14, 406),
-                Size = new Size(330, 34),
-                Enabled = false
+                Text = "Apply All Eligible Increases to ETABS…",
+                Size = new Size(340, 34),
+                Enabled = false,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Margin = new Padding(0)
             };
             _btnPushAllSlabs.Click += (s, e) => PushAllSlabs();
+            pushBar.Controls.AddRange([_btnPushSelectedSlab, _btnPushAllSlabs]);
 
-            detailGroup.Controls.AddRange(new Control[]
+            detailScroll.Controls.AddRange(new Control[]
             {
                 _lblSlabName, _lblSlabThickness, _lblSlabStatus, _lblSlabMaterials,
-                _lblSlabTopSteel, _lblSlabBottomSteel, _lblSlabNotes,
-                _btnPushSelectedSlab, _btnPushAllSlabs
+                _lblSlabTopSteel, _lblSlabBottomSteel, _lblSlabNotes
             });
+            detailGroup.Controls.Add(detailScroll);
 
             panel.Controls.Add(detailGroup);
             panel.Controls.Add(inputGroup);
+            panel.Controls.Add(pushBar);
         }
 
         private ComboBox MakeSideCombo(GroupBox group, string text, int y, string[] items, int selectedIndex)

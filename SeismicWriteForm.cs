@@ -47,8 +47,8 @@ internal sealed class SeismicWriteForm : Form
     private readonly ComboBox zone=Choice<SeismicZone>(),soil=Choice<SiteClass>(),importance=Choice<ImportanceFactor>();
     private readonly NumericUpDown r=Number(5,.1m,100),tx=Number(1,.001m,100),ty=Number(1,.001m,100);
     private readonly TextBox prefix=new(){Text="EQ_REVIEW_",Width=130};
-    private readonly CheckBox reviewed=new(){Text="Reviewed weights, rigid diaphragms, centres, periods and code applicability",AutoSize=true};
-    private readonly Button apply=new(){Text="Create patterns and cases…",AutoSize=true,Enabled=false};
+    private readonly CheckBox reviewed=new(){Text="Reviewed weights, rigid diaphragms, centres, periods and code applicability",AutoSize=true,Margin=new(6,7,8,2)};
+    private readonly Button apply=new(){Text="Apply Seismic Patterns & Cases to ETABS…",AutoSize=true,MinimumSize=new Size(240,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=46,TextAlign=ContentAlignment.MiddleLeft};
     private SeismicConstructionPlans.Action[]? plan;
     private SeismicConstructionPlans.Floor[] floors=[];
@@ -66,10 +66,13 @@ internal sealed class SeismicWriteForm : Form
         void Field(string title,Control c){bar.Controls.Add(new Label{Text=title,AutoSize=true,Margin=new(6,8,2,0)});bar.Controls.Add(c);}
         Field("Zone",zone);Field("Soil",soil);Field("Importance",importance);Field("R",r);Field("Tx (s)",tx);Field("Ty (s)",ty);
         Field("New prefix",prefix);var preview=new Button{Text="Preview forces",AutoSize=true};
-        bar.Controls.Add(preview);bar.Controls.Add(reviewed);bar.Controls.Add(apply);
+        bar.Controls.Add(preview);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([reviewed,apply,closeBtn]);
         var tabs=new TabControl{Dock=DockStyle.Fill};var a=new TabPage("Floor inputs");a.Controls.Add(input);
         var b=new TabPage("Force and moment preview");b.Controls.Add(output);tabs.TabPages.AddRange([a,b]);
-        Controls.AddRange([tabs,status,bar]);
+        Controls.AddRange([tabs,status,bar,bottom]);
         status.Text="Enter reviewed floor weights, global centres and widths in metres, and one receiving joint per floor. No model edits during preview.";
         foreach(var h in new[]{"Story","Height above base (m)","Weight (kN)","CM X (m)","CM Y (m)","CR X (m)","CR Y (m)","Width X (m)","Width Y (m)","Joint ID"})
             input.Columns.Add(h,h);

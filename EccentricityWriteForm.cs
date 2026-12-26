@@ -16,7 +16,7 @@ internal sealed class EccentricityWriteForm : Form
     private readonly DataGridView grid=new(){Dock=DockStyle.Fill,AllowUserToAddRows=true,AllowUserToDeleteRows=true,
         RowHeadersVisible=true,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
     private readonly TextBox previewText=new(){Dock=DockStyle.Bottom,Height=155,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
-    private readonly Button apply=new(){Text="Apply reviewed overwrites…",AutoSize=true,Enabled=false};
+    private readonly Button apply=new(){Text="Apply Reviewed Overwrites to ETABS…",AutoSize=true,MinimumSize=new Size(225,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=38,TextAlign=ContentAlignment.MiddleLeft};
     private Table? snapshot;
     private Mapping? mapping;
@@ -31,9 +31,12 @@ internal sealed class EccentricityWriteForm : Form
         void Field(string name,Control c){bar.Controls.Add(new Label{Text=name,AutoSize=true,Margin=new(6,8,2,0)});bar.Controls.Add(c);}
         Field("ETABS overwrite table",tables);var read=new Button{Text="Read schema",AutoSize=true};bar.Controls.Add(read);
         Field("Target field",target);Field("Story",story);Field("Diaphragm",diaph);Field("Length",length);
-        var preview=new Button{Text="Preview edits",AutoSize=true};bar.Controls.AddRange([preview,apply]);
+        var preview=new Button{Text="Preview edits",AutoSize=true};bar.Controls.Add(preview);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([apply,closeBtn]);
         foreach(string c in new[]{"Pattern or case","Story","Diaphragm","Eccentricity length (m)"})grid.Columns.Add(c,c);
-        Controls.AddRange([grid,previewText,status,bar]);
+        Controls.AddRange([grid,previewText,status,bar,bottom]);
         void Reset(){snapshot=null;mapping=null;edits=[];source=null;apply.Enabled=false;previewText.Clear();}
         grid.CellValueChanged+=(_,_)=>Reset();grid.CellBeginEdit+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();
         tables.SelectedIndexChanged+=(_,_)=>Reset();

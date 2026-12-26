@@ -1,0 +1,553 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-26T04:20:00Z",
+  "product": "OptiStruct ETABS Helper (mdvaleed7/etabs-plugin)",
+  "reference_repositories": {
+    "structdesk_etabs": "mdvaleed7/StructDeskETABS@32adb15",
+    "foundation_designer": "mdvaleed7/foundationplugin@bd63074",
+    "etabs_mcp": "mdvaleed7/ETABS-mcp@56ce0f3"
+  },
+  "environment": {
+    "dotnet_sdk": "8.0.422",
+    "etabs_version": "24.0.0",
+    "etabs_dll_file_version": "2.17.0.0",
+    "safe_installed": "SAFE 22 (disconnected)",
+    "live_readonly_model": "building-02.mcp-copy.EDB (PID 32120, Locked=true, kN_m_C)"
+  },
+  "summary": {
+    "hub_categories": 8,
+    "hub_unique_routes": 45,
+    "release_projects_built": 10,
+    "release_build_warnings": 0,
+    "release_build_errors": 0,
+    "offline_suites_passed": 11,
+    "offline_suites_total": 11,
+    "apply_ui_checks_passed": 40,
+    "foundation_checks_passed": 35,
+    "live_etabs24_readonly_passed": 11,
+    "live_etabs24_readonly_total": 12,
+    "live_etabs24_guard_note": "12th check (Modal) intentionally failed closed because Modal is unselected in locked read-only model Results.Setup; ETABS MCP verified 9 modes independently."
+  },
+  "features": [
+    {
+      "feature_id": "SD-01",
+      "feature": "Mass Source & Named Mass Source Editor",
+      "reference_source": "StructDeskETABS #1 + codex/structdesk-feature-review",
+      "hub_route": "Seismic -> 01 Mass source & loads / Named mass sources",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests; ReconstructedFloor (15); ApplyUiOffline (NamedMassSourceForm unclipped); Live ETABS 24 Mass source read (1 rec, 11 fields)"
+    },
+    {
+      "feature_id": "SD-02",
+      "feature": "Multi-Code Stiffness Modifiers & Reviewed IS Custom Effective DOF",
+      "reference_source": "StructDeskETABS #2 + main + codex/confinement-design-preview",
+      "hub_route": "Seismic -> 02 Stiffness modifiers",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_RENDER_VERIFIED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "HubOffline StiffnessUiChecks (20+ checks); ApplyUiOffline; ReconstructedFloor (16); stiffness-dark-offscreen.png visually verified with dedicated _commandBar + bottom Apply bar"
+    },
+    {
+      "feature_id": "SD-03",
+      "feature": "Modal Case Setup (Eigen & Ritz)",
+      "reference_source": "StructDeskETABS #3",
+      "hub_route": "Seismic -> 03 Modal case",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests; StructDeskOffline; DLL cCaseModalEigen/cCaseModalRitz reflected; Live Analyze.GetCaseStatus (5/5 finished)"
+    },
+    {
+      "feature_id": "SD-04",
+      "feature": "Modal Participation & Exact-Mode Check",
+      "reference_source": "StructDeskETABS #4 + codex/helper-parity-workflows",
+      "hub_route": "Seismic -> 04 Modal check",
+      "status": "IMPLEMENTED_LIVE_GUARD_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "FAIL_CLOSED_GUARD_VERIFIED_MCP_CROSSCHECKED",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_AND_MCP_PASS"
+      },
+      "test_evidence": "TypedOffline; SmokeTests (18 modal fixtures); ETABS MCP Modal (9 modes, T1=0.2981s, cum_UX=100%, cum_UY=100%)"
+    },
+    {
+      "feature_id": "SD-05",
+      "feature": "Fundamental Period Comparison & Native User-Period Editor",
+      "reference_source": "StructDeskETABS #5 + codex/helper-parity-workflows",
+      "hub_route": "Seismic -> 05 Fundamental period / Native seismic patterns",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "MCP_PERIODS_VERIFIED",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests; ApplyUiOffline (NativeSeismicForm both Apply buttons unclipped)"
+    },
+    {
+      "feature_id": "SD-06",
+      "feature": "Principal Axes Directional Modal Sweep (CQC / SRSS)",
+      "reference_source": "StructDeskETABS #6",
+      "hub_route": "Seismic -> 06 Principal axes",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "FAIL_CLOSED_GUARD_VERIFIED",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "ReconstructedFloor (12 checks); SmokeTests"
+    },
+    {
+      "feature_id": "SD-07",
+      "feature": "Response Spectrum Setup & Base Shear Scaling",
+      "reference_source": "StructDeskETABS #7 + codex/helper-parity-workflows",
+      "hub_route": "Seismic -> 07 Response spectrum",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "ReconstructedFloor (19 + 29 spectrum checks); SmokeTests; DLL cCaseResponseSpectrum verified"
+    },
+    {
+      "feature_id": "SD-08",
+      "feature": "Torsional Irregularity Review",
+      "reference_source": "StructDeskETABS #8",
+      "hub_route": "Seismic -> 08 Torsional irregularity",
+      "status": "IMPLEMENTED_READONLY_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "TypedOffline; SmokeTests (9 diaphragm groups); Live ETABS 24 Joint Displacements (190 rows)"
+    },
+    {
+      "feature_id": "SD-09",
+      "feature": "Storey Drift & Displacement Review",
+      "reference_source": "StructDeskETABS #9",
+      "hub_route": "Seismic -> 09 Drift & displacement",
+      "status": "IMPLEMENTED_LIVE_READONLY_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "LIVE_MCP_CROSSCHECKED"
+      },
+      "test_evidence": "TypedOffline; ReconstructedFloor (17 signed drift checks); Live ETABS 24 Drifts (42 rows) & Displacements (190 rows) + MCP etabs_get_story_drifts"
+    },
+    {
+      "feature_id": "SD-10",
+      "feature": "Base Shear Share (Wall vs Column)",
+      "reference_source": "StructDeskETABS #10",
+      "hub_route": "Seismic -> 10 Base shear share",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_BASE_REACT_PASS",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "ReconstructedFloor (14 concurrent signed shear checks); DLL cAnalysisResults.PierForce & BaseReact verified"
+    },
+    {
+      "feature_id": "SD-11",
+      "feature": "Wall Plan Density Audit",
+      "reference_source": "StructDeskETABS #11",
+      "hub_route": "Seismic -> 11 Wall density",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests Tall suite"
+    },
+    {
+      "feature_id": "SD-12",
+      "feature": "IS 875:2015 Wind Design Studio, Static Storey Wind & ETABS Push",
+      "reference_source": "StructDeskETABS #12 + main EtabsWindAutomation",
+      "hub_route": "Loads -> 12 Wind loads",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_GEOMETRY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_GOLDEN_PASS"
+      },
+      "test_evidence": "SmokeTests (Mc err 0.01%-0.11%, Cl. 10.3); ApplyUiOffline (WindStudioForm + LoadStudiesForm(12)); EtabsLoadApplier post-write PointObj.GetLoadForce readback; Live Wind geometry (3 storeys, 9 m)"
+    },
+    {
+      "feature_id": "SD-13",
+      "feature": "Numbered Load Combinations Generator & Writer",
+      "reference_source": "StructDeskETABS #13",
+      "hub_route": "Loads -> 13 Load combinations",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests; ApplyUiOffline (LoadStudiesForm(13) bottom Apply bar unclipped); DLL cCombo verified"
+    },
+    {
+      "feature_id": "SD-14",
+      "feature": "Floor & Wall Loading Diagrams (DXF & Printable Sheets)",
+      "reference_source": "StructDeskETABS #14",
+      "hub_route": "Loads -> 14 Loading diagrams",
+      "status": "IMPLEMENTED_LIVE_READONLY_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_EXPORT",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "LIVE_DXF_PASS"
+      },
+      "test_evidence": "SmokeTests; ReconstructedFloor (17+15); Live ETABS 24 DXF export (9,544 chars, 0 omitted areas)"
+    },
+    {
+      "feature_id": "SD-15",
+      "feature": "RC Beam Detailing, Numbering & Multilayer Placement",
+      "reference_source": "StructDeskETABS #15 + codex/confinement-design-preview + codex/helper-parity-workflows",
+      "hub_route": "Detailing -> 15 RC beam detailing",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_DRAFTING_EXPORT",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "ReconstructedBeam (78 + 20 + 54 checks); DetailReportOffline; SmokeTests"
+    },
+    {
+      "feature_id": "SD-16",
+      "feature": "Columns, Confinement, Grouped Cages & Full Wall Assemblies",
+      "reference_source": "StructDeskETABS #16 + codex/confinement-design-preview + codex/helper-parity-workflows",
+      "hub_route": "Detailing -> 16 Columns & wall boundaries / Confinement & wall boundary / Grouped column & wall cages / Grouped full wall assemblies",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_DRAFTING_EXPORT",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests (IS 13920 800col T12@100, Wall BE Lb=1450mm); ReconstructedBeam (20+28+12+41+52+75+21+17+15+14+14 checks)"
+    },
+    {
+      "feature_id": "SD-17",
+      "feature": "Construction Sequence, Staged Authoring & Axial Shortening",
+      "reference_source": "StructDeskETABS #17 + codex/structdesk-feature-review + codex/helper-parity-workflows",
+      "hub_route": "Advanced -> Construction sequence / Staged setup writes / Staged case and material plan / Differential shortening / Time-dependent axial shortening",
+      "status": "IMPLEMENTED_NATIVE_TIMED_NOT_CHECKED",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "NOT_CHECKED",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_SHORTENING_PASS_TIMED_WRITE_NOT_CHECKED"
+      },
+      "test_evidence": "StructDeskOffline (86); ReconstructedFloor (21+18+22); SmokeTests (ColShort 32.3mm); ApplyUiOffline (all 5 staged write forms unclipped)"
+    },
+    {
+      "feature_id": "SD-18",
+      "feature": "Diaphragm CM / CR & Floor Eccentricity Overwrites",
+      "reference_source": "StructDeskETABS #18",
+      "hub_route": "Seismic -> Diaphragm CM / CR / Eccentricity overwrites",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests (9 diaphragm groups); StructDeskOffline; ApplyUiOffline (EccentricityWriteForm unclipped)"
+    },
+    {
+      "feature_id": "SD-19",
+      "feature": "Automatic Equivalent-Static & Native IS 1893 Seismic Patterns",
+      "reference_source": "StructDeskETABS #19 + codex/helper-parity-workflows",
+      "hub_route": "Seismic -> Automatic seismic loads / Native seismic patterns",
+      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "StructDeskOffline (86); ApplyUiOffline (SeismicWriteForm & NativeSeismicForm unclipped)"
+    },
+    {
+      "feature_id": "SD-20",
+      "feature": "Member Selection, Secondary-Beam Detector & Frame End Releases",
+      "reference_source": "StructDeskETABS #20",
+      "hub_route": "Model Tools -> Member selection & releases",
+      "status": "IMPLEMENTED_APPLY_FIXED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_PASS",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests (20 secondary-end checks); DetailReportOffline; ApplyUiOffline (clipped x=888 bug fixed & verified at 900x580); Live ETABS 24 read (24 frames)"
+    },
+    {
+      "feature_id": "SD-21",
+      "feature": "Equivalent Gravity Loads & Thickness Review",
+      "reference_source": "StructDeskETABS #21",
+      "hub_route": "Loads -> Equivalent loads & thickness",
+      "status": "IMPLEMENTED_LIVE_READONLY_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_EXACT_EQUILIBRIUM_PASS",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "LIVE_MCP_CROSSCHECKED"
+      },
+      "test_evidence": "SmokeTests; Live ETABS 24 Gravity balance 691.5 kN == 691.5 kN (0 kN diff) matching MCP Base Reactions after fixing AnalysisTables.VerticalForces sign"
+    },
+    {
+      "feature_id": "SD-22",
+      "feature": "Read-Only Mesh QA, Model Evidence, Joint Plan/BBS & Unified Reports",
+      "reference_source": "StructDeskETABS #22 + codex/confinement-design-preview + codex/helper-parity-workflows",
+      "hub_route": "Model Tools / Detailing / Reports",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY_EXPORT",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_TABLES_PASS",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "MeshOffline (10/10); DetailReportOffline; ReconstructedReport (22+23); StructDeskOffline"
+    },
+    {
+      "feature_id": "EH-23",
+      "feature": "Multi-Jurisdiction Tall Building Code Review + IS 16700 Stability & Backstay",
+      "reference_source": "ETABS Helper main + codex/confinement-design-preview",
+      "hub_route": "Advanced -> Tall-building code review / IS 16700 stability & backstay",
+      "status": "IMPLEMENTED_OFFLINE_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_HUB_ROUTED",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "SmokeTests (IS=48, US=40, EC=40 checks); ReconstructedFloor (18 backstay + 19 stability checks); HubOffline (44/44)"
+    },
+    {
+      "feature_id": "EH-24",
+      "feature": "Complete 5-Module RC Slab Detailing & Screening Suite",
+      "reference_source": "ETABS Helper main + codex/confinement-design-preview",
+      "hub_route": "Detailing -> Slab detailing & strips + Advanced -> Slab screening",
+      "status": "IMPLEMENTED_APPLY_FIXED_WRITE_LIVE_PENDING",
+      "gui_available": true,
+      "apply_functional": true,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "VALIDATION_PENDING",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_PASS"
+      },
+      "test_evidence": "ReconstructedFloor (112 slab checks); ReconstructedReport (23 slab package checks); ApplyUiOffline (Form1 Slab Apply buttons unclipped at 1024x680)"
+    },
+    {
+      "feature_id": "FND-01",
+      "feature": "Foundation Support Reaction Extraction, IS 456 / ACI 318 Isolated Footing Screening & SAFE 22 / Foundation Designer Handoff",
+      "reference_source": "Foundation Designer (foundationplugin@bd63074) audited -> native ETABS Helper integration",
+      "hub_route": "Foundations -> Foundation demands & SAFE handoff",
+      "status": "IMPLEMENTED_LIVE_READONLY_VERIFIED",
+      "gui_available": true,
+      "apply_functional": "NOT_APPLICABLE_READONLY_HANDOFF_EXPORT",
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": true,
+        "unit_tested": true,
+        "integration_tested": true,
+        "live_runtime_tested": "READ_ONLY_EXACT_MATCH_PASS",
+        "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
+        "engineering_validated": "OFFLINE_AND_LIVE_MCP_PASS"
+      },
+      "test_evidence": "FoundationOffline (35/35 checks: BM-F1..BM-F10, Gauss <1e-9, IS 456 Table 19 exact, ACI 318-19 Table 22.5.5.1(c)/22.6.5.2 lam_s); ApplyUiOffline (FoundationHandoffForm unclipped); Live ETABS 24 Results.JointReact 691.50 kN == BaseReact 691.50 kN == MCP 691.50 kN"
+    },
+    {
+      "feature_id": "FND-02",
+      "feature": "2D Flexible Raft / Mat SSI, Pile Caps, Settlement & Crack Width",
+      "reference_source": "Foundation Designer (foundationplugin@bd63074) + CSI SAFE 22",
+      "hub_route": "Delegated via Foundations -> SAFE 22 / Foundation Designer JSON/CSV Handoff",
+      "status": "NOT_CHECKED_DELIBERATE_HOLD",
+      "gui_available": false,
+      "apply_functional": false,
+      "verification_levels": {
+        "doc_verified": true,
+        "dll_signature_verified": true,
+        "compilation_tested": false,
+        "unit_tested": false,
+        "integration_tested": false,
+        "live_runtime_tested": "NOT_CHECKED",
+        "gui_workflow_tested": "EXPLICIT_NOT_CHECKED_ROW_VERIFIED",
+        "engineering_validated": "NOT_CHECKED"
+      },
+      "test_evidence": "Explicitly marked NOT CHECKED in FoundationHandoffForm grid, screening report, and JSON handoff (FoundationOffline BM-F6/BM-F10 + ApplyUiOffline)"
+    }
+  ]
+}

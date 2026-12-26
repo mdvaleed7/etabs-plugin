@@ -99,7 +99,20 @@ public sealed class EtabsLoadApplier
                         double[] values = [pattern.GlobalX ? force : 0, pattern.GlobalX ? 0 : force, 0, 0, 0, 0];
                         EtabsApi.Check(_sapModel.PointObj.SetLoadForce(id, pattern.Name, ref values, false, "Global", eItemType.Objects),
                             $"Assign {pattern.Name} on {row.StoryName}, joint {id}");
+                        int nRead = 0;
+                        string[] pts = [], pats = [], csys = [];
+                        int[] steps = [];
+                        double[] f1 = [], f2 = [], f3 = [], m1 = [], m2 = [], m3 = [];
+                        EtabsApi.Check(_sapModel.PointObj.GetLoadForce(id, ref nRead, ref pts, ref pats, ref steps, ref csys,
+                            ref f1, ref f2, ref f3, ref m1, ref m2, ref m3, eItemType.Objects),
+                            $"Read back {pattern.Name} on {row.StoryName}, joint {id}");
+                        int idx = Array.FindIndex(pats ?? [], p => string.Equals(p, pattern.Name, StringComparison.OrdinalIgnoreCase));
+                        if (idx < 0 || idx >= nRead || !string.Equals(csys[idx], "Global", StringComparison.OrdinalIgnoreCase) ||
+                            Math.Abs(f1[idx] - values[0]) > 1e-6 * Math.Max(1.0, Math.Abs(values[0])) ||
+                            Math.Abs(f2[idx] - values[1]) > 1e-6 * Math.Max(1.0, Math.Abs(values[1])))
+                            throw new InvalidOperationException($"Wind force readback mismatch on {row.StoryName}, joint {id}, pattern {pattern.Name}.");
                     }
+                    _log.AppendLine($"Verified {ids.Length} joint force(s) for {pattern.Name} on {row.StoryName} (total {pattern.Force(row):F2} kN).");
                 }
             }
             CheckTarget(file);

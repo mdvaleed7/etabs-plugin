@@ -76,6 +76,7 @@ internal sealed class WindStudioForm : Form
     private readonly CheckBox _chkPushCombos = new() { Text = "Create IS 875 Cl. 10.4 along + across combinations (1.0 AL + 0.8 AC / 0.8 AL + 1.0 AC)", Checked = true, AutoSize = true };
     private readonly DataGridView _pushPreviewGrid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
     private readonly TextBox _pushLog = new() { Dock = DockStyle.Bottom, Height = 110, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 8.5f), BackColor = Color.FromArgb(22, 27, 34), ForeColor = Color.FromArgb(205, 214, 224) };
+    private readonly Button _btnApplyEtabs = MakeBtn("Apply Previewed Wind Loads to ETABS…", Color.FromArgb(165, 42, 42), Color.White);
 
     // Tab 6: Calculation Trace
     private readonly TextBox _traceBox = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.0f) };
@@ -214,6 +215,9 @@ internal sealed class WindStudioForm : Form
         var btnCalc = MakeBtn("▶ Calculate Wind Loads", Color.FromArgb(15, 76, 129), Color.White);
         var btnRead = MakeBtn("Read Model & Periods from ETABS", Color.FromArgb(24, 98, 62), Color.White);
         btnRead.Enabled = _model != null;
+        var btnJumpApply = MakeBtn("Preview & Apply to ETABS →", Color.FromArgb(165, 42, 42), Color.White);
+        btnJumpApply.Enabled = _model != null;
+        btnJumpApply.Click += (_, _) => { RefreshPushPreview(); _tabs.SelectedIndex = 4; };
         var btnSample = MakeBtn("30-Storey Tall Sample", Color.White, Color.FromArgb(24, 58, 93));
         var btnExpTable = MakeBtn("Export Active Table / Add to Report…", Color.White, Color.FromArgb(24, 58, 93));
         var btnExpHtml = MakeBtn("Export Full Report (HTML/DOCX/PDF)…", Color.White, Color.FromArgb(24, 58, 93));
@@ -234,6 +238,7 @@ internal sealed class WindStudioForm : Form
 
         bar.Controls.Add(btnCalc);
         bar.Controls.Add(btnRead);
+        bar.Controls.Add(btnJumpApply);
         bar.Controls.Add(new Label { Text = "Connected ETABS role:", AutoSize = true, Margin = new Padding(8, 7, 2, 2) });
         bar.Controls.Add(_cmbModelRole);
         bar.Controls.Add(btnExpTable);
@@ -421,14 +426,13 @@ internal sealed class WindStudioForm : Form
         var tab = new TabPage("5. Apply to ETABS") { Padding = new Padding(10) };
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 2, 0, 8) };
         var btnPreview = MakeBtn("Preview ETABS Patterns & Combos", Color.White, Color.FromArgb(24, 58, 93));
-        var btnApply = MakeBtn("Apply Previewed Wind Loads to ETABS…", Color.FromArgb(165, 42, 42), Color.White);
-        btnApply.Enabled = _model != null;
+        _btnApplyEtabs.Enabled = false;
 
         _cmbPushRp.SelectedIndexChanged += (_, _) => RefreshPushPreview();
         _txtPrefix.TextChanged += (_, _) => RefreshPushPreview();
         _chkPushCombos.CheckedChanged += (_, _) => RefreshPushPreview();
         btnPreview.Click += (_, _) => RefreshPushPreview();
-        btnApply.Click += (_, _) => ApplyWindLoadsToEtabs();
+        _btnApplyEtabs.Click += (_, _) => ApplyWindLoadsToEtabs();
 
         bar.Controls.Add(new Label { Text = "Return period to push:", AutoSize = true, Margin = new Padding(2, 6, 4, 2) });
         bar.Controls.Add(_cmbPushRp);
@@ -436,7 +440,7 @@ internal sealed class WindStudioForm : Form
         bar.Controls.Add(_txtPrefix);
         bar.Controls.Add(_chkPushCombos);
         bar.Controls.Add(btnPreview);
-        bar.Controls.Add(btnApply);
+        bar.Controls.Add(_btnApplyEtabs);
 
         tab.Controls.Add(_pushPreviewGrid);
         tab.Controls.Add(_pushLog);
@@ -806,6 +810,7 @@ internal sealed class WindStudioForm : Form
         _lastReport = null;
         _lastActiveTable = null;
         _preview = null;
+        _btnApplyEtabs.Enabled = false;
         _pushPreviewGrid.DataSource = _resGrid.DataSource = null;
         _chart.Visible = _warnBanner.Visible = false;
         _traceBox.Clear();
@@ -829,6 +834,7 @@ internal sealed class WindStudioForm : Form
     private void RefreshPushPreview()
     {
         _preview = null;
+        _btnApplyEtabs.Enabled = false;
         _pushPreviewGrid.DataSource = null;
         if (_lastReport == null || _cmbPushRp.SelectedIndex < 0 || _cmbPushRp.SelectedIndex >= _lastReport.ReturnPeriodResults.Count) return;
         var rp = _lastReport.ReturnPeriodResults[_cmbPushRp.SelectedIndex];
@@ -848,9 +854,10 @@ internal sealed class WindStudioForm : Form
                     string.Join(" + ", combo.Terms.Select(term => $"{term.ScaleFactor} × {term.CaseName}")), "-", "Along and across");
             _preview = plan;
             _pushPreviewGrid.DataSource = t;
+            _btnApplyEtabs.Enabled = _model != null && !string.IsNullOrWhiteSpace(_sourceFile) && Path.IsPathFullyQualified(_sourceFile);
             _pushLog.Text = _sourceFile == null
-                ? "Offline preview. Read a saved model from ETABS before assigning wind."
-                : $"Target {_sourceFile}. New names only. Each storey force is shared equally by all its joints.";
+                ? "Offline preview. Click 'Read Model & Periods from ETABS' in the top bar before applying wind loads."
+                : $"Target {_sourceFile}. New names only. Each storey force is shared equally by all its joints. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify.";
         }
         catch (ArgumentException ex) { _pushLog.Text = ex.Message; }
     }

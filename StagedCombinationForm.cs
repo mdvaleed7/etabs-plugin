@@ -12,21 +12,24 @@ internal sealed class StagedCombinationForm : Form
     private readonly DataGridView roles=new(){Dock=DockStyle.Fill,AllowUserToAddRows=false,RowHeadersVisible=false,
         AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
     private readonly TextBox review=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
-    private readonly CheckBox confirmed=new(){Text="Reviewed staged contents, case equivalence and sustained live fraction",AutoSize=true};
-    private readonly Button apply=new(){Text="Add reviewed -SEQ copies…",AutoSize=true,Enabled=false};
+    private readonly CheckBox confirmed=new(){Text="Reviewed staged contents, case equivalence and sustained live fraction",AutoSize=true,Margin=new(6,7,8,2)};
+    private readonly Button apply=new(){Text="Apply Reviewed -SEQ Copies to ETABS…",AutoSize=true,MinimumSize=new Size(220,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private Proposal[] pending=[];
     private ReportSource? source;
     internal StagedCombinationForm(cSapModel model)
     {
-        this.model=model;Text="Staged design combinations";Size=new(970,650);
+        this.model=model;Text="Staged design combinations";Size=new(980,660);MinimumSize=new(780,500);StartPosition=FormStartPosition.CenterParent;
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(8)};
-        var read=new Button{Text="Read cases",AutoSize=true};var preview=new Button{Text="Preview copies",AutoSize=true};
-        bar.Controls.AddRange([read,new Label{Text="Timed case",AutoSize=true},staged,
-            new Label{Text="Sustained live fraction",AutoSize=true},fraction,preview,confirmed,apply]);
+        var read=new Button{Text="1. Read cases",AutoSize=true};var preview=new Button{Text="2. Preview copies",AutoSize=true};
+        bar.Controls.AddRange([read,new Label{Text="Timed case",AutoSize=true,Margin=new(6,8,2,0)},staged,
+            new Label{Text="Sustained live fraction",AutoSize=true,Margin=new(6,8,2,0)},fraction,preview]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([confirmed,apply,closeBtn]);
         roles.Columns.Add(new DataGridViewTextBoxColumn{Name="Case",ReadOnly=true});
         roles.Columns.Add(new DataGridViewComboBoxColumn{Name="Role",DataSource=new[]{"Ignore","Dead/finishes","Live"}});
         var tabs=new TabControl{Dock=DockStyle.Fill};var a=new TabPage("Case roles");a.Controls.Add(roles);
-        var b=new TabPage("Review");b.Controls.Add(review);tabs.TabPages.AddRange([a,b]);Controls.AddRange([tabs,bar]);
+        var b=new TabPage("Review");b.Controls.Add(review);tabs.TabPages.AddRange([a,b]);Controls.AddRange([tabs,bar,bottom]);
         void Reset(){pending=[];source=null;apply.Enabled=false;confirmed.Checked=false;review.Clear();}
         roles.CellValueChanged+=(_,_)=>Reset();staged.SelectedIndexChanged+=(_,_)=>Reset();fraction.ValueChanged+=(_,_)=>Reset();
         confirmed.CheckedChanged+=(_,_)=>apply.Enabled=confirmed.Checked&&pending.Length>0;
@@ -98,6 +101,7 @@ internal sealed class StagedCombinationForm : Form
             }
             review.AppendText("\r\nCopies read back. Review design assignments separately.");
         });
+        Shown+=(_,_)=>{try{read.PerformClick();}catch{}};
         UiTheme.Apply(this);
     }
     internal static Term[]? ConvertTerms(Term[] terms,ISet<string> dead,ISet<string> live,string timed,double fraction)

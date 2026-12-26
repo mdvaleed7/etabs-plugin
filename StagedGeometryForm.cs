@@ -9,17 +9,21 @@ internal sealed class StagedGeometryForm : Form
         stages=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=75};
     private readonly NumericUpDown factor=new(){DecimalPlaces=3,Minimum=-10,Maximum=10,Value=1,Width=75};
     private readonly TextBox log=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
-    private readonly Button modify=new(){Text="Modify native geometry…",AutoSize=true,Enabled=false},
-        restore=new(){Text="Restore original geometry…",AutoSize=true};
+    private readonly Button modify=new(){Text="Apply Geometry Modification to ETABS…",AutoSize=true,MinimumSize=new Size(220,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)},
+        restore=new(){Text="Restore Original Geometry in ETABS…",AutoSize=true,MinimumSize=new Size(210,32)};
     private ReportSource? source;
     internal StagedGeometryForm(cSapModel model)
     {
-        this.model=model;Text="Staged geometry adjustment";Size=new(900,520);
+        this.model=model;Text="Staged geometry adjustment";Size=new(940,560);MinimumSize=new(760,440);StartPosition=FormStartPosition.CenterParent;
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(8)};
-        var read=new Button{Text="Read finished staged cases",AutoSize=true};
-        bar.Controls.AddRange([read,cases,new Label{Text="Stage",AutoSize=true},stages,
-            new Label{Text="Scale",AutoSize=true},factor,modify,restore]);
-        Controls.AddRange([log,bar]);
+        var read=new Button{Text="1. Read finished staged cases",AutoSize=true};
+        var preview=new Button{Text="2. Preview selected stage",AutoSize=true};
+        bar.Controls.AddRange([read,cases,new Label{Text="Stage",AutoSize=true,Margin=new(6,8,2,0)},stages,
+            new Label{Text="Scale",AutoSize=true,Margin=new(6,8,2,0)},factor,preview]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([modify,restore,closeBtn]);
+        Controls.AddRange([log,bar,bottom]);
         log.Text="Native ETABS geometry adjustment uses the selected case displacement vector at the stage. It can change X, Y and Z for the whole model. Review floor offsets separately. Work on a backed-up model copy.";
         void Reset(){source=null;modify.Enabled=false;}
         cases.SelectedIndexChanged+=(_,_)=>Run(()=>
@@ -50,8 +54,6 @@ internal sealed class StagedGeometryForm : Form
             if(cases.Items.Count>0)cases.SelectedIndex=0;
             else log.Text="No finished time-dependent staged case found.";
         });
-        var preview=new Button{Text="Review selected stage",AutoSize=true};
-        bar.Controls.Add(preview);
         preview.Click+=(_,_)=>Run(()=>
         {
             Reset();RequireStage(cases.Text,stages.SelectedItem is int i?i:0);
@@ -60,6 +62,7 @@ internal sealed class StagedGeometryForm : Form
             log.Text=$"Model {source.Path}\r\nCase {cases.Text}, stage {stages.Text}, scale {factor.Value}.\r\n"+
                 "All global displacement components may alter undeformed geometry. ETABS may invalidate results. Verify a backup exists before applying.";
         });
+        UiTheme.Apply(this);
         modify.Click+=(_,_)=>Run(()=>
         {
             var s=source??throw new InvalidOperationException("Review the stage first.");

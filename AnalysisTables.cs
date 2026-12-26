@@ -59,8 +59,11 @@ internal static partial class AnalysisTables
             if (!cases.TryGetValue(Required(row, "OutputCase"), out var name) ||
                 !Required(row, "Location").StartsWith("Bot", StringComparison.OrdinalIgnoreCase)) continue;
             string story = Required(row, "Story");
+            // Verified on live ETABS 24: Story Forces reports downward gravity/compression P > 0
+            // (matching Base Reactions FZ > 0). GravityInventory uses internal tension-positive p
+            // (compression = -p), so negate Story Forces P at the CSI API adapter boundary.
             if ((table.Columns.Contains("StepType") && !string.IsNullOrWhiteSpace(row["StepType"].ToString())) ||
-                !values.TryAdd((name, story), Value(row, "P") * scale))
+                !values.TryAdd((name, story), -Value(row, "P") * scale))
                 throw new InvalidDataException($"Ambiguous Story Forces at {story}, {name}. Use one linear static result per cut.");
         }
         return values;

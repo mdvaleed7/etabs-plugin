@@ -14,22 +14,25 @@ internal sealed class TimeMaterialForm : Form
         start=new(){Minimum=1,Maximum=3650,Value=7,Width=75};
     private readonly ComboBox cement=new(){DropDownStyle=ComboBoxStyle.DropDownList,Width=85};
     private readonly TextBox review=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
-    private readonly Button apply=new(){Text="Apply material settings…",AutoSize=true,Enabled=false};
+    private readonly Button apply=new(){Text="Apply Material Settings to ETABS…",AutoSize=true,MinimumSize=new Size(220,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private Table? concrete,ceb;
     private string[] chosen=[];
     private ReportSource? source;
     private string[][] cr=[],br=[];
     internal TimeMaterialForm(cSapModel model)
     {
-        this.model=model;Text="Time-dependent concrete materials";Size=new(950,650);
+        this.model=model;Text="Time-dependent concrete materials";Size=new(960,660);MinimumSize=new(780,500);StartPosition=FormStartPosition.CenterParent;
         cement.Items.AddRange(["42.5N","42.5R","32.5N"]);cement.SelectedIndex=0;
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,Padding=new(8)};
         void Field(string label,Control c){bar.Controls.Add(new Label{Text=label,AutoSize=true,Margin=new(6,8,2,0)});bar.Controls.Add(c);}
         Field("RH (%)",rh);Field("Drying start (days)",start);Field("Cement",cement);
-        var read=new Button{Text="Read concrete materials",AutoSize=true};var preview=new Button{Text="Preview selected",AutoSize=true};
-        bar.Controls.AddRange([read,preview,apply]);
+        var read=new Button{Text="1. Read concrete materials",AutoSize=true};var preview=new Button{Text="2. Preview selected",AutoSize=true};
+        bar.Controls.AddRange([read,preview]);
+        var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
+        var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
+        bottom.Controls.AddRange([apply,closeBtn]);
         var split=new SplitContainer{Dock=DockStyle.Fill,SplitterDistance=230};
-        split.Panel1.Controls.Add(materials);split.Panel2.Controls.Add(review);Controls.AddRange([split,bar]);
+        split.Panel1.Controls.Add(materials);split.Panel2.Controls.Add(review);Controls.AddRange([split,bar,bottom]);
         void Reset(){source=null;concrete=ceb=null;chosen=[];cr=br=[];apply.Enabled=false;review.Clear();}
         materials.ItemCheck+=(_,_)=>Reset();rh.ValueChanged+=(_,_)=>Reset();start.ValueChanged+=(_,_)=>Reset();cement.SelectedIndexChanged+=(_,_)=>Reset();
         read.Click+=(_,_)=>Run(()=>
@@ -67,6 +70,7 @@ internal sealed class TimeMaterialForm : Form
             VerifyRows(EccentricityWriteForm.ReadTable(model,Ceb),now,rows,chosen,["RelHumid","ShrinkStart","CementType"]);
             review.AppendText("\r\nSettings read back. Review material properties and run analysis explicitly.");
         });
+        Shown+=(_,_)=>{try{read.PerformClick();}catch{}};
         UiTheme.Apply(this);
     }
     private static readonly Dictionary<string,string> ConcreteFields=new()

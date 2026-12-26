@@ -1,36 +1,66 @@
-# OptiStruct ETABS Helper — source development preview
+# OptiStruct ETABS Helper
 
-**NOT FOR CONSTRUCTION. This is a source-only development snapshot, not a qualified production release or a downloadable installer.** The source is intended for continued independent engineering verification. Missing, stale, ambiguous, or unqualified evidence must not be interpreted as a design pass.
+**Independent structural engineering automation plugin for CSI ETABS 24 (.NET 8 / Windows WPF + WinForms).**
 
-## Current scope
+> **Engineering Notice:** This consolidated repository preserves explicit verification evidence across offline analytical benchmarks, DLL signature reflection, GUI anti-clipping checks, and read-only live ETABS 24 validation. Features whose live model-write round trips or interactive desktop qualifications are still pending are marked explicitly as `VALIDATION PENDING` or `NOT CHECKED` — never treat an unqualified preview as a construction design pass.
 
-- Category-based Windows WPF navigation: Home dashboard, Seismic, Loads, Model Tools, Detailing, Advanced and Reports. The Home dashboard does not duplicate tool entries (31 distinct routes).
-- Seismic setup and reviews: mass source, stiffness, modal results and participation, periods and principal-axis studies, response spectrum, torsional irregularity, drift/displacement, base-shear share and wall density. Indian, US and Eurocode reference profiles are separate; current-edition coverage, code applicability and complete design validation remain open. Upper/lower-bound studies are review-only; variant writes and solves are not qualified.
-- Loads: wind, combinations, equivalent signed gravity loads and thickness review, loading diagrams. Named shell uniform-load-set rows are kept separately from direct assignments, with native units and signs; completeness and load transfer are NOT CHECKED.
-- Model tools: per-end secondary beam review/preview, member end releases, read-only mesh inventory and trial mesh planning. The release writer and automatic mesh assignment are not qualified for production; no generic automatic assignment is enabled by these preview features.
-- Detailing: numbered beam plans (configurable anchored line tolerance and alternative vertical order), draft reinforcement cages, section and schedule exports, confinement and shortening screening. Draft marks do not change ETABS identities; design/detailing adequacy and native CAD review remain open.
-- Reports: standalone HTML/DOCX/PDF report writer preserves calculation inputs and results, separately captured provenance and snapshot digests. DOCX/PDF use desktop Microsoft Word; actual rendering/pagination and OneNote integration remain unqualified.
+## Consolidated Capabilities (8 Categories, 45 Hub Routes)
 
-The [coverage ledger](docs/engineering/STRUCTDESK_PARITY.md) maps the 20 reference workflows, all represented at the feature-route level. **None has verified complete end-to-end reference parity.** An independent implementation is maintained; the reference application, source archive, licensed standards texts and commercial binaries are not redistributed.
+| Category | Routes | Key Capabilities |
+|---|---:|---|
+| **Home** | — | Live model identity, units, lock status, analysis case roster, dark/light theme toggle, Classic Workspace launcher |
+| **Seismic** | 16 | Mass source & named mass source editor, multi-code stiffness modifiers (IS/ACI/EC + reviewed custom DOF), Eigen/Ritz modal setup, modal participation & period checks, principal axes CQC/SRSS sweep, response spectrum & base shear scaling, torsional irregularity, drift & displacement, base shear share, wall density, diaphragm CM/CR, automatic seismic loads, native IS 1893 patterns, floor-wise eccentricity overwrites |
+| **Loads** | 4 | IS 875 Part 3:2015 Wind Design Studio (static, gust factor, across-wind Figs. 10–11, IS 16700 accelerations, charts & readback-verified ETABS apply) + static storey wind + JSON batch runner; numbered load combinations; floor/wall loading diagrams (DXF & printable PDF sheets with calibrated CAD/PDF underlays); equivalent gravity loads & thickness review |
+| **Model Tools** | 4 | Read-only Mesh Designer / QA studio (floor & wall openings, local U/V, schedule export); Member Selection & End Releases (secondary-beam detector + guarded preview & apply); Model Evidence Review (mass overlap, effective modifiers, modal & scaling audit); native Model Tables explorer |
+| **Detailing** | 8 | RC beam plans, numbering, continuous multilayer reinforcement & DXF/SVG; column & wall boundary schedules; IS 13920 confinement & wall boundary studio; plan & joint detailing (3D joint cage DXF); grouped column & wall cages (Share/Split/Regroup + JSON save/open + action import); grouped full wall assemblies; slab detailing & strips (mat/openings, cantilever, flat-slab punching, native strips); Bar Bending Schedule (BBS) |
+| **Foundations** | 1 | **Foundation Demands & SAFE Handoff**: read-only ETABS 24 `Results.JointReact` extraction (uplift-safe, global-axis verified), strictly isolated IS 456:2000 / ACI 318-19 rigid isolated footing screening (exact IS 456 Table 19 & ACI 318-19 Table 22.5.5.1(c)/22.6.5.2 size effect), and JSON/CSV handoff to **Foundation Designer** & **CSI SAFE 22** (flexible raft/pile cap explicitly `NOT CHECKED`) |
+| **Advanced** | 10 | Multi-jurisdiction Tall Building Code Review (IS 16700:2023, ACI 318-19/ASCE 7-22, Eurocode 2/8); IS 16700 stability & backstay upper/lower-bound plans; construction sequence planner; staged setup writes & staged case/material plan; differential shortening; time-dependent axial shortening (`fib MC2010` / IS 456 AAEM); slab screening; legacy building config & load definition |
+| **Reports** | 2 | Unified HTML / Word (`.docx`) / PDF session report generator with captured calculation provenance, company logo, precision controls, and independent comparison worksheets |
 
-## Build and offline tests
+## Requirements & Build
 
-Windows x64, .NET 8 Desktop Runtime/SDK and the vendor-installed ETABS 24 API are required to build the main plugin. ETABS licensing remains entirely under the vendor's normal terms. No vendor API DLL, model database, private QA archive, installer executable or protected standards document is included.
+- **OS / Runtime:** Windows x64, .NET 8 SDK / .NET 8 Windows Desktop Runtime.
+- **ETABS API:** Vendor-installed `C:\Program Files\Computers and Structures\ETABS 24\ETABSv1.dll` (never committed to this repository).
 
 ```powershell
+# Build main plugin assembly (EtabsHelper.Plugin.dll)
 dotnet build .\csietabsplugin.csproj -c Release "-p:EtabsApiPath=C:\Program Files\Computers and Structures\ETABS 24\ETABSv1.dll"
-dotnet run --project .\src\EtabsWindAutomation.SmokeTests\EtabsWindAutomation.SmokeTests.csproj -c Release
-dotnet build .\src\Etabs24Checks\Etabs24Checks.csproj -c Release
-dotnet run --project .\src\Etabs24Checks\Etabs24Checks.csproj -c Release -- --detail-report-offline
-dotnet run --project .\src\Etabs24Checks\Etabs24Checks.csproj -c Release -- --typed-offline
-dotnet run --project .\src\Etabs24Checks\Etabs24Checks.csproj -c Release -- --mesh-offline
-dotnet run --project .\src\Etabs24Checks\Etabs24Checks.csproj -c Release -- --hub-offline
+
+# Build launcher & installers
+dotnet build .\src\Launcher\Launcher.csproj -c Release
+dotnet build .\src\Installer\EtabsHelperSetup.csproj -c Release
+dotnet build .\src\PluginFileInstaller\Installer.csproj -c Release
 ```
 
-The output assembly is `bin/Release/net8.0-windows/EtabsHelper.Plugin.dll`. Do not replace an existing installed plugin or run model-changing commands with this preview. Native checks must use a separately approved disposable QA model in a licensed ETABS session; verify and preserve the actual active model and solver settings.
+Primary plugin binary output: `bin/Release/net8.0-windows/EtabsHelper.Plugin.dll` (entry point `EtabsHelper.Plugin.cPlugin`). Register in ETABS 24 via **Tools → Add/Show Plugins**.
 
-See [validation and limitations](docs/engineering/VALIDATION.md). Passing builds, numerical fixtures, offscreen UI or previous native sample results do not independently establish code compliance or authorize production deployment.
+## Automated Verification Suites (11 Offline Suites + Read-Only Live ETABS 24)
 
-## Source and third-party terms
+```powershell
+dotnet build .\src\Etabs24Checks\Etabs24Checks.csproj -c Release
+.\src\EtabsWindAutomation.SmokeTests\bin\Release\net8.0-windows\EtabsWindAutomation.SmokeTests.exe
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --typed-offline
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --structdesk-offline
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --hub-offline
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --detail-report-offline
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --mesh-offline
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --foundation-offline
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --apply-ui-offline
+.\src\ReconstructedBeamChecks\bin\Release\net8.0\ReconstructedBeamChecks.exe
+.\src\ReconstructedFloorChecks\bin\Release\net8.0\ReconstructedFloorChecks.exe
+.\src\ReconstructedReportChecks\bin\Release\net8.0\ReconstructedReportChecks.exe
 
-The repository is being made available as a development snapshot by its owner. No additional license grant is asserted here. CSI ETABS and vendor assemblies are subject to their respective license terms; obtain them through authorized vendor channels. Engineering references have their own copyright and licensing. This repository is not affiliated with CSI or the reference product.
+# Read-only live ETABS 24 verification against an approved model PID (zero mutations)
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe <ETABS_24_PID> --results
+```
+
+## Documentation Index
+
+- [Architecture](docs/architecture/ARCHITECTURE.md)
+- [Branch Consolidation Matrix](docs/development/BRANCH_CONSOLIDATION.md)
+- [StructDesk Functional Parity](docs/engineering/STRUCTDESK_PARITY.md) & [Machine-Readable Feature Ledger](docs/engineering/feature_parity_ledger.json)
+- [Foundation Designer Parity & SAFE Handoff](docs/engineering/FOUNDATION_PARITY.md)
+- [Engineering Code Verification](docs/engineering/CODE_VERIFICATION.md)
+- [CSI API Verification (`ETABSv1.dll` / `SAFEv1.dll`)](docs/api/CSI_API_VERIFICATION.md)
+- [Benchmark & Live ETABS 24 Results](docs/testing/BENCHMARK_RESULTS.md)
+- [Known Issues & Limitations](docs/development/KNOWN_ISSUES.md) | [Next Actions](docs/development/NEXT_ACTIONS.md)

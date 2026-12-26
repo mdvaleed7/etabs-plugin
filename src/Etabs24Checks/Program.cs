@@ -16,6 +16,8 @@ internal static class Program
         if(args is ["--hub-offline", var renderOutput]) return HubNavigationChecks.Run(renderOutput);
         if(args is ["--detail-report-offline"]) return DetailReportChecks.Run();
         if(args is ["--mesh-offline"]) return MeshDesignerChecks.Run();
+        if(args is ["--foundation-offline"]) return FoundationChecks.Run();
+        if(args is ["--apply-ui-offline"]) return ApplyUiChecks.Run();
         if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
         if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
         if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);
@@ -109,6 +111,28 @@ internal static class Program
                     if (!drawing.Contains("PLAN | LEVEL") || !drawing.EndsWith("EOF\n"))
                         throw new InvalidDataException("No complete DXF floor plan.");
                     return $"{drawing.Length} DXF characters, {omitted} omitted areas";
+                });
+                Verify("Foundation reactions (read-only)", () =>
+                {
+                    var supports = FoundationDemandEngine.ReadRestrainedSupports(model);
+                    if (supports.Length == 0) throw new InvalidDataException("No restrained UZ supports found.");
+                    var candidates = FoundationDemandEngine.ListCandidateSources(model);
+                    var selected = new Dictionary<string, FoundationDemandEngine.LimitState>(StringComparer.Ordinal);
+                    foreach (var (name, kind) in candidates)
+                    {
+                        bool sel = false;
+                        if (kind == "LinearStaticCase" && model.Results.Setup.GetCaseSelectedForOutput(name, ref sel) == 0 && sel && finished.Contains(name))
+                            selected[name] = FoundationDemandEngine.LimitState.Service;
+                        else if (kind == "LinearAdditiveCombo" && model.Results.Setup.GetComboSelectedForOutput(name, ref sel) == 0 && sel)
+                            selected[name] = FoundationDemandEngine.LimitState.Ultimate;
+                        if (selected.Count >= 4) break;
+                    }
+                    if (selected.Count == 0) return $"{supports.Length} UZ supports found (no linear case/combo currently selected for output in read-only model)";
+                    var bundle = FoundationDemandEngine.ExtractSupportReactions(model, selected);
+                    var firstCase = selected.Keys.First();
+                    double sumFz = bundle.Reactions.Where(r => r.CaseName == firstCase).Sum(r => r.FzCompressionKn);
+                    double baseFz = AnalysisTables.BaseForce(model, [firstCase]);
+                    return $"{bundle.Supports.Length} supports, {bundle.Reactions.Length} vectors; sum Fz({firstCase})={sumFz:F2} kN vs BaseReact={baseFz:F2} kN";
                 });
             }
             else Console.WriteLine("Results not requested.");

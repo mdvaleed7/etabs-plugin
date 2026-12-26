@@ -35,7 +35,8 @@ namespace CSiNET8PluginExample1
             StartPosition = FormStartPosition.CenterParent;
 
             BuildUi();
-            RefreshMembers();
+            if (sapModel != null) RefreshMembers();
+            else _status.Text = "Not attached to a live ETABS model.";
         }
 
         private void BuildUi()
@@ -131,21 +132,45 @@ namespace CSiNET8PluginExample1
                 if (_grid.IsCurrentCellDirty) _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
             };
 
-            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 190, Padding = new Padding(8) };
+            var bottom = new TableLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                ColumnCount = 3,
+                RowCount = 2,
+                Padding = new Padding(8, 6, 8, 6)
+            };
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 34));
+            bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
+            bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
             var localAxisNote = new Label
             {
                 Text = "Release flags use member local axes. Secondary preview: choose M2/M3; only detected I/J ends are affected.",
                 AutoSize = true,
-                Location = new Point(10, 6)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(2, 0, 2, 6)
             };
-            bottom.Controls.Add(localAxisNote);
+            bottom.Controls.Add(localAxisNote, 0, 0);
+            bottom.SetColumnSpan(localAxisNote, 3);
 
-            var iGroup = MakeDofGroup("I end", _iEnd, 10, 28);
-            var jGroup = MakeDofGroup("J end", _jEnd, 350, 28);
-            bottom.Controls.Add(iGroup);
-            bottom.Controls.Add(jGroup);
+            var iGroup = MakeDofGroup("I end", _iEnd);
+            var jGroup = MakeDofGroup("J end", _jEnd);
+            bottom.Controls.Add(iGroup, 0, 1);
+            bottom.Controls.Add(jGroup, 1, 1);
 
-            var pinBrace = new Button { Text = "Brace preset: release M2 + M3 at both ends", Location = new Point(700, 34), Size = new Size(285, 34) };
+            var actionBox = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                Padding = new Padding(6, 4, 0, 0)
+            };
+
+            var pinBrace = new Button { Text = "Brace preset: release M2 + M3 both ends", AutoSize = true, MinimumSize = new Size(240, 30), Margin = new Padding(0, 0, 0, 6) };
             pinBrace.Click += (s, e) =>
             {
                 _typeFilter.SelectedItem = "Brace";
@@ -153,49 +178,73 @@ namespace CSiNET8PluginExample1
                 _iEnd[4].Checked = _iEnd[5].Checked = true;
                 _jEnd[4].Checked = _jEnd[5].Checked = true;
                 _mode.SelectedIndex = 1;
-                _status.Text = "Preset loaded. Check the brace rows to change, then preview.";
+                _status.Text = "Preset loaded. Check the brace rows to change, then click Preview & Apply Releases.";
             };
-            bottom.Controls.Add(pinBrace);
+            actionBox.Controls.Add(pinBrace);
 
             _mode.DropDownStyle = ComboBoxStyle.DropDownList;
             _mode.Items.AddRange(["Add checked releases", "Replace end release pattern"]);
             _mode.SelectedIndex = 0;
-            _mode.Location = new Point(700, 76);
-            _mode.Width = 285;
-            bottom.Controls.Add(_mode);
+            _mode.Width = 240;
+            _mode.Margin = new Padding(0, 0, 0, 8);
+            actionBox.Controls.Add(_mode);
 
-            var apply = new Button { Text = "Review checked releases…", Location = new Point(700, 110), Size = new Size(180, 34) };
+            var applyRow = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0) };
+            var apply = new Button
+            {
+                Text = "Preview & Apply Releases…",
+                AutoSize = true,
+                MinimumSize = new Size(160, 32),
+                BackColor = UiTheme.PrimaryBlue,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Margin = new Padding(0, 0, 6, 4)
+            };
             apply.Click += (s, e) => ApplyChecked(clear: false);
-            bottom.Controls.Add(apply);
+            applyRow.Controls.Add(apply);
 
-            var clear = new Button { Text = "Review clear…", Location = new Point(888, 110), Size = new Size(112, 34) };
+            var clear = new Button
+            {
+                Text = "Preview & Clear…",
+                AutoSize = true,
+                MinimumSize = new Size(110, 32),
+                Margin = new Padding(0, 0, 0, 4)
+            };
             clear.Click += (s, e) => ApplyChecked(clear: true);
-            bottom.Controls.Add(clear);
+            applyRow.Controls.Add(clear);
+            actionBox.Controls.Add(applyRow);
+            bottom.Controls.Add(actionBox, 2, 1);
 
             _status.AutoSize = false;
             _status.Dock = DockStyle.Bottom;
-            _status.Height = 24;
+            _status.Height = 26;
             _status.TextAlign = ContentAlignment.MiddleLeft;
 
             Controls.Add(_grid);
             Controls.Add(bottom);
             Controls.Add(_status);
             Controls.Add(top);
+            UiTheme.Apply(this);
         }
 
-        private static GroupBox MakeDofGroup(string title, CheckBox[] checks, int x, int y)
+        private static GroupBox MakeDofGroup(string title, CheckBox[] checks)
         {
-            var group = new GroupBox { Text = title, Location = new Point(x, y), Size = new Size(325, 118) };
+            var group = new GroupBox { Text = title, Dock = DockStyle.Fill, MinimumSize = new Size(250, 108), Padding = new Padding(6) };
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
+            for (int c = 0; c < 3; c++) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+            for (int r = 0; r < 2; r++) grid.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
             for (int i = 0; i < checks.Length; i++)
             {
                 checks[i] = new CheckBox
                 {
                     Text = DofNames[i],
                     AutoSize = true,
-                    Location = new Point(12 + (i % 3) * 96, 28 + (i / 3) * 34)
+                    Anchor = AnchorStyles.Left
                 };
-                group.Controls.Add(checks[i]);
+                grid.Controls.Add(checks[i], i % 3, i / 3);
             }
+            group.Controls.Add(grid);
             return group;
         }
 

@@ -24,7 +24,7 @@ public partial class FluentHubWindow : Window
     private readonly List<(FrameworkElement Card, string Category, string SearchMeta, Button Open, bool NeedsModel)> _toolCards = new();
 
     internal static readonly string[] Categories =
-    ["Home", "Seismic", "Loads", "Model Tools", "Detailing", "Advanced", "Reports"];
+    ["Home", "Seismic", "Loads", "Model Tools", "Detailing", "Foundations", "Advanced", "Reports"];
     public FluentHubWindow()
     {
         FluentThemeHelper.ApplyToWindow(this, ApplicationTheme.Dark);
@@ -174,10 +174,11 @@ public partial class FluentHubWindow : Window
         _toolCards.Clear();
 
         Color seismic = Color.FromRgb(13, 148, 136), loads = Color.FromRgb(37, 99, 235);
-        Color model = Color.FromRgb(100, 116, 139), detail = Color.FromRgb(217, 119, 6), advanced = Color.FromRgb(124, 58, 237);
+        Color model = Color.FromRgb(100, 116, 139), detail = Color.FromRgb(217, 119, 6), foundation = Color.FromRgb(180, 83, 9), advanced = Color.FromRgb(124, 58, 237);
         void S(string title, string description, Action action, string scope = "Native review") =>
             AddTool(title, "Seismic", seismic, description, action, scope: scope);
         S("01  Mass source & loads", "Inspect source definition, seismic weight and load setup.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 1)), "Setup review");
+        S("Named mass sources", "Inspect, preview and write named ETABS mass sources with self-weight and pattern multipliers.", () => OpenLiveForm(sap => new NamedMassSourceForm(sap)), "Setup review");
         S("02  Stiffness modifiers", "ULS/SLS profiles and region-specific upper/lower bound studies in one studio.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 2)), "Setup review");
         S("03  Modal case", "Inspect Eigen/Ritz settings, vectors and counts.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 3)), "Setup review");
         S("04  Modal check", "Participation, period and exact-mode evidence; classified directions require reviewed evidence.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 4)), "Results required");
@@ -204,8 +205,13 @@ public partial class FluentHubWindow : Window
         AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenWinForm(new ColumnScheduleForm(_sapModel)), false, "Drafting aid");
         AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenWinForm(new ConfinementWallStudioForm(_sapModel)), false, "Review only");
         AddTool("Plan & joint detailing", "Detailing", detail, "View beam, column and wall plans and joint elevations; export schematic drawings.", () => OpenLiveForm(sap => new DetailPlanForm(sap)), scope: "Drafting aid");
+        AddTool("Grouped column & wall cages", "Detailing", detail, "Share, split or regroup common column and wall confinement cages with JSON save/open and action import.", () => OpenWinForm(new GroupedConfinementForm(_sapModel)), false, "Drafting aid");
+        AddTool("Grouped full wall assemblies", "Detailing", detail, "Inspect multi-pier full wall assemblies, boundary zones and web reinforcement.", () => OpenWinForm(new WallAssemblyGroupForm(_sapModel)), false, "Drafting aid");
+        AddTool("Slab detailing & strips", "Detailing", detail, "Review slab mats/openings, cantilever slabs, flat-slab punching and native ETABS strips.", OpenSlabDetailingWorkflow, false, "Review only");
         AddTool("Bar bending schedule", "Detailing", detail, "Calculate reviewed bar lengths, quantities and mass.", () => OpenWinForm(new BarScheduleForm()), false, "Drafting aid");
+        AddTool("Foundation demands & SAFE handoff", "Foundations", foundation, "Extract live ETABS support reactions, screen isolated footings (IS 456 / ACI 318), and export SAFE 22 / Foundation Designer JSON/CSV handoff packages.", () => OpenWinForm(new FoundationHandoffForm(_sapModel)), false, "Review & handoff");
         AddTool("Tall-building code review", "Advanced", advanced, "Select Indian, US or Eurocode basis inside the studio; results remain scope-limited.", () => OpenWinForm(new TallBuildingStudioForm(_sapModel)), false, "Review only");
+        AddTool("IS 16700 stability & backstay", "Advanced", advanced, "Review IS 16700 overall stability, overturning/sliding and backstay upper/lower-bound transfer plans.", OpenIsTallWorkflow, false, "Review only");
         AddTool("Construction sequence", "Advanced", advanced, "Build and inspect pours, finishes and occupancy calendar.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 18)));
         AddTool("Staged setup writes (native NOT CHECKED)", "Advanced", advanced, "Existing reviewed staged setup creation; native assignments not qualified.", () => OpenLiveForm(sap => new StagedConstructionForm(sap)), scope: "Setup review");
         AddTool("Staged case and material plan", "Advanced", advanced, "Review groups, concrete ageing/creep/shrinkage and staged loads; paired export only.", () => OpenLiveForm(sap => new StagedConstructionPlanForm(sap)));
@@ -232,6 +238,42 @@ public partial class FluentHubWindow : Window
         Choice("Wind design studio", () => OpenWinForm(new WindStudioForm(_sapModel)));
         Choice("Static storey forces", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 12)), true);
         Choice("Legacy JSON batch runner", () => OpenClassicWorkspace("Wind Automation"), true);
+        picker.Controls.Add(list);
+        if (LegacyDialogPresentation.Show(picker, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) == System.Windows.Forms.DialogResult.OK) selected?.Invoke();
+    }
+
+    private void OpenSlabDetailingWorkflow()
+    {
+        using var picker = new System.Windows.Forms.Form { Text = "Slab detailing & strips", Width = 440, Height = 230, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+        var list = new System.Windows.Forms.FlowLayoutPanel { Dock = System.Windows.Forms.DockStyle.Fill, FlowDirection = System.Windows.Forms.FlowDirection.TopDown, Padding = new System.Windows.Forms.Padding(12) };
+        Action? selected = null;
+        void Choice(string label, Action route, bool live = false)
+        {
+            var button = new System.Windows.Forms.Button { Text = label, Width = 384, Height = 34, Enabled = !live || _sapModel != null };
+            button.Click += (_, _) => { selected = route; picker.DialogResult = System.Windows.Forms.DialogResult.OK; };
+            list.Controls.Add(button);
+        }
+        Choice("Slab mat & openings review", () => OpenWinForm(new SlabMatReviewForm()));
+        Choice("Cantilever slab review", () => OpenWinForm(new SlabCantileverForm()));
+        Choice("Flat slab strips & punching review", () => OpenWinForm(new SlabFlatStripForm()));
+        Choice("Native ETABS slab strip reader (live ETABS)", () => OpenLiveForm(sap => new SlabNativeStripForm(sap)), true);
+        picker.Controls.Add(list);
+        if (LegacyDialogPresentation.Show(picker, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) == System.Windows.Forms.DialogResult.OK) selected?.Invoke();
+    }
+
+    private void OpenIsTallWorkflow()
+    {
+        using var picker = new System.Windows.Forms.Form { Text = "IS 16700 stability & backstay", Width = 440, Height = 160, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+        var list = new System.Windows.Forms.FlowLayoutPanel { Dock = System.Windows.Forms.DockStyle.Fill, FlowDirection = System.Windows.Forms.FlowDirection.TopDown, Padding = new System.Windows.Forms.Padding(12) };
+        Action? selected = null;
+        void Choice(string label, Action route)
+        {
+            var button = new System.Windows.Forms.Button { Text = label, Width = 384, Height = 34 };
+            button.Click += (_, _) => { selected = route; picker.DialogResult = System.Windows.Forms.DialogResult.OK; };
+            list.Controls.Add(button);
+        }
+        Choice("IS 16700 overall stability, overturning & sliding", () => OpenWinForm(new IsTallStabilityForm()));
+        Choice("IS 16700 backstay upper/lower-bound transfer plan", () => OpenWinForm(new IsBackstayBoundPlanForm()));
         picker.Controls.Add(list);
         if (LegacyDialogPresentation.Show(picker, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) == System.Windows.Forms.DialogResult.OK) selected?.Invoke();
     }

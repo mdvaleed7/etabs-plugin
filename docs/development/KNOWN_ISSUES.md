@@ -1,0 +1,24 @@
+# Known Issues, Deliberate Scope Guards & Remaining Limitations
+
+All items below are explicitly tracked with honest statuses (`VALIDATION PENDING` or `NOT CHECKED`) — none is presented as a qualified PASS.
+
+## 1. Live Desktop / Write Verification Pending (`VALIDATION PENDING`)
+1. **Live Model-Writing Round Trips on Disposable Unlocked `.EDB`:** The running ETABS 24 session (`building-02.mcp-copy.EDB`, `PID 32120`) is locked (`Locked = true`), and user safety rules forbid unlocking or mutating existing models. Live end-to-end Apply + readback verification of:
+   - `SetupReviewModifiers` (`PropFrame`/`FrameObj.SetModifiers`)
+   - `MemberSelectionReleasesForm` (`FrameObj.SetReleases`)
+   - `LoadStudiesForm` (Load Combinations & Static Wind)
+   - `WindStudioForm` (`EtabsLoadApplier.ApplyStudio` + `PointObj.GetLoadForce` readback)
+   - `NamedMassSourceForm`, `SeismicWriteForm`, `NativeSeismicForm`, `EccentricityWriteForm`, `Staged*Form`, `TimeMaterialForm`
+   remains `VALIDATION PENDING` on a dedicated unlocked disposable `.EDB` copy.
+2. **Native ETABS 24 Tools-Menu Plugin Load & Unload Test:** `EtabsHelper.Plugin.dll` compiles cleanly (`0 warnings, 0 errors`) with verified `EtabsHelper.Plugin.cPlugin : cPluginContract`, STA check, and single-fire `cPluginCallback.Finish`, but interactive loading via ETABS 24 **Tools → Add/Show Plugins** remains `VALIDATION PENDING`.
+3. **Live CSI SAFE 22 Import Verification:** `SAFE 22` (`C:\Program Files\Computers and Structures\SAFE 22\SAFE.exe`) is installed locally and `SAFEv1.dll` signatures are reflection-verified, but no SAFE 22 session was running during this audit (`safe_get_status` → disconnected). Live `.FDB` import of the exported Foundation Handoff JSON/CSV remains `VALIDATION PENDING`.
+4. **`scripts/Test-InstallerFiles.ps1` PowerShell Version:** Requires PowerShell `7.4+` (`#requires -Version 7.4`), which is not installed on this machine (Windows PowerShell `5.1` only). Both `EtabsHelperSetup.csproj` and `PluginFileInstaller/Installer.csproj` compile with `0 warnings, 0 errors` on `.NET 8`.
+
+## 2. Deliberate Engineering Scope Holds (`NOT CHECKED`)
+1. **2D Flexible Raft / Mat Soil-Structure Interaction:** Intentionally **NOT** implemented in ETABS Helper (and explicitly throws `NotSupportedException` in `foundationplugin` `bd63074`, where SAFE handoff My convergence `7.36% > 2%` and torsion `-6.03 vs -12 kNm` remain held). Marked `NOT CHECKED` in UI, reports, and JSON handoff — delegate flexible rafts to CSI SAFE 22.
+2. **Pile Caps, Foundation Settlements, Crack Width, Dowel Anchorage & Unbalanced Punching Moment Transfer:** Explicitly marked `NOT CHECKED` in `FoundationDemandEngine` / `FoundationHandoffForm`.
+3. **Time-Dependent Concrete (`CEB-FIP 2010` / `fib MC2010`) Native ETABS 24 Setters & Staged Case Writes:** Preview and offline authoring contracts pass, but native ETABS 24 timed material and staged assignments remain explicitly `NOT CHECKED`.
+4. **IS 16700 Base Stiffness Profiles (`Tall ULS`, `Tall SLS`, `Frame ULS`):** Deliberately kept read-only reference profiles (`StiffnessUiChecks` enforces this); engineers must use the reviewed `IS project-reviewed effective factors` (`IsStiffnessReview.CustomBasis`) option with explicit edition/amendment evidence to unlock Apply.
+5. **Modal Case Unselected Output Guard:** `DirectionSweepNative.Load` intentionally fails closed when `Modal` is Finished (`status=4`) but unselected in ETABS `Results.Setup` (`GetCaseSelectedForOutput == false`), rather than mutating output selection during read-only inspection.
+6. **Desktop Word / PDF Report Pagination & `pdftoppm` Underlays:** DOCX/PDF export requires local Microsoft Word; PDF plan underlay rasterization requires `pdftoppm` on `PATH`.
+7. **Mesh Automatic Assignment:** `MeshDesignerStudioForm` is intentionally read-only/preview-only (`MeshDesignerChecks` explicitly asserts no Apply button).
