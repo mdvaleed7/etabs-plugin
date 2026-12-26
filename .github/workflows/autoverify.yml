@@ -1,4 +1,4 @@
-name: OptiStruct-AutoVerify Gates (G1-G5 Isolated Offline, G6-G7 Restricted Self-Hosted)
+name: AutoVerify
 
 on:
   push:
@@ -18,142 +18,21 @@ on:
         default: "0"
         type: string
 
-# Control 7 (Secure Execution): least-privilege read-only token by default
 permissions:
   contents: read
 
 jobs:
-  autoverify-offline-gates:
-    name: "G1-G5 Isolated Offline (Protected Hashes, Locked NuGet, Roslyn+Sonar, Test Inventory, Benchmarks, Stryker)"
+  offline:
     runs-on: windows-latest
     steps:
-      - name: Checkout candidate commit with full history
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - uses: mdvaleed7/etabs-plugin@f9616fa3ed4090eba31d0c7a601dd25913decf54
 
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
-        env:
-          DOTNET_INSTALL_DIR: ${{ runner.temp }}/autoverify-dotnet
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Restore local dotnet tools (Stryker.NET 4.8.1, ilspycmd 9.0.0.7889)
-        run: |
-          $sdk = dotnet --version
-          if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^8\.0\.\d+$') { throw "Expected .NET 8 SDK, got '$sdk'" }
-          Write-Host "AutoVerify SDK $sdk"
-          dotnet tool restore
-
-      - name: Build the offline smoke suite for G3
-        run: dotnet build src/EtabsWindAutomation.SmokeTests/EtabsWindAutomation.SmokeTests.csproj -c Release --nologo
-
-      - name: Run Trusted Evaluator outside workspace from trusted base commit (Controls 1, 2, 3, 7, 8, 9)
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $mainArgs = @()
-          if ($env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -in 'push','workflow_dispatch') {
-            $mainArgs = @('-AllowOnMain')
-          }
-          $baseRef = if ($env:GITHUB_BASE_REF) { "refs/remotes/origin/$($env:GITHUB_BASE_REF)" } else { "refs/tags/autoverify-trusted-base-net8-v1" }
-          $baseSha = (git rev-parse --verify "$baseRef^{commit}").Trim()
-          if ($LASTEXITCODE -ne 0 -or $baseSha -notmatch '^[0-9a-f]{40}$') { throw "Missing trusted base $baseRef" }
-          $evalDir = Join-Path $env:RUNNER_TEMP 'optistruct-trusted-evaluator'
-          $evidenceDir = Join-Path $env:RUNNER_TEMP 'optistruct-evidence'
-          New-Item -ItemType Directory -Path $evalDir, $evidenceDir -Force | Out-Null
-
-          # Control 1: Extract verify.ps1 strictly from trusted base outside $GITHUB_WORKSPACE
-          $verifyOut = Join-Path $evalDir 'verify.ps1'
-          $psi = New-Object System.Diagnostics.ProcessStartInfo
-          $psi.FileName = 'git'
-          $psi.Arguments = "show ${baseSha}:AutoVerify/verify.ps1"
-          $psi.WorkingDirectory = $env:GITHUB_WORKSPACE
-          $psi.UseShellExecute = $false
-          $psi.RedirectStandardOutput = $true
-          $p = [System.Diagnostics.Process]::Start($psi)
-          $ms = New-Object System.IO.MemoryStream
-          $p.StandardOutput.BaseStream.CopyTo($ms)
-          $p.WaitForExit()
-          if ($p.ExitCode -ne 0) { throw "FAIL-CLOSED: Could not extract AutoVerify/verify.ps1 from $baseSha" }
-          [System.IO.File]::WriteAllBytes($verifyOut, $ms.ToArray())
-          $ms.Dispose()
-          attrib +R "$verifyOut"
-
-          # Compute expected normalized SHA-256 for fail-closed self-verification
-          $bytes = [System.IO.File]::ReadAllBytes($verifyOut)
-          $start = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
-          $ms2 = New-Object System.IO.MemoryStream
-          for ($i = $start; $i -lt $bytes.Length; $i++) {
-            if ($bytes[$i] -eq 0x0D -and ($i + 1) -lt $bytes.Length -and $bytes[$i + 1] -eq 0x0A) { continue }
-            $ms2.WriteByte($bytes[$i])
-          }
-          $sha = [System.Security.Cryptography.SHA256]::Create()
-          $expectedSha = ([BitConverter]::ToString($sha.ComputeHash($ms2.ToArray())) -replace '-', '').ToUpperInvariant()
-          $sha.Dispose(); $ms2.Dispose()
-
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$verifyOut" `
-            -Mode verify `
-            -ChangeScope engine `
-            -CiOfflineOnly `
-            -TrustedBase $baseSha `
-            -RepoRootOverride $env:GITHUB_WORKSPACE `
-            -EvidenceRoot $evidenceDir `
-            -ExpectedEvaluatorSha256 $expectedSha `
-            -IsolatedExecution @mainArgs
-          if ($LASTEXITCODE -eq 2) { Write-Host '::warning::AutoVerify BLOCKED. See the gate results and evidence for required approvals or checks.' }
-          exit $LASTEXITCODE
-
-      - name: Upload Isolated AutoVerify Evidence & Verdicts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: autoverify-offline-evidence
-          path: ${{ runner.temp }}/optistruct-evidence/
-
-  autoverify-desktop-and-csi:
-    name: "G6 FlaUI + G7 Live CSI ETABS 24 / SAFE 22 (Restricted Self-Hosted Runner)"
-    # Control 7: NEVER automatically execute untrusted PR code on a self-hosted licensed CSI runner!
+  desktop-and-csi:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_desktop_csi == true && github.event.pull_request == null }}
     environment: licensed-csi-runner
     runs-on: [self-hosted, windows, etabs24]
     steps:
-      - name: Guard against untrusted pull-request execution
-        shell: powershell
-        run: |
-          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') {
-            throw "FAIL-CLOSED (Control 7): Self-hosted licensed CSI runner refuses non-dispatch event '$env:GITHUB_EVENT_NAME'."
-          }
-
-      - name: Checkout reviewed ref (credentials not persisted)
-        uses: actions/checkout@v4
+      - uses: mdvaleed7/etabs-plugin@f9616fa3ed4090eba31d0c7a601dd25913decf54
         with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@v4
-        env:
-          DOTNET_INSTALL_DIR: ${{ runner.temp }}/autoverify-dotnet
-        with:
-          dotnet-version: 8.0.x
-      - name: Run Out-of-Workspace Trusted Evaluator on Disposable CSI Copies Only
-        env:
-          ETABS_COPY_PID: ${{ inputs.etabs_copy_pid }}
-        shell: powershell
-        run: |
-          $evalLauncher = 'C:\OptiStruct-TrustedEvaluator\run-trusted-evaluator.ps1'
-          if (!(Test-Path -LiteralPath $evalLauncher)) {
-            throw "FAIL-CLOSED (Control 1): Provision external trusted evaluator at C:\OptiStruct-TrustedEvaluator via Install-EvaluatorIsolation.ps1."
-          }
-          $mainArgs = @()
-          if ($env:GITHUB_REF -ceq 'refs/heads/main') { $mainArgs = @('-AllowOnMain') }
-          $pidVal = [int]$env:ETABS_COPY_PID
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$evalLauncher" `
-            -TargetRepo $env:GITHUB_WORKSPACE `
-            -Mode verify `
-            -ChangeScope all `
-            -EtabsPid $pidVal `
-            -IncludePrivateHoldout @mainArgs
-          exit $LASTEXITCODE
+          desktop: 'true'
+          etabs_copy_pid: ${{ inputs.etabs_copy_pid }}
