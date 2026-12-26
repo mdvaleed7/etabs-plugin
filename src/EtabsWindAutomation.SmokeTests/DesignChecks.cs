@@ -260,6 +260,16 @@ internal static class DesignChecks
             "Expected 8 N/mm on four perimeter beams only");
 
         string drawing = FloorLoadDiagramExporter.BuildDxf(fixture, out int omitted);
+        var cad=CadDrawing.Parse("0\nSECTION\n2\nENTITIES\n0\nLINE\n8\nGrid\n10\n0\n20\n0\n11\n1\n21\n1\n0\nTEXT\n8\nNotes\n1\nignored\n0\nENDSEC\n0\nEOF".Split('\n'));
+        Check(cad.Paths.Length==1&&cad.Omitted.Length==1,"DXF entity and omission evidence");
+        var aligned=CadPreviewUnderlay.Align(6000,"QA.dxf","m",cad.Paths,(0,0),(1,0),(1000,2000),(1000,3000));
+        var end=aligned.Paths[0].Points[1];
+        Check(Math.Abs(end.X)<1e-9&&Math.Abs(end.Y-3000)<1e-9,"DXF units and rotation");
+        try { CadPreviewUnderlay.Align(6000,"QA.dxf","m",cad.Paths,(0,0),(1,0),(0,0),(1,0)); Check(false,"DXF unit mismatch accepted"); }
+        catch(InvalidDataException) { }
+        var previewDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _,cad:new[]{aligned});
+        var previewHtml=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _,cad:new[]{aligned});
+        Check(previewDxf.Contains(CadPreviewUnderlay.LayerName("Grid"))&&previewHtml.Contains("CAD underlay")&&previewHtml.Contains("<polyline"),"DXF and HTML CAD overlay");
         Check(omitted == 0 && drawing.Contains("PLAN | LEVEL 6 m") &&
             drawing.Contains("8\nOPENING\n") && drawing.Contains("Void | Opening") &&
             drawing.Contains("WALL Wall") && drawing.Contains("No uniform area loads") &&
@@ -279,6 +289,18 @@ internal static class DesignChecks
             plans.Contains("3 kN&#183;m | dir 3 Local | I fraction 0.75") && plans.Contains("<circle") &&
             plans.Contains("Crane &lt;1&gt; | step 4 Local | F1/2/3 (1, 0, -2.5) kN | M1/2/3 (0, 3, 0) kN&#183;m"),
             "Bare frame level or concentrated assignments lost coordinates, sign, system, units or step");
+        CadUnderlay.Registration Register(IReadOnlyDictionary<double,IReadOnlyCollection<CadUnderlay.Point>> modelPlans)
+        {
+            var dxf = "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\nCAD\n90\n3\n70\n1\n10\n0\n20\n0\n10\n3000\n20\n0\n10\n0\n20\n7000\n0\nENDSEC\n0\nEOF\n";
+            var cad = CadUnderlay.Read(System.Text.Encoding.ASCII.GetBytes(dxf),"review.dxf",new HashSet<string>{"CAD"});
+            CadUnderlay.Point a=new(0,0), b=new(3000,0), c=new(0,7000);
+            return CadUnderlay.Align(cad,6000,1,1,new(a,a),new(b,b),new(c,c),modelPlans[6000]);
+        }
+        var cadDxf=FloorLoadDiagramExporter.BuildDxf(fixture,out _,review:Register);
+        var cadHtml=FloorLoadDiagramExporter.BuildPrintSheets(fixture,out _,review:Register);
+        Check(cadDxf.Split("8\nCAD_UNDERLAY_REVIEW\n").Length-1==3 && cadHtml.Split("class='cad-underlay'").Length-1==3 &&
+            cadDxf.Contains("level 6000 mm")&&cadHtml.Contains("level 6000 mm")&&cadHtml.Contains("Office: 3 kPa"),
+            "Reviewed CAD only on exact floor, same geometry in both outputs and native loads preserved");
         fixture.FrameObj.PointFraction = 1.01;
         bool rejected = false;
         try { FloorLoadDiagramExporter.BuildDxf(fixture, out _); }

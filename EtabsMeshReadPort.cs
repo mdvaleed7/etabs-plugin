@@ -27,6 +27,15 @@ internal sealed class EtabsMeshReadPort(cSapModel model) : M.IReadPort
         Need(Names(ids,n,12000),"Area roster missing or exceeds preview cap (12,000).");
         return ids.Order(StringComparer.Ordinal).ToArray();
     }
+    internal string SelectedArea()
+    {
+        int n=0;int[] types=[];string[] ids=[];
+        Ok(model.SelectObj.GetSelected(ref n,ref types,ref ids),"SelectObj.GetSelected");
+        Need(n>=0&&n<=50000&&types?.Length==n&&ids?.Length==n,"Incomplete selection.");
+        var areas=ids.Where((_,i)=>types[i]==5).ToArray();
+        Need(areas.Length==1&&!string.IsNullOrWhiteSpace(areas[0]),"Select exactly one ETABS area.");
+        return areas[0];
+    }
     public M.Scope Read(string exactArea)
     {
         var unit=model.GetPresentUnits();double factor=GravityUnits.From(unit).Metres;

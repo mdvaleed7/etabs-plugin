@@ -27,8 +27,17 @@ internal sealed partial class SetupReviewForm
         var shear = Number("Shear / wall F12", 1, .001m, 10, 3);
         var torsion = Number("Torsion J", 1, .001m, 10, 3);
         var slab = Toggle("Slab in-plane = bending");
+        NextLine();
+        var exact=Field("IS effective factors (CSV or KEEP)",new TextBox{Width=250});
+        var adopted=Field("Adopted edition / amendment evidence",new TextBox{Width=290});
+        var loadScope=Field("Load case / SLS vs ULS scope",new TextBox{Width=220});
+        var mapping=Field("Actual local-DOF mapping evidence",new TextBox{Width=290});
+        var reviewed=Toggle("Reviewed exact factors; no automatic code approval");
         void Preset()
         {
+            bool custom=IsStiffnessReview.IsCustom(basis.Text);
+            exact.Enabled=adopted.Enabled=loadScope.Enabled=mapping.Enabled=reviewed.Enabled=custom;
+            if(custom){bend.Enabled=axial.Enabled=shear.Enabled=torsion.Enabled=slab.Enabled=false;reviewed.Checked=false;_note.Text="IS project-reviewed effective factors, separately for each frame/shell local DOF. Enter exact category, adopted edition/amendment, load scope, mapped factors. Current amendment not available: review and export only; no Apply.";return;}
             if(TallBoundStudy.IsGenericBoundBasis(basis.Text)){bend.Enabled=axial.Enabled=shear.Enabled=torsion.Enabled=slab.Enabled=false;_note.Text="Upper/Lower bound: region-specific reviewed variant manifest only. Generic factors shown are not used or assignable. Open Upper/Lower reviewed variants below; separate soil SSI scope.";return;}
             _note.Text="ULS/SLS modifier review: effective ETABS stiffness is Section × Object. Verify material, local axes, shared properties and reviewed code edition; no blanket upper/lower assignments.";
             bool allConcrete = category.Text == "All Concrete";
@@ -52,6 +61,13 @@ internal sealed partial class SetupReviewForm
                 torsion.Value = (decimal)p.Torsion;
                 slab.Checked = SetupReviewMath.ModifierPreset("Slab", basis.Text).ReduceSlabInPlane;
             }
+            if(IsStiffnessReview.IsReference(basis.Text))
+            {
+                _note.Text=(basis.Text=="Frame ULS"?"Legacy IS1893:2016 frame ULS reference; current 2025 code scope not verified. ":"IS16700:2023 BASE Table 5 A/I reference only; Amendment 1 (2025) not verified. ")+"Preserve shear/torsion/twist/transverse shear/mass/weight. Wall and membrane bending mapping held; no automatic Apply. Use IS reviewed exact factors for project-specific DOFs.";
+                // Display reference values; do not allow unreviewed ad hoc changes to code-named basis.
+                bend.Enabled=axial.Enabled=shear.Enabled=torsion.Enabled=slab.Enabled=false;
+                return;
+            }
             bend.Enabled = adjust;
             axial.Enabled = adjust && (frame || category.Text == "Slab");
             shear.Enabled = adjust && category.Text != "Slab";
@@ -62,6 +78,7 @@ internal sealed partial class SetupReviewForm
         category.SelectedIndexChanged += (_, _) => Preset();
         Preset();
         NextLine();
+        Command("IS tall stability review…",()=>{using var review=new IsTallStabilityForm();LegacyDialogPresentation.Show(review,Handle,LegacyDialogPresentation.IsDark(this));}, preserveReadOnly:true);
         Command("4  Upper/Lower reviewed variants", () =>
         {
             var jurisdiction=basis.Text.StartsWith("ACI",StringComparison.OrdinalIgnoreCase)?TallCodeJurisdiction.US_ACI318_ASCE7:basis.Text.StartsWith("EC",StringComparison.OrdinalIgnoreCase)||basis.Text.StartsWith("Euro",StringComparison.OrdinalIgnoreCase)?TallCodeJurisdiction.Eurocode_EC2_EC8:TallCodeJurisdiction.Indian_IS16700;
@@ -69,6 +86,7 @@ internal sealed partial class SetupReviewForm
         }, preserveReadOnly: true);
         Command("Save settings…", () =>
         {
+            Require(!IsStiffnessReview.IsCustom(basis.Text), "Reviewed exact IS values include project scope; use preview table export, not a generic settings file.");
             Require(!TallBoundStudy.IsGenericBoundBasis(basis.Text), "Upper/Lower factors require the reviewed scoped variant manifest; generic settings export is held.");
             Require(category.Text != "All Concrete", "Choose a single category (Beam, Column, Wall, or Slab) to save a profile file.");
             var profile = new SetupReviewMath.ModifierProfile(category.Text, basis.Text, bend.Value,
@@ -107,6 +125,14 @@ internal sealed partial class SetupReviewForm
             Snapshot();
             bool allConcrete = category.Text == "All Concrete";
             bool writeSection = target.SelectedIndex == 1;
+            bool isBase=IsStiffnessReview.IsReference(basis.Text),isExact=IsStiffnessReview.IsCustom(basis.Text),isReviewOnly=isBase||isExact;
+            IsStiffnessReview.Plan? plan=null;
+            if(isExact)
+            {
+                Require(!allConcrete&&!writeSection&&selected.Checked,"Reviewed effective IS values require one category, selected object mode.");
+                plan=IsStiffnessReview.Parse(category.Text,exact.Text,adopted.Text,loadScope.Text,mapping.Text,reviewed.Checked);
+            }
+            string reviewNote=isBase?(basis.Text=="Frame ULS"?" Legacy IS1893:2016 reference; current 2025 scope NOT CHECKED. Apply disabled.":" IS16700:2023 base reference; Amendment 1 (2025) and shell/model mapping NOT CHECKED. Apply disabled."):isExact?" Reviewed project-effective preview only. Adopted/amendment and local mapping still require independent verification; Apply disabled.":"";
             string[] kinds = allConcrete ? ["Beam", "Column", "Wall", "Slab"] : [category.Text];
             string Format(double[] values) => string.Join(" / ", values.Select(v => v.ToString("G6")));
 
@@ -123,7 +149,7 @@ internal sealed partial class SetupReviewForm
                     : isFrame ? frames.GetModifiers(id, ref v) : shells.GetModifiers(id, ref v);
                 Check(code, $"Read {(isSection ? "section" : "object")} modifiers of {id}");
                 Require(v?.Length == (isFrame ? 8 : 10) && v.All(double.IsFinite), $"Incomplete modifiers on {id}.");
-                return v;
+                return v??throw new InvalidDataException("Native modifier array missing.");
             }
 
             string ReadSectionName(string id, bool isFrame)
@@ -172,8 +198,10 @@ internal sealed partial class SetupReviewForm
                 return _model.PropMaterial.GetTypeOAPI(material, ref type, ref symmetry) == 0 && type == eMatType.Concrete ? material : "";
             }
 
-            double[] ComputeProposed(double[] before, string kind, bool isMembrane)
+            double[] ComputeProposed(double[] before, string kind, bool isMembrane,double[]? sectionFactors=null)
             {
+                if(isBase)return IsStiffnessReview.BaseReference(kind,basis.Text,before,isMembrane);
+                if(isExact)return IsStiffnessReview.Propose(plan!,before,sectionFactors??throw new InvalidDataException("Actual section factors required."),isMembrane);
                 if (allConcrete)
                 {
                     var p = SetupReviewMath.ModifierPreset(kind, basis.Text);
@@ -202,7 +230,7 @@ internal sealed partial class SetupReviewForm
             if (!writeSection)
             {
                 var table = Table($"{basis.Text} • {category.Text} (Object mode)", "Category", "ID", "Storey", "Section",
-                    "Section factors", "Object before", "Object after", "Effective (Sec × Obj)", "Action");
+                    "Section factors", "Object before", "Object after", "Effective (Sec × Obj)", "Action", "Reviewed code/load/mapping evidence");
                 var edits = new List<(string Kind, bool IsFrame, string Id, string Prop, string Material, double[] Before, double[] Proposed, double[] Section)>();
 
                 foreach (string kind in kinds)
@@ -225,14 +253,14 @@ internal sealed partial class SetupReviewForm
 
                         var before = ReadMod(id, isFrame, false);
                         var secMods = ReadMod(prop, isFrame, true);
-                        var change = ComputeProposed(before, kind, shellType == eShellType.Membrane);
+                        var change = ComputeProposed(before, kind, shellType == eShellType.Membrane,secMods);
                         var effective = SetupReviewMath.EffectiveProduct(secMods, change);
                         bool dbl = SetupReviewMath.HasDoubleReduction(secMods, change, isFrame);
                         if (dbl) doubleCracked++;
                         bool edit = !Same(before, change);
                         if (edit) edits.Add((kind, isFrame, id, prop, material, before, change, secMods));
-                        string action = edit ? (dbl ? "Update (DOUBLE-CRACKED!)" : "Update") : (dbl ? "Unchanged (DOUBLE-CRACKED!)" : "Unchanged");
-                        table.Rows.Add(kind, id, level, prop, Format(secMods), Format(before), Format(change), Format(effective), action);
+                        string action = isReviewOnly?"REVIEW ONLY / NOT CHECKED":edit ? (dbl ? "Update (DOUBLE-CRACKED!)" : "Update") : (dbl ? "Unchanged (DOUBLE-CRACKED!)" : "Unchanged");
+                        table.Rows.Add(kind, id, level, prop, Format(secMods), Format(before), Format(change), Format(effective), action,plan==null?reviewNote:plan.AdoptedEvidence+" | "+plan.LoadScope+" | "+plan.MappingEvidence);
                     }
                 }
 
@@ -241,8 +269,8 @@ internal sealed partial class SetupReviewForm
                     : "";
                 if(usedMaterialFallback) warn += " ETABS 24.0.0 empty frame-material table independently corroborated; review-only preview, Apply held until positive overwrite/native qualification.";
                 string order = "Frames: A/As2/As3/J/I22/I33/m/w | Shells: F11/F22/F12/M11/M22/M12/V13/V23/m/w";
-                Present(table, $"Object mode: {edits.Count} proposed concrete object changes; skipped {skipped}.{warn}\nOrder • {order}",
-                    edits.Count == 0 || usedMaterialFallback ? null : () =>
+                Present(table, $"Object mode: {edits.Count} proposed concrete object changes; skipped {skipped}.{warn}{reviewNote}\nOrder • {order}",
+                    edits.Count == 0 || usedMaterialFallback || isReviewOnly || doubleCracked>0 ? null : () =>
                     {
                         foreach (var e in edits)
                         {
@@ -266,7 +294,7 @@ internal sealed partial class SetupReviewForm
             {
                 // Section property mode (PropFrame.SetModifiers / PropArea.SetModifiers) — clean ETABS practice avoiding double-cracking
                 var table = Table($"{basis.Text} • {category.Text} (Section property mode)", "Category", "Section", "Objects",
-                    "Section before", "Section after", "Sample Obj factors", "Effective (Sec × Obj)", "Action");
+                    "Section before", "Section after", "Sample Obj factors", "Effective (Sec × Obj)", "Action", "Reviewed code/load/mapping evidence");
                 var secInfo = new Dictionary<(bool IsFrame, string Prop), (string Kind, bool IsMembrane, int ObjCount, double[] SampleObj, bool AnyObjReduced, bool CategoryConflict)>();
 
                 foreach (string kind in kinds)
@@ -313,25 +341,25 @@ internal sealed partial class SetupReviewForm
                     {
                         conflicts++;
                         table.Rows.Add(info.Kind, prop, info.ObjCount, Format(before), Format(before), Format(info.SampleObj),
-                            Format(SetupReviewMath.EffectiveProduct(before, info.SampleObj)), "SKIP (shared across categories — use Object mode)");
+                            Format(SetupReviewMath.EffectiveProduct(before, info.SampleObj)), "SKIP (shared across categories — use Object mode)",reviewNote);
                         continue;
                     }
                     var change = ComputeProposed(before, info.Kind, info.IsMembrane);
                     var effective = SetupReviewMath.EffectiveProduct(change, info.SampleObj);
-                    bool dbl = info.AnyObjReduced && SetupReviewMath.HasDoubleReduction(change, info.SampleObj, isFrame);
+                    bool dbl = info.AnyObjReduced && change.Take(isFrame?6:8).Any(v=>v<.999999); // conservative section-wide hold; no sample-object blind spot
                     if (dbl) doubleCracked++;
                     bool edit = !Same(before, change);
                     if (edit) secEdits.Add((info.Kind, isFrame, prop, before, change));
-                    string action = edit ? (dbl ? "Update section (Obj < 1.0!)" : "Update section") : "Unchanged";
-                    table.Rows.Add(info.Kind, prop, info.ObjCount, Format(before), Format(change), Format(info.SampleObj), Format(effective), action);
+                    string action = isReviewOnly?"REVIEW ONLY / NOT CHECKED":edit ? (dbl ? "Update section (Obj < 1.0!)" : "Update section") : "Unchanged";
+                    table.Rows.Add(info.Kind, prop, info.ObjCount, Format(before), Format(change), Format(info.SampleObj), Format(effective), action,reviewNote);
                 }
 
                 string warn = (doubleCracked > 0 ? $" WARNING: {doubleCracked} section(s) have objects with Object modifiers < 1.0 (reset object modifiers to avoid double-cracking)." : "")
                             + (conflicts > 0 ? $" Skipped {conflicts} shared section(s) used by multiple categories." : "");
                 if(usedMaterialFallback) warn += " ETABS 24.0.0 empty frame-material table independently corroborated; review-only preview, Apply held until positive overwrite/native qualification.";
                 string order = "Frames: A/As2/As3/J/I22/I33/m/w | Shells: F11/F22/F12/M11/M22/M12/V13/V23/m/w";
-                Present(table, $"Section mode: {secEdits.Count} proposed concrete section property changes; skipped {skipped} objects.{warn} Filtered section writes are held because shared properties can affect unselected objects.\nOrder • {order}",
-                    secEdits.Count == 0 || usedMaterialFallback || selected.Checked || !string.IsNullOrWhiteSpace(story.Text) ? null : () =>
+                Present(table, $"Section mode: {secEdits.Count} proposed concrete section property changes; skipped {skipped} objects.{warn} {reviewNote} Filtered section writes are held because shared properties can affect unselected objects.\nOrder • {order}",
+                    secEdits.Count == 0 || usedMaterialFallback || isReviewOnly || doubleCracked>0 || selected.Checked || !string.IsNullOrWhiteSpace(story.Text) ? null : () =>
                     {
                         foreach (var e in secEdits)
                             Require(Same(ReadMod(e.Prop, e.IsFrame, true), e.Before), $"Section {e.Prop} changed after preview. No assignments made.");

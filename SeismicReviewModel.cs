@@ -110,113 +110,11 @@ internal sealed partial class SeismicReviewForm
         _status.Text = $"{note} {omitted} non-model rows omitted. {missingAxes} missing point axes. ETABS normalized shapes have no physical displacement scale.";
     }
 
-    private void Movements(Mode[] modes)
-    {
-        if(_step==8){NativeEdgeDriftEvidence();return;}
-        var points = Points();
-        var table = Read(_model, "Joint Displacements");
-        string component = AlongX ? "UX" : "UY";
-        CheckUnits(table, false, component);
-        string Step(DataRow r) => string.Join(" / ", new[] { "StepType", "StepNumber", "StepLabel" }
-            .Where(table.Columns.Contains).Select(k => r[k].ToString()!.Trim()).Where(s => s.Length > 0));
-        var groups = table.AsEnumerable().Where(r => Required(r, "OutputCase") == _load.Text &&
-                (_step != 8 || _scope.SelectedIndex == 0 || Required(r, "Story") == _scope.Text))
-            .GroupBy(r => (Story: Required(r, "Story"), Step: Step(r)))
-            .Select(g =>
-            {
-                var motions = g.Select(r =>
-                {
-                    string name = Required(r, "UniqueName");
-                    if (!points.TryGetValue(name, out var p))
-                        throw new InvalidDataException($"Joint {name} is absent from global coordinates.");
-                    return new Motion(name, p.X, p.Y, Value(r, component) * _units.Metres);
-                }).ToArray();
-                if (motions.DistinctBy(m => m.Name).Count() != motions.Length)
-                    throw new InvalidDataException($"Repeated joint result on {g.Key.Story}. Check case and step.");
-                return (g.Key.Story, g.Key.Step, Values: motions);
-            }).ToArray();
-        if (_step == 8)
-        {
-            var pairs = Torsion(groups, modes, AlongX, _pair.Checked, (double)_limit.Value);
-            ShowTable("Edge pairs", pairs);
-            var plots = new List<(string, List<Stroke>)>();
-            for (int i = 0; i < groups.Length && plots.Count < 200; i++)
-            {
-                var group = groups[i];
-                var row = pairs.Rows[i];
-                if (row.IsNull("Joint A") || row.IsNull("Joint B")) continue;
-                var a = points[(string)row["Joint A"]];
-                var b = points[(string)row["Joint B"]];
-                var lines = group.Values.Select(p => new Stroke(p.X, p.Y, p.X, p.Y)).ToList();
-                lines.Add(new(a.X, a.Y, b.X, b.Y, Layer.Solid));
-                lines.Add(Mark(a.X, a.Y, $"A • {row["Joint A"]}"));
-                lines.Add(Mark(b.X, b.Y, $"B • {row["Joint B"]}"));
-                plots.Add(($"{group.Story} • {_load.Text} {_direction.Text} • {group.Step}", lines));
-            }
-            Plot("Paired joints", "Plan in global XY • +Y up • teal line connects compared points", plots);
-            _status.Text = $"Review diaphragm continuity before pairing. {plots.Count} of {groups.Length} case-step plans drawn (first 200 pairs). " +
-                "An edge ratio and period comparison alone cannot establish irregularity.";
-        }
-        else
-        {
-            var levels = _stories.Select(f => (f.Name, f.ElevationM)).Prepend(("Base", _base)).Skip(_floor.SelectedIndex).ToArray();
-            var comparisons = Drifts(levels, groups, (double)_drift.Value, (double)_displacement.Value);
-            ShowTable("Level comparisons", comparisons);
-            var profiles = new List<(string, List<Stroke>)>();
-            foreach (var (key, divisor) in new[] { ("|Δu| / h", _drift.Value), ("Δ|u| / h", _drift.Value), ("|u| / H", _displacement.Value) })
-            {
-                var envelope = comparisons.AsEnumerable().Where(r => !r.IsNull(key)).GroupBy(r => (string)r["Storey"])
-                    .ToDictionary(g => g.Key, g => g.Max(r => (double)r[key]));
-                if (envelope.Count == 0) continue;
-                double height = levels[^1].Item2 - levels[0].Item2;
-                double reference = 1 / (double)divisor;
-                double scale = height / Math.Max(reference, envelope.Values.Max());
-                var lines = new List<Stroke>
-                {
-                    new(0, 0, 0, height), new(reference * scale, 0, reference * scale, height, Layer.Omitted, $"1/{divisor:G6}")
-                };
-                int stride = Math.Max(1, levels.Length / 20);
-                for (int i = 1; i < levels.Length; i++)
-                {
-                    var (name, z) = levels[i];
-                    if (!envelope.TryGetValue(name, out double value)) continue;
-                    string label = i == levels.Length - 1 || i % stride == 0 ? $"{name} • {value:G4}" : "";
-                    lines.Add(new(0, z - levels[0].Item2, value * scale, z - levels[0].Item2,
-                        value > reference ? Layer.Arrow : Layer.Solid, label));
-                }
-                profiles.Add(($"{key} • {_load.Text} {_direction.Text}", lines));
-            }
-            Plot("Level profiles", "Horizontal ratio • independent peak per level • amber reference • vertical elevation above selected base • missing values omitted", profiles);
-            string solver;
-            try
-            {
-                var drifts = Read(_model, "Story Drifts");
-                var available = levels.Select(level => level.Item1).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var filtered = drifts.Clone();
-                foreach (DataRow row in drifts.Rows)
-                    if (Required(row, "OutputCase") == _load.Text &&
-                        Required(row, "Direction").Equals(AlongX ? "X" : "Y", StringComparison.OrdinalIgnoreCase) &&
-                        available.Contains(Required(row, "Story")))
-                        filtered.ImportRow(row);
-                foreach (DataColumn c in filtered.Columns)
-                    if (c.ExtendedProperties["unit"] is string unit && !string.IsNullOrWhiteSpace(unit))
-                        c.Caption = $"{c.ColumnName} ({unit})";
-                ShowTable("ETABS Story Drifts", filtered);
-                solver = "See the ETABS Story Drifts tab for solver drift.";
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or InvalidDataException)
-            {
-                solver = $"ETABS drift table unavailable. {ex.Message}";
-            }
-            _status.Text = solver + " Independent peaks may be non-simultaneous. Joint differences alone cannot establish spectral or envelope drift.";
-            NativeConcurrentStoryWitness();
-        }
-    }
-
     private void Centres()
     {
         var source=Read(_model,"Centers Of Mass And Rigidity");CheckUnits(source,false,"XCM","YCM","XCR","YCR");
         var data=Sheet("Native centre observations","Storey","Diaphragm","Rigidity type","CM X (m)","CM Y (m)","Native CR X (m)","Native CR Y (m)","CM-CR X (m)","CM-CR Y (m)","Physical span X (m)","Physical span Y (m)","Review");
+        var candidates=Sheet("IS 1893 eccentricity candidates","Storey","Diaphragm","Force direction","Signed static offset (m)","Transverse width (m)","1.5e + 0.05b (m)","e - 0.05b (m)","Review");
         var rows=source.AsEnumerable().Where(r=>_scope.SelectedIndex==0||Required(r,"Story")==_scope.Text).ToArray();
         var plans=new List<(string,List<Stroke>)>();
         if(rows.GroupBy(r=>(Required(r,"Story"),Required(r,"Diaphragm"))).Any(g=>g.Count()!=1))throw new InvalidDataException("Repeated centre records for story/diaphragm; cannot identify one native CR result.");
@@ -228,159 +126,50 @@ internal sealed partial class SeismicReviewForm
                     double m1=Value(row,"XCM")*_units.Metres,m2=Value(row,"YCM")*_units.Metres;double? r1=string.IsNullOrWhiteSpace(row["XCR"].ToString())?null:Value(row,"XCR")*_units.Metres;double? r2=string.IsNullOrWhiteSpace(row["YCR"].ToString())?null:Value(row,"YCR")*_units.Metres;
                     if(!double.IsFinite(m1)||!double.IsFinite(m2)||r1.HasValue&&!double.IsFinite(r1.Value)||r2.HasValue&&!double.IsFinite(r2.Value))throw new InvalidDataException("Nonfinite native centre result");
                     var span=Extents(partition.Members.Select(id=>(roster.Points[id].X,roster.Points[id].Y)));if(span.Width<=0||span.Depth<=0)throw new InvalidDataException("Degenerate physical diaphragm geometry.");
+                    // Global X force uses the Y offset/width; global Y force uses X.
+                    // A native CR observation alone does not establish code applicability.
+                    foreach (var (axis, offset, width) in new (string, double?, double)[] {
+                        ("X", r2.HasValue ? m2-r2.Value : null, span.Depth),
+                        ("Y", r1.HasValue ? m1-r1.Value : null, span.Width) })
+                    {
+                        if (semi || !offset.HasValue)
+                            candidates.Rows.Add(story.Name,name,axis,offset,width,null,null,"NOT CHECKED: rigid diaphragm and both native centres required.");
+                        else
+                        {
+                            var e=Eccentricity(offset.Value,width);
+                            candidates.Rows.Add(story.Name,name,axis,offset,width,e.First,e.Second,
+                                "Conditional 7.8.2 candidates. Verify CR, width, applicability and member effects; no governing force or ETABS assignment inferred.");
+                        }
+                    }
                     var marks=partition.Members.Select(id=>{var p=roster.Points[id];return new Stroke(p.X,p.Y,p.X,p.Y);}).ToList();marks.Add(Mark(m1,m2,"Native CM"));if(r1 is double cx&&r2 is double cy){marks.Add(new(m1,m2,cx,cy,Layer.Solid));marks.Add(Mark(cx,cy,"Native CR"));}plans.Add(($"{story.Name} / {name} physical shell joint roster",marks));
                     data.Rows.Add(story.Name,name,semi?"Semi-rigid":"Rigid",m1,m2,r1,r2,m1-r1,m2-r2,span.Width,span.Depth,
                         r1.HasValue&&r2.HasValue?"OBSERVED native CM/CR numbers only. Computed-CR option/result provenance and current resistance-centre/force-effect applicability not verified.":"NOT CHECKED: native CR unavailable.");}
-            }catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException){data.Rows.Add(story.Name,"",null,null,null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);}}
+            }catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException){data.Rows.Add(story.Name,"",null,null,null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);candidates.Rows.Add(story.Name,"","",null,null,null,null,"NOT CHECKED: "+ex.Message);}}
         if(_model.GetModelFilename()!=_file||_model.GetPresentUnits()!=_display||!_model.GetModelIsLocked())throw new InvalidDataException("Model or result state changed during centre review.");
-        ShowTable("Native diaphragm centres",data);if(plans.Count>0)Plot("Native centres", "Physical shell membership points and observed native CM/CR; no inferred design eccentricity",plans);_status.Text="Exact physical diaphragm shell membership required; no whole-storey or manual-width substitute. Native CM/CR offsets are observations, not automatic design eccentricity. Current code branch and controlling member-force effects require independent review; no model writes.";
-    }
-    private void Geometry(double height, Mode[] modes)
-    {
-        if (height <= 0 || Cut >= _stories[^1].ElevationM)
-            throw new InvalidDataException("Choose a base below the roof and a positive height.");
-        var (walls, measured, outline, floorLevel) = WallCut(_step == 11 || _sx.SelectedIndex == 3 || _sy.SelectedIndex == 3);
-        if (_step == 11)
+        var targets=new[]{("X",_eccX.Text), ("Y",_eccY.Text)}.SelectMany(t=>t.Item2.Split(',',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries).Select(n=>(Axis:t.Item1,Name:n))).ToArray();
+        if(targets.Select(t=>t.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=targets.Length)
+            throw new InvalidDataException("Use each target name once and in one direction.");
+        if(targets.Length>0)
         {
-            double area = _area.Value > 0 ? (double)_area.Value : measured;
-            var density = Density(walls, area, (double)_ratio.Value, (double)_target.Value, _zone.Text);
-            density.Summary.Columns.Add("Evidence status",typeof(string));foreach(DataRow row in density.Summary.Rows)row["Evidence status"]=_area.Value>0?"GEOMETRIC REVIEW ONLY; manually reviewed floor area, wall intersections and code applicability not qualified":"NOT CHECKED: auto area is polygon sum, not proved non-overlapping union";
-            ShowTable("Projected density (not code compliance)", density.Summary);
-            if (walls.Length > 0) ShowTable("Wall inventory", density.Detail);
-            _status.Text = $"Cut at {Cut + .02:G6} m • {walls.Length} runs, {walls.Count(w => !w.Include((double)_ratio.Value))} excluded. Area from " +
-                (_area.Value > 0 ? "manual input." : $"floor polygons less openings at {floorLevel:G6} m.") +
-                " Review overlaps, wall openings and elongated columns separately. Minimum thickness 150 mm.";
-        }
-        else
-        {
-            var points = Points().Values.Where(p => p.Z >= Cut - .001).ToArray();
-            double x = _dx.Value > 0 ? (double)_dx.Value : points.Max(p => p.X) - points.Min(p => p.X);
-            double y = _dy.Value > 0 ? (double)_dy.Value : points.Max(p => p.Y) - points.Min(p => p.Y);
-            ShowTable("Period comparisons", Periods(height, x, y, _sx.SelectedIndex, _sy.SelectedIndex, walls, modes));
-            if (walls.Length > 0) ShowTable("Wall inputs", WallPeriods(walls, height));
-            _status.Text = (height > 250 ? "Height above 250 m. Review scope. " : "") +
-                "Auto spans use all points from the base up. Verify plan dimensions. Tall comparisons use peak mass modes. No assignment.";
-        }
-        foreach (var w in walls)
-            outline.Add(new(w.StartX, w.StartY, w.StartX + w.Dx, w.StartY + w.Dy,
-                w.Include(_step == 11 ? (double)_ratio.Value : 4) ? Layer.Solid : Layer.Omitted));
-        Plot("Wall cut", "Global XY • +Y up • teal = included • dashed amber = filtered • thin grey = available floor outlines",
-            [($"z = {Cut + .02:G6} m", outline)]);
-    }
-
-    private (Wall[] Walls, double Area, List<Stroke> Outline, double FloorLevel) WallCut(bool read)
-    {
-        if (!read) return ([], 0, [], 0);
-        int n = 0, vertices = 0;
-        string[] names = [], labels = [];
-        int[] ends = [];
-        double[] x = [], y = [], z = [];
-        eAreaDesignOrientation[] types = [];
-        var areas = _model.AreaObj;
-        if (areas.GetAllAreas(ref n, ref names, ref types, ref vertices, ref ends, ref labels, ref x, ref y, ref z) != 0 ||
-            n == 0 || names?.Length != n || types?.Length != n || ends?.Length != n || x?.Length != vertices ||
-            y?.Length != vertices || z?.Length != vertices || ends[^1] < vertices - 1 || ends[^1] > vertices)
-            throw new InvalidDataException("A complete area boundary list is required for the selected wall cut.");
-        double lower = Cut, upper = _stories.First(f => f.ElevationM > lower).ElevationM;
-        double areaLower = 0, areaUpper = 0;
-        var lowerEdges = new List<Stroke>();
-        var upperEdges = new List<Stroke>();
-        double m = _units.Metres, cut = (lower + .02) / m;
-        int start = 0, offset = vertices - ends[^1];
-        var runs = new List<(string Name, double Cos, double Sin, double Normal, double T, double Start, double End)>();
-        var thickness = new Dictionary<string, double>();
-        for (int i = 0; i < n; i++)
-        {
-            int begin = start;
-            start = ends[i] + offset;
-            if (start < begin + 3 || start > vertices) throw new InvalidDataException($"Incomplete area {names[i]}.");
-            bool floor = types[i] == eAreaDesignOrientation.Floor;
-            if (types[i] != eAreaDesignOrientation.Wall && (!floor || _step != 11 || _area.Value > 0)) continue;
-            var crossings = new List<(double X, double Y)>();
-            double twiceArea = 0, zMin = double.PositiveInfinity, zMax = double.NegativeInfinity;
-            for (int j = begin; j < start; j++)
+            var export=Sheet("Proposed eccentricity overwrites","Target name (unverified)","Direction","Storey","Diaphragm","Candidate","Signed eccentricity (m)","Magnitude (m)","Review");
+            foreach(var t in targets)foreach(DataRow r in candidates.Rows.Cast<DataRow>().Where(r=>Equals(r["Force direction"],t.Axis)))
             {
-                int k = j + 1 < start ? j + 1 : begin;
-                if (!double.IsFinite(x[j]) || !double.IsFinite(y[j]) || !double.IsFinite(z[j]))
-                    throw new InvalidDataException($"Invalid area boundary {names[i]}.");
-                zMin = Math.Min(zMin, z[j] * m);
-                zMax = Math.Max(zMax, z[j] * m);
-                twiceArea += (x[j] - x[begin]) * (y[k] - y[begin]) - (x[k] - x[begin]) * (y[j] - y[begin]);
-                if ((z[j] > cut) != (z[k] > cut))
+                foreach(var (label,column) in new[]{("First","1.5e + 0.05b (m)"),("Second","e - 0.05b (m)")})
                 {
-                    double f = (cut - z[j]) / (z[k] - z[j]);
-                    crossings.Add(((x[j] + f * (x[k] - x[j])) * m, (y[j] + f * (y[k] - y[j])) * m));
+                    if((_eccSide.SelectedIndex==1&&label!="First")||(_eccSide.SelectedIndex==2&&label!="Second")||r.IsNull(column))continue;
+                    double value=Convert.ToDouble(r[column],System.Globalization.CultureInfo.InvariantCulture);
+                    export.Rows.Add(t.Name,t.Axis,r["Storey"],r["Diaphragm"],label,value,Math.Abs(value),"Proposal only. Verify target, sign, units and governing effects before ETABS entry.");
                 }
             }
-            if (floor)
-            {
-                if (zMax - zMin > .001 || Math.Min(Math.Abs(zMin - lower), Math.Abs(zMin - upper)) > .05) continue;
-                bool opening = false;
-                if (areas.GetOpening(names[i], ref opening) != 0)
-                    throw new InvalidDataException($"Cannot verify floor opening {names[i]}. Enter net area manually.");
-                double area = .5 * Math.Abs(twiceArea) * m * m * (opening ? -1 : 1);
-                bool atBase = Math.Abs(zMin - lower) <= .05;
-                var edges = atBase ? lowerEdges : upperEdges;
-                for (int j = begin; j < start; j++)
-                {
-                    int k = j + 1 < start ? j + 1 : begin;
-                    edges.Add(new(x[j] * m, y[j] * m, x[k] * m, y[k] * m));
-                }
-                if (atBase) areaLower += area;
-                else areaUpper += area;
-                continue;
-            }
-            if (crossings.Count == 0) continue;
-            bool wallOpening=false;if(areas.GetOpening(names[i],ref wallOpening)!=0||wallOpening)throw new InvalidDataException("Wall cut intersects an opening or unresolved opening record "+names[i]+". Do not count it as wall material; use verified solid cut geometry.");
-            if (crossings.Count != 2) throw new InvalidDataException($"Multiple cut intervals at wall {names[i]}. Review openings.");
-            var a = crossings[0];
-            var b = crossings[1];
-            if (a.X > b.X || (a.X == b.X && a.Y > b.Y)) (a, b) = (b, a);
-            double length = double.Hypot(b.X - a.X, b.Y - a.Y);
-            if(length>1e-6){for(int j=begin;j<start;j++){double normal=((x[j]*m-a.X)*(b.Y-a.Y)-(y[j]*m-a.Y)*(b.X-a.X))/length;if(Math.Abs(normal)>.001)throw new InvalidDataException("Inclined/warped wall plan requires actual cut thickness review "+names[i]);}}
-            if (length < 1e-6) continue;
-            string property = "";
-            if (areas.GetProperty(names[i], ref property) != 0) throw new InvalidDataException($"Cannot read wall {names[i]}.");
-            if (!thickness.TryGetValue(property, out double t))
-            {
-                eWallPropType wall = default;
-                eShellType shell = default;
-                int colour = 0;
-                string material = "", notes = "", guid = "";
-                if (_model.PropArea.GetWall(property, ref wall, ref shell, ref material, ref t, ref colour, ref notes, ref guid) != 0 ||
-                    wall!=eWallPropType.Specified || !double.IsFinite(t) || t <= 0)
-                    throw new InvalidDataException($"Cannot confirm thickness of {property}.");
-                thickness[property] = t *= m;
-            }
-            double c = (b.X - a.X) / length, s = (b.Y - a.Y) / length;
-            double along = a.X * c + a.Y * s;
-            runs.Add((names[i], c, s, a.Y * c - a.X * s, t, along, along + length));
+            if(export.Rows.Count>0)ShowTable("Eccentricity assignment proposals",export);
         }
-        var walls = new List<Wall>();
-        foreach (var group in runs.GroupBy(v => (Math.Round(v.Cos, 6), Math.Round(v.Sin, 6), Math.Round(v.Normal, 4), v.T)))
-        {
-            var sorted = group.OrderBy(v => v.Start).ToArray();
-            for (int i = 0; i < sorted.Length;)
-            {
-                var run = sorted[i++];
-                var members = new List<string> { run.Name };
-                while (i < sorted.Length && sorted[i].Start <= run.End + .0001)
-                {
-                    members.Add(sorted[i].Name);
-                    run.End = Math.Max(run.End, sorted[i++].End);
-                }
-                double length = run.End - run.Start;
-                walls.Add(new Wall(string.Join(", ", members), length * run.Cos, length * run.Sin, run.T,
-                    run.Start * run.Cos - run.Normal * run.Sin, run.Start * run.Sin + run.Normal * run.Cos));
-            }
-        }
-        return areaLower > 0 ? (walls.ToArray(), areaLower, lowerEdges, lower) : (walls.ToArray(), areaUpper, upperEdges, upper);
+        ShowTable("Native diaphragm centres",data);ShowTable("IS 1893 eccentricity candidates",candidates);if(plans.Count>0)Plot("Native centres", "Physical shell membership points and observed native CM/CR; no inferred design eccentricity",plans);_status.Text="Exact physical diaphragm shell membership required. Target names are user supplied and unverified. Export proposals for independent review; no model writes.";
     }
-
     private void Shears()
     {
         string story = _floor.Text, selected = _load.Text;
         NativePierBottomEvidence(story,selected);
+        NativeSignedShearEvidence(story,selected);
         try {
         var inventory = Sheet("Bottom shear by member", "Source", "Member", "Class", "L/t", "Peak (kN)", "Projection");
         var map = new List<Stroke>();

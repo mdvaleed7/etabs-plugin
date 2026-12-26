@@ -21,6 +21,25 @@ internal static class DetailReportChecks
         // All three HTML-backed standalone formats use this exact writer.
         var basis=new DataTable("Inputs <basis>"); basis.Columns.Add("Input"); basis.Rows.Add("Fy = 500 MPa & <script>");
         ReportSource.Stamp(basis,a,a,at,"QA steel-grade basis");
+        Reject(()=>ReportSection.CaptureBundle(t,basis,at));
+        ReportSource.Stamp(basis,b,b,at,"QA steel-grade basis");
+        var bundle=ReportSection.CaptureBundle(t,basis,at);
+        Check(bundle.Inputs!=null&&bundle.BundleDigest!=r.BundleDigest,"input belongs to the captured result");
+        var imagePath=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".png");
+        var imageFiles=new List<string>();
+        try
+        {
+            using(var image=new Bitmap(2,2))image.Save(imagePath,System.Drawing.Imaging.ImageFormat.Png);
+            var original=File.ReadAllBytes(imagePath);
+            var drawing=ReportDrawing.Take(original,original,"QA drawing","synthetic fixture",imagePath,null,true,at);
+            var illustrated=bundle with{Drawings=new[]{drawing}};
+            Check(illustrated.BundleDigest!=bundle.BundleDigest,"drawing changes bundle digest");
+            var drawingHtml=HtmlReportGenerator.Build(at,null,null,null,[],"QA",sections:new[]{illustrated});
+            Check(drawingHtml.Contains("data:image/png;base64,")&&drawingHtml.Contains(drawing.PngDigest),"drawing embedded in HTML");
+            var wordHtml=WordReportExporter.LocalImages(drawingHtml,imagePath,imageFiles);
+            Check(imageFiles.Count==1&&File.Exists(imageFiles[0])&&!wordHtml.Contains("data:image/png;base64,"),"Word local image materialization");
+        }
+        finally{File.Delete(imagePath);foreach(var file in imageFiles)File.Delete(file);}
         var resultHash=ReportSection.Capture(t,at,ReportSource.Describe(t)).Digest;
         var basisHash=ReportSection.Capture(basis,at,ReportSource.Describe(basis)).Digest;
         foreach(bool browser in new[]{false,true})
@@ -30,7 +49,7 @@ internal static class DetailReportChecks
             var html=output.ToString();
             Check(html.Contains("Force &lt;A&gt;")&&html.Contains("Inputs &lt;basis&gt;")&&
                 html.Contains("Fy = 500 MPa &amp; &lt;script&gt;")&&!html.Contains("<script>"),"standalone results and input basis escaping");
-            Check(html.Contains(resultHash)&&html.Contains(basisHash)&&html.Contains(a.Path)&&html.Contains(b.Path)&&
+            Check(html.Contains(resultHash)&&html.Contains(basisHash)&&html.Contains(b.Path)&&
                 html.Contains("QA steel-grade basis")&&html.Contains("different")&&html.Contains("NOT FOR CONSTRUCTION")&&html.Contains("(UTC)"),
                 "standalone separate digests, independent provenance and review scope");
             Check(html.Contains("window.print()")==browser,"browser print control remains specific to HTML");
@@ -67,6 +86,10 @@ internal static class DetailReportChecks
         bool[] i=[false,false,false,false,false,true],j=new bool[6];
         var (pi,pj)=ReleasePreview.Build(m,i,j,ReleaseEdit.Add);
         Check(pi[5]&&!pj[5]&&!m.IEnd[5],"release preview no mutation");
+        ReleasePreview.ValidateAssignment(pi,pj);
+        Reject(()=>ReleasePreview.ValidateAssignment(new[]{true,false,false,false,false,false},new[]{true,false,false,false,false,false}));
+        Reject(()=>ReleasePreview.ValidateAssignment(new[]{false,false,true,false,true,false},new[]{false,false,false,false,true,false}));
+        Reject(()=>ReleasePreview.ValidateAssignment(new[]{false,true,false,false,false,true},new[]{false,false,false,false,false,true}));
         m.JEnd[5]=true; m.IEnd[0]=true;
         var (si,sj)=ReleasePreview.BuildSecondary(m,true,false,false,true,ReleaseEdit.Add);
         Check(si[5]&&si[0]&&sj[5]&&!m.IEnd[5],"I-only selected moment, preserve opposite and translations");

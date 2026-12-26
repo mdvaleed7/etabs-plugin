@@ -176,6 +176,7 @@ internal static class SeismicReviewEngine
             throw new InvalidDataException("Check signed centre offset and transverse extent.");
         double accidental = Math.CopySign(.05 * width, signed == 0 ? 1 : signed);
         double a = 1.5 * signed + accidental, b = signed - accidental;
+        if (!double.IsFinite(a) || !double.IsFinite(b)) throw new InvalidDataException("Eccentricity exceeds numerical range.");
         return (a, b, Math.Max(Math.Abs(a), Math.Abs(b)));
     }
 
@@ -283,53 +284,9 @@ internal static class SeismicReviewEngine
     }
 
     internal static DataTable Drifts((string Name, double Elevation)[] levels,
-        IEnumerable<(string Story, string Step, Motion[] Values)> groups, double driftDivisor, double movementDivisor)
-    {
-        var table = Sheet($"Movement • references 1/{driftDivisor:G6}, 1/{movementDivisor:G6}",
-            "Storey", "Step", "Interval (m)", "Pairs", "Basis", "Peak |u| (mm)", "|u| / H",
-            "Peak Δ|u| (mm)", "Δ|u| / h", "Peak |Δu| (mm)", "|Δu| / h", "Review");
-        foreach (var step in groups.GroupBy(g => g.Step))
-        {
-            var byStory = step.ToDictionary(g => g.Story, g => g.Values);
-            for (int i = 1; i < levels.Length; i++)
-            {
-                var (level, z) = levels[i];
-                double h = z - levels[i - 1].Elevation, height = z - levels[0].Elevation;
-                if (h <= 0 || height <= 0) throw new InvalidDataException("Levels must increase from the base.");
-                if (!byStory.TryGetValue(level, out var upper))
-                {
-                    table.Rows.Add(level, step.Key, h, 0, "Upper level absent");
-                    continue;
-                }
-                double movement = upper.Max(j => Math.Abs(j.U));
-                var lower = byStory.GetValueOrDefault(levels[i - 1].Name, []);
-                static (double, double) Cell(Motion j) => (Math.Round(j.X / .05), Math.Round(j.Y / .05));
-                var below = lower.GroupBy(Cell).ToDictionary(g => g.Key, g => g.MaxBy(j => Math.Abs(j.U))!);
-                double? signed = null, magnitude = null;
-                int matched = 0;
-                foreach (var j in upper)
-                {
-                    if (!below.TryGetValue(Cell(j), out var k)) continue;
-                    matched++;
-                    signed = Math.Max(signed ?? 0, Math.Abs(j.U - k.U));
-                    magnitude = Math.Max(magnitude ?? 0, Math.Abs(Math.Abs(j.U) - Math.Abs(k.U)));
-                }
-                string basis = "50 mm XY grid";
-                if (matched == 0)
-                {
-                    basis = lower.Length == 0 ? "Missing lower joints" : "Level maxima only";
-                    if (lower.Length > 0) magnitude = Math.Abs(movement - lower.Max(j => Math.Abs(j.U)));
-                }
-                string note = signed is null ? "Verify lower level" :
-                    signed / h > 1 / driftDivisor ? "Signed difference exceeds reference" : "Compare solver drift";
-                if (matched < upper.Length) note += $" • {upper.Length - matched} unmatched upper joint(s)";
-                if (movement / height > 1 / movementDivisor) note += " • Movement exceeds reference";
-                table.Rows.Add(level, step.Key, h, matched, basis, 1000 * movement, movement / height,
-                    1000 * magnitude, magnitude / h, 1000 * signed, signed / h, note);
-            }
-        }
-        return table;
-    }
+        IEnumerable<(string Story, string Step, Motion[] Values)> groups, double driftDivisor, double movementDivisor,
+        string caseName = "", bool concurrent = false, IReadOnlyDictionary<string,string[]>? expected = null, double xyToleranceMetres=1e-6)
+        => DriftEvidence.Build(levels,groups,driftDivisor,movementDivisor,caseName,concurrent,expected,xyToleranceMetres);
 
     internal static double Project(double v2, double v3, double projection2, double projection3, bool unsigned)
     {

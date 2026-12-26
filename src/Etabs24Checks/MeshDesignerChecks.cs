@@ -66,6 +66,11 @@ internal static class MeshDesignerChecks
             Test("missing native mesh not claimed; allow geometric preview only",()=>{
                 var f=Floor() with{Elements=[],NativeStatus="NOT_CHECKED"};
                 var r=M.Plan(M.ReadVerified(new Port(f),"S1"),Request());Check(r.Native==null&&r.Plan.Cells.Count>0&&r.Status.Contains("PREVIEW_ONLY"),"Unsolved model preview only");});
+            Test("manual rectangle and opening without a model",()=>{
+                var p=M.PreviewRectangle(4,3,(1,2,1,2),Request());
+                Check(Math.Abs(p.SolidAreaM2-11)<1e-9&&Math.Abs(p.VoidAreaM2-1)<1e-9,"Manual area conservation");
+                Reject(()=>M.PreviewRectangle(4,3,(0,2,1,2),Request()),"boundary opening");
+                Reject(()=>M.PreviewRectangle(double.NaN,3,null,Request()),"nonfinite dimension");});
             Test("four installed ETABS24 mesh assignment schemas",()=>{
                 MeshAssignmentMetadata.VerifyInstalledXml(@"C:\Program Files\Computers and Structures\ETABS 24\Table and Field Keys.xml");
                 foreach(var item in MeshAssignmentMetadata.Expected){
@@ -78,7 +83,7 @@ internal static class MeshDesignerChecks
                 using var f=new MeshDesignerStudioForm(null!);
                 IEnumerable<System.Windows.Forms.Control> Walk(System.Windows.Forms.Control c)=>new[]{c}.Concat(c.Controls.Cast<System.Windows.Forms.Control>().SelectMany(Walk));
                 var buttons=Walk(f).OfType<System.Windows.Forms.Button>().Select(b=>b.Text).ToArray();
-                Check(buttons.SequenceEqual(new[]{"Reload area IDs","Read model + preview"}),"Only read-only controls");
+                Check(buttons.Order().SequenceEqual(new[]{"Reload area IDs","Use ETABS selection","Preview dimensions","Read model + preview"}.Order()),"Only read-only controls");
             });
             Console.WriteLine($"{n} mesh checks passed; no ETABS host attached.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}

@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFramework>net8.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+<ItemGroup><Compile Include="../../ProjectReports.cs" Link="ProjectReports.cs"/><Compile Include="../../ReportCapture.cs" Link="ReportCapture.cs"/><Compile Include="../../ReportEvidence.cs" Link="ReportEvidence.cs"/><Compile Include="../../HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs"/><Compile Include="../../ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../SlabData.cs" Link="SlabData.cs"/><Compile Include="../ReconstructedReportChecks/Fixture.cs" Link="Fixture.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ReportDrawing.cs" Link="ReportDrawing.cs"/><Compile Include="../../ReportDrawingForm.cs" Link="ReportDrawingForm.cs"/><Compile Include="../../WordReportExporter.cs" Link="WordReportExporter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../DetailEngine.cs" Link="DetailEngine.cs"/><Compile Include="../../DrawingExtent.cs" Link="DrawingExtent.cs"/><Compile Include="../../DetailBeamForm.cs" Link="DetailBeamForm.cs"/><Compile Include="../../BeamLongitudinalReview.cs" Link="BeamLongitudinalReview.cs"/><Compile Include="../../BeamLongitudinalForm.cs" Link="BeamLongitudinalForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamBendingReview.cs" Link="BeamBendingReview.cs"/><Compile Include="../../BeamBendingReviewForm.cs" Link="BeamBendingReviewForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MultiLayerBeamReview.cs" Link="MultiLayerBeamReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MultiLayerBeamForm.cs" Link="MultiLayerBeamForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamCageReview.cs" Link="BeamCageReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamCageReviewForm.cs" Link="BeamCageReviewForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs"/><Compile Include="../../SeismicWallDensityReview.cs" Link="SeismicWallDensityReview.cs"/><Compile Include="../../SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../CadUnderlay.cs" Link="CadUnderlay.cs"/><Compile Include="../../CadUnderlayForm.cs" Link="CadUnderlayForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../DriftEvidence.cs" Link="DriftEvidence.cs"/><Compile Include="../../SeismicDriftReview.cs" Link="SeismicDriftReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SignedShearEvidence.cs" Link="SignedShearEvidence.cs"/><Compile Include="../../SeismicSignedShearReview.cs" Link="SeismicSignedShearReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../NamedMassPlanning.cs" Link="NamedMassPlanning.cs"/><Compile Include="../../SetupReviewNamedMass.cs" Link="SetupReviewNamedMass.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SpectrumIterationPlanning.cs" Link="SpectrumIterationPlanning.cs"/><Compile Include="../../SetupReviewSpectrumIteration.cs" Link="SetupReviewSpectrumIteration.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../PrincipalDirectionReport.cs" Link="PrincipalDirectionReport.cs"/><Compile Include="../../PrincipalAxesForm.cs" Link="PrincipalAxesForm.cs"/><Compile Include="../../DirectionSweep.cs" Link="DirectionSweep.cs"/><Compile Include="../../DirectionSweepNative.cs" Link="DirectionSweepNative.cs"/><Compile Include="../../SeismicHelper.cs" Link="SeismicHelper.cs"/><Compile Include="../../BuildingConfig.cs" Link="BuildingConfig.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SpectrumApplyWorkflow.cs" Link="SpectrumApplyWorkflow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedConstructionPlanning.cs" Link="StagedConstructionPlanning.cs"/><Compile Include="../../StagedConstructionPlanForm.cs" Link="StagedConstructionPlanForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamDrawingPackage.cs" Link="BeamDrawingPackage.cs"/><Compile Include="../../BeamPlanForm.cs" Link="BeamPlanForm.cs"/><Compile Include="../../BeamPlanNumbering.cs" Link="BeamPlanNumbering.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedPerimeterReview.cs" Link="MixedPerimeterReview.cs"/><Compile Include="../../MixedPerimeterForm.cs" Link="MixedPerimeterForm.cs"/><Compile Include="../../ColumnScheduleForm.cs" Link="ColumnScheduleForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedJointReview.cs" Link="ConnectedJointReview.cs"/><Compile Include="../../ConnectedJointForm.cs" Link="ConnectedJointForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallWebReview.cs" Link="WallWebReview.cs"/><Compile Include="../../WallWebForm.cs" Link="WallWebForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedConfinementReview.cs" Link="GroupedConfinementReview.cs"/><Compile Include="../../GroupedConfinementForm.cs" Link="GroupedConfinementForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedConfinementReview.cs" Link="ConnectedConfinementReview.cs"/><Compile Include="../../ConnectedConfinementForm.cs" Link="ConnectedConfinementForm.cs"/><Compile Include="../../ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConfinementWallStudioForm.cs" Link="ConfinementWallStudioForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedAssignmentEvidence.cs" Link="StagedAssignmentEvidence.cs"/><Compile Include="../../StagedAssignmentNative.cs" Link="StagedAssignmentNative.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedBeamBbsReview.cs" Link="MixedBeamBbsReview.cs"/><Compile Include="../../MixedBeamBbsForm.cs" Link="MixedBeamBbsForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BarScheduleForm.cs" Link="BarScheduleForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../MixedLayerProfile.cs" Link="MixedLayerProfile.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedCodeChecks.cs" Link="ConnectedCodeChecks.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../EvidencePreviewExport.cs" Link="EvidencePreviewExport.cs"/><Compile Include="../../MeshDesignerEngine.cs" Link="MeshDesignerEngine.cs"/><Compile Include="../SharedMesh/ConformingTensorMesh.cs" Link="ConformingTensorMesh.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ModelEvidenceReviewForm.cs" Link="ModelEvidenceReviewForm.cs"/><Compile Include="../../MeshDesignerStudioForm.cs" Link="MeshDesignerStudioForm.cs"/><Compile Include="../../SetupReviewMath.cs" Link="SetupReviewMath.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamContinuityReview.cs" Link="BeamContinuityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamContinuityForm.cs" Link="BeamContinuityForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupCageOptions.cs" Link="GroupCageOptions.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupCageOptionsForm.cs" Link="GroupCageOptionsForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../WallAssemblyGroupForm.cs" Link="WallAssemblyGroupForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedActionImport.cs" Link="GroupedActionImport.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../GroupedActionNativePort.cs" Link="GroupedActionNativePort.cs"/><Compile Include="../../GroupedActionImportForm.cs" Link="GroupedActionImportForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedElasticApplyWorkflow.cs" Link="StagedElasticApplyWorkflow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../StagedElasticNativePort.cs" Link="StagedElasticNativePort.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../BeamAciDevelopmentReview.cs" Link="BeamAciDevelopmentReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedAciSmfReview.cs" Link="ConnectedAciSmfReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../AciColumnNominalReview.cs" Link="AciColumnNominalReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ConnectedIsPmEnvelope.cs" Link="ConnectedIsPmEnvelope.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SetupReviewModifiers.cs" Link="SetupReviewModifiers.cs"/><Compile Include="../../TallBoundStudy.cs" Link="TallBoundStudy.cs"/><Compile Include="../../TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs"/><Compile Include="../../TallBoundStudyForm.cs" Link="TallBoundStudyForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsBackstayBoundPlan.cs" Link="IsBackstayBoundPlan.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsBackstayBoundPlanForm.cs" Link="IsBackstayBoundPlanForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsTallStabilityReview.cs" Link="IsTallStabilityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsTallStabilityForm.cs" Link="IsTallStabilityForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatReview.cs" Link="SlabMatReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatReviewForm.cs" Link="SlabMatReviewForm.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabMatPackage.cs" Link="SlabMatPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabCantileverForm.cs" Link="SlabCantileverForm.cs"/><Compile Include="../../SlabCantileverPackage.cs" Link="SlabCantileverPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabFlatStripForm.cs" Link="SlabFlatStripForm.cs"/><Compile Include="../../SlabFlatStripPackage.cs" Link="SlabFlatStripPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabOpeningReview.cs" Link="SlabOpeningReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../SlabOpeningForm.cs" Link="SlabOpeningForm.cs"/><Compile Include="../../SlabOpeningPackage.cs" Link="SlabOpeningPackage.cs"/></ItemGroup>
+</Project>

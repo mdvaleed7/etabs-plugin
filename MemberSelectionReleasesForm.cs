@@ -164,11 +164,11 @@ namespace CSiNET8PluginExample1
             _mode.Width = 285;
             bottom.Controls.Add(_mode);
 
-            var apply = new Button { Text = "Preview checked releases", Location = new Point(700, 110), Size = new Size(180, 34) };
+            var apply = new Button { Text = "Review checked releases…", Location = new Point(700, 110), Size = new Size(180, 34) };
             apply.Click += (s, e) => ApplyChecked(clear: false);
             bottom.Controls.Add(apply);
 
-            var clear = new Button { Text = "Preview clear", Location = new Point(888, 110), Size = new Size(112, 34) };
+            var clear = new Button { Text = "Review clear…", Location = new Point(888, 110), Size = new Size(112, 34) };
             clear.Click += (s, e) => ApplyChecked(clear: true);
             bottom.Controls.Add(clear);
 
@@ -301,6 +301,7 @@ namespace CSiNET8PluginExample1
                 var fresh = _service.ReadMembers().ToDictionary(m => m.Name, StringComparer.Ordinal);
                 var captured = _members.ToDictionary(m => m.Name, StringComparer.Ordinal);
                 var lines = new List<string>();
+                var plan = new List<(FrameReleaseMember Member,bool[] I,bool[] J)>();
                 var liveCandidates = _onlySecondary ? _service.ReviewEnds(fresh.Values.ToList()) : null;
                 if(_onlySecondary && (!clear && iPattern.Take(4).Concat(jPattern.Take(4)).Any(x=>x))) throw new InvalidOperationException("Secondary moment preview accepts only engineer-confirmed local M2/M3.");
                 foreach (string name in names)
@@ -316,19 +317,34 @@ namespace CSiNET8PluginExample1
                     var (i,j) = _onlySecondary
                         ? ReleasePreview.BuildSecondary(live,ci,cj,iPattern[4]||jPattern[4],iPattern[5]||jPattern[5],mode)
                         : ReleasePreview.Build(live,iPattern,jPattern,mode);
+                    ReleasePreview.ValidateAssignment(i,j);
+                    plan.Add((live,i,j));
                     string why=_onlySecondary ? $" | Applicable ends: {(ci?"I ":"")}{(cj?"J":"")}; local axes rotation {live.LocalAxesDegrees} deg; only chosen local moments, other DOFs preserved." : "";
                     lines.Add($"{name} [{live.Story}/{live.Label}] I joint {live.IPoint}: {FormatReleases(live.IEnd)} -> {FormatReleases(i)}; J joint {live.JPoint}: {FormatReleases(live.JEnd)} -> {FormatReleases(j)}{why}");
                 }
                 if (_readSource != _service.Source()) throw new InvalidOperationException("Model changed during preview.");
-                _status.Text = $"Read-only release preview: {lines.Count} reviewed frames. Assignment NOT CHECKED.";
-                MessageBox.Show(this, string.Join(Environment.NewLine,lines.Take(40))+
-                    (lines.Count>40 ? $"\n... {lines.Count-40} additional frames" : "")+
-                    "\n\nPREVIEW ONLY. No ETABS change; structural stability and native write route NOT CHECKED.",
-                    "Member release preview", MessageBoxButtons.OK,MessageBoxIcon.Information);
+                _status.Text = $"Release preview: {lines.Count} frames. Structural stability requires review.";
+                using var dialog = new Form { Text="Review release assignments", Size=new Size(850,520), StartPosition=FormStartPosition.CenterParent, MinimizeBox=false };
+                var details = new TextBox { Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Both, WordWrap=false, Dock=DockStyle.Fill,
+                    Text=string.Join(Environment.NewLine,lines)+"\r\n\r\nReview local axes, load paths and stability before applying. ETABS must already be unlocked." };
+                var buttons = new FlowLayoutPanel { Dock=DockStyle.Bottom, AutoSize=true, Padding=new Padding(8) };
+                var apply = new Button { Text="Apply to ETABS…", AutoSize=true, DialogResult=DialogResult.Yes };
+                var cancel = new Button { Text="Cancel", AutoSize=true, DialogResult=DialogResult.Cancel };
+                buttons.Controls.AddRange([apply,cancel]);dialog.Controls.Add(details);dialog.Controls.Add(buttons);dialog.CancelButton=cancel;
+                if(dialog.ShowDialog(this)!=DialogResult.Yes)return;
+                if(_service.IsLocked())throw new InvalidOperationException("ETABS is locked. No changes made. Review and unlock it explicitly before retrying.");
+                if(MessageBox.Show(this,$"Apply the reviewed release patterns to {plan.Count} frames? This can change structural stability. Partial changes may remain on failure. No save or analysis will be run.",
+                    "Confirm ETABS release assignments",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                int completed=0;
+                try{
+                    foreach(var item in plan){_service.WriteReleases(item.Member,item.I,item.J,_readSource);completed++;}
+                }catch(Exception ex){throw new InvalidOperationException($"Stopped after {completed} verified assignments. The current frame may have changed; inspect ETABS before retrying. {ex.Message}",ex);}
+                _status.Text=$"Verified {completed} release assignments. Refresh before further changes; analysis and stability review remain required.";
+                RefreshMembers();
             }
             catch(Exception ex)
             {
-                _status.Text = "Release preview rejected. No writes.";
+                _status.Text = "Release operation stopped. Inspect ETABS if an assignment was attempted.";
                 MessageBox.Show(this,ex.Message,"Member release preview",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
         }
@@ -463,6 +479,29 @@ namespace CSiNET8PluginExample1
 
         public ReportSource Source() => ReportSource.Read(_model);
         public bool IsLocked() => _model.GetModelIsLocked();
+
+        public void WriteReleases(FrameReleaseMember expected,bool[] i,bool[] j,ReportSource source)
+        {
+            ReleasePreview.ValidateAssignment(i,j);
+            if(IsLocked()||Source()!=source)throw new InvalidOperationException("Model locked or source changed.");
+            string a="",b="",section="",auto="";bool[] oldI=[],oldJ=[];double[] si=[],sj=[];
+            string label="",story="";double angle=0;bool advanced=false;eFrameDesignOrientation orientation=eFrameDesignOrientation.Null;
+            if(_model.FrameObj.GetPoints(expected.Name,ref a,ref b)!=0||a!=expected.IPoint||b!=expected.JPoint||
+               _model.FrameObj.GetLabelFromName(expected.Name,ref label,ref story)!=0||label!=expected.Label||story!=expected.Story||
+               _model.FrameObj.GetDesignOrientation(expected.Name,ref orientation)!=0||orientation!=expected.Orientation||
+               _model.FrameObj.GetLocalAxes(expected.Name,ref angle,ref advanced)!=0||!double.IsFinite(angle)||
+               expected.LocalAxesDegrees!=angle||expected.AdvancedAxes!=advanced||advanced||
+               _model.FrameObj.GetSection(expected.Name,ref section,ref auto)!=0||section!=expected.Section||
+               _model.FrameObj.GetReleases(expected.Name,ref oldI,ref oldJ,ref si,ref sj)!=0||
+               !oldI.SequenceEqual(expected.IEnd)||!oldJ.SequenceEqual(expected.JEnd)||
+               !si.SequenceEqual(expected.IValues)||!sj.SequenceEqual(expected.JValues)||si.Concat(sj).Any(v=>v!=0))
+                throw new InvalidOperationException($"Frame {expected.Name} changed or has partial fixity. Refresh first.");
+            bool[] setI=(bool[])i.Clone(),setJ=(bool[])j.Clone();double[] zeroI=new double[6],zeroJ=new double[6];
+            int code=_model.FrameObj.SetReleases(expected.Name,ref setI,ref setJ,ref zeroI,ref zeroJ,eItemType.Objects);
+            if(code!=0||_model.FrameObj.GetReleases(expected.Name,ref oldI,ref oldJ,ref si,ref sj)!=0||
+               !oldI.SequenceEqual(i)||!oldJ.SequenceEqual(j)||si.Length!=6||sj.Length!=6||si.Concat(sj).Any(v=>v!=0))
+                throw new InvalidOperationException($"Assignment or readback failed for {expected.Name} (code {code}).");
+        }
 
         public int Select(string name) => _model.FrameObj.SetSelected(name, true, eItemType.Objects);
 

@@ -46,7 +46,9 @@ internal static class StiffnessUiChecks
             "upper bound generic numeric assignments disabled");
         Must(controls.OfType<Button>().Count(x=>x.Text.Contains("Upper/Lower reviewed variants"))==1, "one nested reviewed bounds route");
         basis.SelectedItem = "Tall ULS";
-        Must(controls.OfType<NumericUpDown>().Any(x=>x.Enabled), "ULS reviewed profile restores applicable inputs");
+        Must(controls.OfType<NumericUpDown>().All(x=>!x.Enabled), "IS base profile is reference only until adopted amendment verified");
+        basis.SelectedItem = IsStiffnessReview.CustomBasis;
+        Must(controls.OfType<TextBox>().Any(x=>x.AccessibleName=="IS effective factors (CSV or KEEP)"&&x.Enabled), "reviewed separate effective DOF preview inputs enabled");
         using var bounds = new TallBoundStudyForm(TallCodeJurisdiction.Indian_IS16700);
         bounds.Size = new Size(960,570); LegacyDialogPresentation.DarkReview(bounds); bounds.PerformLayout();
         Must(LegacyDialogPresentation.IsDark(bounds) && Tree(bounds).OfType<Label>().Any(x=>x.Text.Contains("NOT CHECKED")),

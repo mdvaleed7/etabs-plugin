@@ -223,9 +223,9 @@ internal static class TallBuildingChecks
         Verify(Find(rIn, "BASE_SHEAR_MIN_IS1893").Passed &&
                Find(rIn, "WALL_DENSITY_X").Passed &&
                Find(rIn, "WALL_DENSITY_Y").Passed &&
-               Find(rIn, "OT_FOS_SEISMIC").Passed &&
-               Find(rIn, "OT_FOS_WIND").Passed,
-               "IS 1893 Table 7 min VB/W, wall density and overturning FOS");
+               Find(rIn, "OT_FOS_SEISMIC").Status=="NOT_CHECKED" &&
+               Find(rIn, "OT_FOS_WIND").Status=="NOT_CHECKED",
+               "IS reference min VB/W, wall density; original unqualified overturning FOS now held for dedicated exact ledger");
 
         // P-Delta verification:
         //   L01: P=180000, V=4000, d_el=0.0020:

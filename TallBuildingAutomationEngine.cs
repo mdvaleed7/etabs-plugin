@@ -255,6 +255,11 @@ public static class TallBuildingAutomationEngine
         }
         foreach(var x in new[]{("SEISMIC",global.OverturningMomentSeismic_KNm),("WIND",global.OverturningMomentWind_KNm)})
         {
+            if(indianTall)
+            {
+                checks.Add(new($"OT_FOS_{x.Item1}","Overturning Stability",$"{x.Item1} overturning/sliding",j,"IS16700:2023 base §9.2",double.NaN,1.5,"FOS",double.NaN,false,"NOT_CHECKED","Use the dedicated reviewed IS stability ledger: unfactored wind or 2.5×design earthquake, reviewed prescribed gravity/permanent state, actual overturning and sliding resistance."));
+                continue;
+            }
             bool valid=Positive(global.StabilizingMomentGravity_KNm)&&Positive(x.Item2);
             Lower($"OT_FOS_{x.Item1}","Overturning Stability",$"{x.Item1} Overturning FOS",profile.GeometryClause,
                 valid?global.StabilizingMomentGravity_KNm/x.Item2:double.NaN,profile.MinOverturningFos,"FOS",valid);

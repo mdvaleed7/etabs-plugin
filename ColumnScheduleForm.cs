@@ -35,11 +35,27 @@ public sealed class ColumnScheduleForm : Form
         }
         if (model != null) ActionButton("From ETABS…", Import);
         ActionButton("Hoop options…", Options);
+        ActionButton("Reviewed mixed cage…", () =>
+        {
+            var m=(Member)_editor.SelectedObject!;m.Validate();
+            var geometry=new MixedPerimeterReview.Geometry(m.Mark,m.Kind.ToString(),m.Width,m.Round?m.Width:m.Depth,m.Across,m.Down,m.RoundCount,m.HoopCover,m.Hoop,m.Height,m.End,m.EndPitch,m.MidPitch,m.FullHeight);
+            using var dialog=new MixedPerimeterForm(geometry,m.Layout().Points.Select(p=>p.D).ToArray(),"Review member "+m.Mark+"; enter actual drawing/model revision. Current member values are trial inputs.");
+            if(dialog.ShowDialog(this)==DialogResult.OK&&dialog.AcceptedDiameters is { } bars)
+            {
+                Edit(m with{Diameters=string.Join(",",bars)});
+                _note.Text="Reviewed diameters transferred to editor only. Add or Update to commit schedule. Reviewed offsets and cuts stay in separate export; legacy spacing/confinement not approved.";
+            }
+        });
         ActionButton("Column / wall forces…", () =>
         {
             using var dialog = new DetailForceForm(_model);
             dialog.ShowDialog(this);
         });
+        if(model!=null) ActionButton("Connected joint capacities…",()=>{using var dialog=new ConnectedJointForm(model);dialog.ShowDialog(this);});
+        ActionButton("Full wall / web detailing…",()=>{using var dialog=new WallWebForm();dialog.ShowDialog(this);});
+        ActionButton("Grouped full wall assemblies…",()=>{using var dialog=new WallAssemblyGroupForm(_model);dialog.ShowDialog(this);});
+        ActionButton("Grouped confinement review…",()=>{using var dialog=new GroupedConfinementForm(_model);dialog.ShowDialog(this);});
+        if(model!=null) ActionButton("Connected confinement trial…",()=>{using var dialog=new ConnectedConfinementForm(model);dialog.ShowDialog(this);});
         ActionButton("New", () => Edit(new Member { Mark = $"C{_items.Count + 1}" }));
         ActionButton("Add", () => Commit(false));
         ActionButton("Update", () => Commit(true));
@@ -54,6 +70,13 @@ public sealed class ColumnScheduleForm : Form
         ActionButton("Save…", Save);
         ActionButton("Export schedule…", Export);
         ActionButton("Cage DXF…", ExportCage);
+        ActionButton("Selected BBS…", () =>
+        {
+            if (_editor.SelectedObject is not Member member) throw new InvalidOperationException("Select a column first.");
+            member.Validate();
+            using var form = new BarScheduleForm(member.Mark, BarScheduleForm.ColumnSeeds(member));
+            form.ShowDialog(this);
+        });
         var left = new SplitContainer { Dock = DockStyle.Left, Orientation = Orientation.Horizontal,
             Width = 355, Height = 600, SplitterDistance = 435 };
         left.Panel1.Controls.Add(_editor);
@@ -255,10 +278,10 @@ public sealed class ColumnScheduleForm : Form
             {
                 trial.Validate();
                 var c = trial.Layout();
-                string reviewText = trial.Round
+                string reviewText = c.Points.Select(p=>p.D).Distinct().Count()>1 ? "Mixed-diameter geometry only; confinement NOT CHECKED" : trial.Round
                     ? "Check spiral/circular confinement separately"
                     : DetailEngine.EvaluateColumnConfinement(trial.Width, trial.Depth, trial.HoopCover, trial.ConcreteFck, trial.TieFy,
-                        trial.Hoop, Math.Max(2, 2 + Math.Min(trial.Across - 2, trial.Down - 2)), c.EndSpacing, trial.Main).Summary;
+                        trial.Hoop, Math.Max(2, 2 + Math.Min(trial.Across - 2, trial.Down - 2)), c.EndSpacing, c.Points[0].D).Summary;
                 int i = grid.Rows.Add(dia, trial.HoopCover, $"{c.CoreB:g} × {c.CoreD:g}", $"{c.ClearX:F2}",
                     $"{c.ClearY:F2}", c.Ties, c.Levels.Length, $"{c.EndSpacing:F2}",
                     c.MidSpacing == 0 ? "—" : $"{c.MidSpacing:F2}", reviewText);
@@ -289,11 +312,11 @@ public sealed class ColumnScheduleForm : Form
         string clear = m.Round ? $"min clear {c.ClearX:F1}" : $"clear B / D {c.ClearX:F1} / {c.ClearY:F1}";
         double grossArea = m.Round ? Math.PI * m.Width * m.Width / 4.0 : m.Width * m.Depth;
         double rhoPct = 100.0 * c.MainArea / grossArea;
-        string codeLine = m.Round
+        string codeLine = c.Points.Select(p=>p.D).Distinct().Count()>1 ? $"ρ={rhoPct:F2}% • Mixed bar code/confinement review NOT CHECKED; use reviewed cage geometry." : m.Round
             ? $"ρ={rhoPct:F2}% (IS 456: 0.8%–4%). Verify spiral/hoop confinement and capacity shear."
             : $"ρ={rhoPct:F2}% ({(rhoPct is >= 0.8 and <= 4.0 ? "OK" : "CHECK 0.8-4%")}) • " +
               DetailEngine.EvaluateColumnConfinement(m.Width, m.Depth, m.HoopCover, m.ConcreteFck, m.TieFy,
-                  m.Hoop, Math.Max(2, 2 + Math.Min(m.Across - 2, m.Down - 2)), c.EndSpacing, m.Main).Summary;
+                  m.Hoop, Math.Max(2, 2 + Math.Min(m.Across - 2, m.Down - 2)), c.EndSpacing, c.Points[0].D).Summary;
         _note.Text = $"{m.Kind}  •  {c.Notation} = {c.MainArea:F1} mm²  •  {clear} mm  •  " +
             $"{c.Levels.Length} T{m.Hoop} hoops + {c.Ties} ties/level  •  hoop cover {m.HoopCover} mm.\r\n" + codeLine;
         int w = _drawing.Width, h = _drawing.Height;

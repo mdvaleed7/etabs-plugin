@@ -34,6 +34,19 @@ public partial class FluentHubWindow : Window
         ToolCardsPanel.SizeChanged += (_, e) => FitCardWidths(e.NewSize.Width);
         _initializing = false; RefreshModelTelemetry();
         Loaded += (_, _) => NativeWindowFit.FitInitialWindow(this);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+            {
+                if (_activeCategory == "Home")
+                    _categoryButtons.Single(b => (string)b.Tag == "Seismic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                TxtSearch.Focus(); TxtSearch.SelectAll(); e.Handled = true;
+            }
+            else if (e.Key == System.Windows.Input.Key.Escape && TxtSearch.IsKeyboardFocusWithin)
+            {
+                TxtSearch.Clear(); _categoryButtons.Single(b => (string)b.Tag == _activeCategory).Focus(); e.Handled = true;
+            }
+        };
 
         Closed += (_, _) =>
         {
@@ -176,18 +189,26 @@ public partial class FluentHubWindow : Window
         S("10  Base shear share", "Inspect signed pier forces and directional diagnostics; not automatic dual-system capacity.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 10)), "Results required");
         S("11  Wall density", "Audit wall geometry and reviewed directional area reference.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 11)));
         S("Diaphragm CM / CR", "Compare actual signed centre offsets and verified physical diaphragm geometry.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 0)));
+        S("Automatic seismic loads", "Preview and write reviewed IS 1893 equivalent-static forces with signed eccentricity.", () => OpenLiveForm(sap => new SeismicWriteForm(sap)), "Setup review");
+        S("Native seismic patterns", "Create IS 1893:2016 automatic patterns from reviewed ETABS templates.", () => OpenLiveForm(sap => new NativeSeismicForm(sap)), "Setup review");
+        S("Eccentricity overwrites", "Preview and write floor-wise eccentricity lengths to an exposed ETABS table.", () => OpenLiveForm(sap => new EccentricityWriteForm(sap)), "Setup review");
         AddTool("12  Wind loads", "Loads", loads, "Design studio, static storey forces or legacy JSON runner from one workflow.", OpenWindWorkflow, needsModel: false, scope: "Setup review");
         AddTool("13  Load combinations", "Loads", loads, "Review factors, directional cases, envelopes and scoped confirmation.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)), scope: "Setup review");
         AddTool("14  Loading diagrams", "Loads", loads, "Export selected floor and wall loads in DXF or printable sheets.", OpenLoadingDiagrams, scope: "Export");
         AddTool("Equivalent loads & thickness", "Loads", loads, "Inspect gravity cases, floor areas and equivalent storey loads.", () => OpenLiveForm(sap => new EquivalentLoadsForm(sap)), scope: "Results required");
-        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Plan local floor/wall meshes, retain geometry and read native analysis elements; no apply.", () => OpenLiveForm(sap => new MeshDesignerStudioForm(sap)));
+        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Preview manual rectangles or read local floor/wall meshes and native elements; no apply.", () => OpenWinForm(new MeshDesignerStudioForm(_sapModel)), false, "Preview");
         AddTool("Member selection & releases", "Model Tools", model, "Filter exact members and review releases before any confirmed action.", () => OpenLiveForm(sap => new MemberSelectionReleasesForm(sap)), scope: "Setup review");
+        AddTool("Model evidence review", "Model Tools", model, "Review mass overlap, effective modifiers, modal ratios and advisory base-shear scaling.", () => OpenWinForm(new ModelEvidenceReviewForm(_sapModel)), false, "Review only");
         AddTool("Model tables", "Model Tools", model, "Inspect available database tables with current model context.", () => OpenClassicWorkspace("Model Tables"));
         AddTool("15  RC beam detailing", "Detailing", detail, "Read demands and prepare review drawings and schedules.", () => OpenLiveForm(sap => new BeamPlanForm(sap)), scope: "Drafting aid");
         AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenWinForm(new ColumnScheduleForm(_sapModel)), false, "Drafting aid");
         AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenWinForm(new ConfinementWallStudioForm(_sapModel)), false, "Review only");
+        AddTool("Plan & joint detailing", "Detailing", detail, "View beam, column and wall plans and joint elevations; export schematic drawings.", () => OpenLiveForm(sap => new DetailPlanForm(sap)), scope: "Drafting aid");
+        AddTool("Bar bending schedule", "Detailing", detail, "Calculate reviewed bar lengths, quantities and mass.", () => OpenWinForm(new BarScheduleForm()), false, "Drafting aid");
         AddTool("Tall-building code review", "Advanced", advanced, "Select Indian, US or Eurocode basis inside the studio; results remain scope-limited.", () => OpenWinForm(new TallBuildingStudioForm(_sapModel)), false, "Review only");
         AddTool("Construction sequence", "Advanced", advanced, "Build and inspect pours, finishes and occupancy calendar.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 18)));
+        AddTool("Staged setup writes (native NOT CHECKED)", "Advanced", advanced, "Existing reviewed staged setup creation; native assignments not qualified.", () => OpenLiveForm(sap => new StagedConstructionForm(sap)), scope: "Setup review");
+        AddTool("Staged case and material plan", "Advanced", advanced, "Review groups, concrete ageing/creep/shrinkage and staged loads; paired export only.", () => OpenLiveForm(sap => new StagedConstructionPlanForm(sap)));
         AddTool("Differential shortening", "Advanced", advanced, "Compare reviewed analysed stages.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 17)), scope: "Results required");
         AddTool("Time-dependent axial shortening", "Advanced", advanced, "Review assumed creep, shrinkage and shortening parameters.", () => OpenWinForm(new AxialShorteningStudioForm()), false, "Review only");
         AddTool("Slab screening", "Advanced", advanced, "Review preliminary sizing, inputs and separately guarded assignments.", () => OpenClassicWorkspace("Slab Screening"), false, "Review only");
@@ -309,7 +330,8 @@ public partial class FluentHubWindow : Window
         foreach (var (card, cat, meta, open, needsModel) in _toolCards)
         {
             bool catOk = !home && string.Equals(cat, _activeCategory, StringComparison.OrdinalIgnoreCase);
-            bool textOk = q.Length == 0 || meta.Contains(q, StringComparison.OrdinalIgnoreCase);
+            bool textOk = q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .All(term => meta.Contains(term, StringComparison.OrdinalIgnoreCase));
             card.Visibility = catOk && textOk ? Visibility.Visible : Visibility.Collapsed;
             if (catOk && textOk) shown++;
             open.IsEnabled = !needsModel || _sapModel != null;

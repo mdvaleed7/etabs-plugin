@@ -41,7 +41,13 @@ internal sealed class TallBoundStudyForm : Form
                 grid.DataSource=result.Envelopes.ToArray();state.Text=result.Status+" – "+result.Reason;
             }catch(Exception ex){state.Text="NOT CHECKED – "+ex.Message;}
         };
-        top.Controls.AddRange([scope,template,import]);Controls.Add(grid);Controls.Add(note);Controls.Add(top);Controls.Add(state);
+        top.Controls.AddRange([scope,template,import]);
+        if(jurisdiction==TallCodeJurisdiction.Indian_IS16700)
+        {
+            var plan=new Button{Text="Build exact IS podium/backstay paired plan…",AutoSize=true};plan.Click+=(_,_)=>{using var dialog=new IsBackstayBoundPlanForm();dialog.ShowDialog(this);};top.Controls.Add(plan);
+            scope.SelectedIndexChanged+=(_,_)=>plan.Enabled=Kind()==TallSensitivityKind.PodiumBackstay;
+        }
+        Controls.Add(grid);Controls.Add(note);Controls.Add(top);Controls.Add(state);
         RefreshPlan();UiTheme.Apply(this);
     }
 }

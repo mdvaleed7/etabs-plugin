@@ -5,6 +5,68 @@ namespace CSiNET8PluginExample1;
 
 internal static class ModelAssignmentReview
 {
+    internal static DataTable NamedMassEvidence(cSapModel model)
+    {
+        var t=EccentricityWriteForm.ReadTable(model,"Mass Source Definition");int p=Array.IndexOf(t.Fields,"LoadPattern");
+        if(p<0)throw new InvalidDataException("Missing mass pattern field.");
+        var weights=new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
+        foreach(string name in t.Rows.Select(r=>r[p]).Where(s=>s.Length>0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            double self=0;ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(name,ref self),"Read self weight "+name);
+            weights.Add(name,self);
+        }
+        return NamedMassReview.Review(t.Fields,t.Rows,weights);
+    }
+    internal static DataTable EffectiveModifiers(cSapModel model)
+    {
+        var raw = Modifiers(model);
+        string[] frame = ["A","As2","As3","J","I22","I33","Mass","Weight"];
+        string[] shell = ["F11","F22","F12","M11","M22","M12","V13","V23","Mass","Weight"];
+        var rows = raw.AsEnumerable().Select(r => {
+            string Text(string field) => Convert.ToString(r[field]) ?? "";
+            string scope = Text("Scope");
+            return new TallAuditMath.ModRow(scope,Text("Name"),Text("Section"),Text("Auto select"),Text("Read notes"),
+                (scope.StartsWith("Frame",StringComparison.Ordinal) ? frame : shell).Select(f=>TallLiveEvidence.Parse(r[f])).ToArray());
+        });
+        var result = new DataTable("Effective modifier review");
+        foreach (string name in new[] {"Scope","Object","Status","Section x object factors","Review"}) result.Columns.Add(name);
+        foreach (var row in TallAuditMath.Effective(rows))
+            result.Rows.Add(row.Scope,row.Name,row.Status,row.Effective == null ? "" :
+                string.Join("; ",(row.Scope=="Frame object"?frame:shell).Zip(row.Effective,(k,v)=>$"{k}={v:G8}")),row.Note);
+        return result;
+    }
+
+    internal static DataTable MassEvidence(cSapModel model)
+    {
+        var table = Review(model, "Mass-source self-weight review");
+        foreach (string c in new[] { "Pattern", "Mass factor", "Self-weight multiplier", "Evidence" }) table.Columns.Add(c);
+        bool elements = false, added = false, loads = false;
+        int count = 0;
+        string[] names = [];
+        double[] factors = [];
+        if (model.PropMaterial.GetMassSource_1(ref elements, ref added, ref loads, ref count, ref names, ref factors) != 0 ||
+            count < 0 || count > 10000 || count > 0 && (names?.Length != count || factors?.Length != count))
+            throw new InvalidDataException("Mass-source flags or terms unavailable.");
+        List<TallAuditMath.MassTerm> terms = [];
+        for (int i = 0; i < count; i++)
+        {
+            double selfWeight = double.NaN;
+            if (string.IsNullOrWhiteSpace(names[i]) || model.LoadPatterns.GetSelfWTMultiplier(names[i], ref selfWeight) != 0)
+                throw new InvalidDataException("Cannot read self-weight for a mass-source pattern.");
+            terms.Add(new(names[i], factors[i], selfWeight));
+        }
+        var review = TallAuditMath.ReviewMass(elements, added, loads, terms);
+        table.Rows.Add("(unnamed API source)", "", "", review.Valid
+            ? $"Elements={elements}; added={added}; loads={loads}. {review.Message}"
+            : "NOT CHECKED: " + review.Message);
+        foreach (var term in terms)
+            table.Rows.Add(term.Pattern, term.Factor, term.SelfWeightMultiplier,
+                review.Valid && review.PossibleDoubleCount && term.Factor > 0 && term.SelfWeightMultiplier != 0
+                    ? "REVIEW: possible overlap" : "Observed term only");
+        table.Rows.Add("(scope)", "", "", "Named source and case association, total mass and joint mass distribution require separate verification.");
+        return table;
+    }
+
     private static DataTable Review(cSapModel model, string title)
     {
         var table = new DataTable(title);

@@ -111,7 +111,7 @@ internal sealed partial class SetupReviewForm
 
     private void Mass()
     {
-        _note.Text = "Inspect named mass definitions or edit the single ETABS mass source. Enter factors in the blue column and use zero to exclude a pattern. Check self-weight and roof live load separately.";
+        _note.Text = "Inspect named mass definitions or use the named-source editor. The quick editor supports one source. Check self-weight and roof live load separately.";
         var element = Toggle("Element mass");
         var added = Toggle("Added mass");
         MassSettings? initial = null;
@@ -128,6 +128,9 @@ internal sealed partial class SetupReviewForm
         }
         string source = "";
         Command("View named definitions", () => Present(ModelAssignmentReview.Mass(_model), "Current mass definitions."));
+        Command("Edit named sources…", () => { using var f=new NamedMassSourceForm(_model);f.ShowDialog(this); });
+        Command("Review self-weight overlap", () => Present(ModelAssignmentReview.MassEvidence(_model),
+            "Read-only unnamed source evidence. Confirm the source used by each case and reconcile total mass."));
         Command("Read editable factors", () =>
         {
             initial = null;

@@ -18,11 +18,12 @@ internal sealed class DetailBeamForm : Form
     };
     private readonly Dictionary<string, (BeamInput Beam, Trial Trial)> _drawings = [];
     private readonly string[] _line;
+    private readonly Dictionary<string,MixedBeamBbsReview.MemberSheet> _mixed=[];
     private readonly PictureBox _canvas = new() { Dock = DockStyle.Fill, BackColor = Color.White };
     private readonly Label _notice = new() { Dock = DockStyle.Top, Height = 50, ForeColor = Color.Maroon, Padding = new(6) };
     private readonly CheckBox _axon = new() { AutoSize = true, Text = "3D cage", Margin = new(15, 8, 0, 0) };
 
-    internal DetailBeamForm(string story, List<BeamInput> items, Dictionary<string, string> failed, bool continuous = false)
+    internal DetailBeamForm(string story, List<BeamInput> items, Dictionary<string, string> failed, bool continuous = false,string? modelReference=null,BeamDrawingPackage.Plan? package=null)
     {
         _line = continuous ? items.Select(b => b.Mark).ToArray() : [];
         Text = $"Beam reinforcement trials • {story}";
@@ -59,7 +60,7 @@ internal sealed class DetailBeamForm : Form
         }
         void Clear()
         {
-            _drawings.Clear();
+            _drawings.Clear();_mixed.Clear();
             _schedule.Clear();
             _canvas.Invalidate();
             _notice.Text = "Inputs changed. Recalculate to refresh the schedule and drawings.";
@@ -76,6 +77,7 @@ internal sealed class DetailBeamForm : Form
                 catch (InvalidDataException ex)
                 {
                     _notice.Text = $"Line unavailable • {ex.Message}";
+                    foreach(var member in items)_schedule.Rows.Add(member.Mark,"Unavailable","","","",ex.Message);
                     return;
                 }
             }
@@ -111,8 +113,40 @@ internal sealed class DetailBeamForm : Form
         }
         props.PropertyValueChanged += (_, _) => Clear();
         Button("Calculate trials", Recalculate);
+        Button("Selected BBS…", () =>
+        {
+            if (!Selected(out var selected)) throw new InvalidOperationException("Select a beam with a trial first.");
+            using var form = new BarScheduleForm(selected.Beam.Mark, BarScheduleForm.BeamSeeds(selected.Beam, selected.Trial));
+            form.ShowDialog(this);
+        });
         Button("Export schedule…", () => ScheduleExport.Save(this, _schedule));
         Button(continuous ? "Line DXF…" : "Selected cage DXF…", ExportDxf);
+        Button("Reviewed longitudinal detail…",()=>
+        {
+            if(!Selected(out var selected))throw new InvalidOperationException("Select a calculated trial.");
+            var members=_line.Length>0?_line.Select(mark=>_drawings[mark]).ToArray():[selected];
+            using var dialog=new BeamLongitudinalForm(members,modelReference??story,package);dialog.ShowDialog(this);
+        });
+        Button("Mixed / multilayer trial…",()=>
+        {
+            if(_grid.CurrentRow?.Cells[0].Value is not string mark)throw new InvalidOperationException("Select a source member row.");
+            var member=items.Single(b=>b.Mark==mark);
+            int? link=_drawings.TryGetValue(mark,out var trial)?trial.Trial.Link:null;
+            using var dialog=new MultiLayerBeamForm(member,_input,modelReference??story,link);if(dialog.ShowDialog(this)==DialogResult.OK&&dialog.AcceptedBbs!=null){_mixed[mark]=dialog.AcceptedBbs;_notice.Text=$"{_mixed.Count} mixed BBS member(s) accepted; capture each selected group member before export."; }
+        });
+        Button("Mixed selected-group BBS ZIP…",()=>
+        {
+            if(_grid.CurrentRow?.Cells[0].Value is not string mark)throw new InvalidOperationException("Select a member.");
+            var marks=_line.Length>0?_line:[mark];
+            if(marks.Any(m=>!_mixed.ContainsKey(m)))throw new InvalidOperationException("Review and accept mixed BBS separately for every selected group member first.");
+            using var d=new SaveFileDialog{Filter="Mixed grouped review ZIP|*.zip",FileName="mixed-selected-group-bbs.zip"};if(d.ShowDialog(this)!=DialogResult.OK)return;
+            string temp=Path.Combine(Path.GetDirectoryName(d.FileName)!,Path.GetRandomFileName());try{if(!Path.GetExtension(d.FileName).Equals(".zip",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Use ZIP extension.");using(var f=File.Create(temp))MixedBeamBbsReview.Package(f,marks.Select(m=>_mixed[m]).ToArray(),package);File.Move(temp,d.FileName,true);}finally{File.Delete(temp);}
+        });
+        Button("Reviewed continuous / lap option…",()=>
+        {
+            if(package==null||_line.Length<2||_line.Any(m=>!_mixed.ContainsKey(m)))throw new InvalidOperationException("Select exact continuous beam line and accept reviewed mixed BBS for every member first.");
+            using var dlg=new BeamContinuityForm(_line.Select(m=>_mixed[m]).ToArray(),package);dlg.ShowDialog(this);
+        });
         tools.Controls.Add(_axon);
         Shown += (_, _) => Recalculate();
     }
@@ -123,31 +157,9 @@ internal sealed class DetailBeamForm : Form
     // All drawing coordinates in mm. Longitudinal bars stop at zone boundaries for visual comparison only.
     private static IEnumerable<Line> Lines(BeamInput b, Trial t, bool skipStart)
     {
-        double offset = t.Cover + t.Link;
-        foreach (bool top in new[] { true, false })
-        {
-            Face f = top ? t.Top : t.Bottom;
-            for (int i = -1; i < t.Zones.Length; i++)
-            {
-                var bars = i < 0 ? f.Through : f.Extra[i];
-                double inset = offset + bars.D / 2d;
-                double z = inset + (i < 0 ? 0 : f.Through.D + t.Gap);
-                if (top) z = b.Depth - z;
-                for (int k = 0; k < bars.N; k++)
-                {
-                    double y = bars.N == 1 ? b.Width / 2 : inset + (b.Width - 2 * inset) * k / (bars.N - 1);
-                    yield return new(new(i < 0 ? 0 : t.Zones[i].Start, y, z),
-                        new(i < 0 ? b.Length : t.Zones[i].End, y, z), i < 0 ? "THROUGH" : "EXTRA");
-                }
-            }
-        }
-        foreach (double z in t.SideLevels)
-        {
-            double side = offset + t.Side.D / 2d;
-            foreach (double y in new[] { side, b.Width - side })
-                yield return new(new(0, y, z), new(b.Length, y, z), "SIDE");
-        }
-        var a = t.Cover + t.Link / 2d;
+        Point3 P(BeamCageReview.P3 p)=>new(p.X,p.Y,p.Z);
+        foreach(var bar in BeamCageReview.Bars(b,t))
+            yield return new(P(bar.A),P(bar.B),bar.Group.EndsWith("_THROUGH")?"THROUGH":bar.Group.EndsWith("_EXTRA")?"EXTRA":"SIDE");
         for (int i = 0; i < t.Zones.Length; i++)
         {
             var zone = t.Zones[i];
@@ -156,13 +168,7 @@ internal sealed class DetailBeamForm : Form
             {
                 if (skipStart && (b.Reversed ? i == 2 && j == spaces : i == 0 && j == 0)) continue;
                 double x = zone.Start + j * (zone.End - zone.Start) / spaces;
-                foreach (double z in new[] { a, b.Depth - a })
-                    yield return new(new(x, a, z), new(x, b.Width - a, z), "LINK");
-                for (int k = 0; k < t.Legs; k++)
-                {
-                    double y = a + (b.Width - 2 * a) * k / (t.Legs - 1);
-                    yield return new(new(x, y, a), new(x, y, b.Depth - a), "LINK");
-                }
+                foreach(var line in BeamCageReview.LinkAt(b,t,x))yield return new(P(line.A),P(line.B),line.Group);
             }
         }
     }

@@ -25,9 +25,16 @@
     <Compile Include="..\..\DetailEngine.cs" Link="DetailEngine.cs" />
     <Compile Include="..\..\BeamPlanNumbering.cs" Link="BeamPlanNumbering.cs" />
     <Compile Include="..\..\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
+    <Compile Include="..\..\PlanUnderlay.cs" Link="PlanUnderlay.cs" />
+    <Compile Include="..\..\CadUnderlay.cs" Link="CadUnderlay.cs" />
+    <Compile Include="..\..\WallDensityGeometry.cs" Link="WallDensityGeometry.cs" />
+    <Compile Include="../../FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs" />
+    <Compile Include="..\..\SignedShearPartition.cs" Link="SignedShearPartition.cs" />
+    <Compile Include="..\..\NamedMassReview.cs" Link="NamedMassReview.cs" />
     <Compile Include="..\..\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
     <Compile Include="..\..\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
     <Compile Include="..\..\ReportEvidence.cs" Link="ReportEvidence.cs" />
+    <Compile Include="..\..\ReportDrawing.cs" Link="ReportDrawing.cs" />
     <Compile Include="..\..\ReviewSheets.cs" Link="ReviewSheets.cs" />
     <Compile Include="..\..\ResultReview.cs" Link="ResultReview.cs" />
     <Compile Include="..\..\GeometricTopologyAnalyzer.cs" Link="GeometricTopologyAnalyzer.cs" />
@@ -57,4 +64,8 @@
   <ItemGroup><Compile Include="..\..\Issued2025Review.cs" Link="Issued2025Review.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\..\GlobalModalReview.cs" Link="GlobalModalReview.cs" /></ItemGroup>
   <ItemGroup><Compile Include="..\..\DiaphragmEvidenceMath.cs" Link="DiaphragmEvidenceMath.cs" /></ItemGroup>
+<ItemGroup><Compile Include="../../ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../ReportCapture.cs" Link="ReportCapture.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../DriftEvidence.cs" Link="DriftEvidence.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
 </Project>

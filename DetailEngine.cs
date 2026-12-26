@@ -124,7 +124,7 @@ internal static class DetailEngine
         internal double LinkStep(int i) => (Zones[i].End - Zones[i].Start) / Spaces(i);
     }
 
-    private static Zone[] Envelopes(BeamInput beam)
+    internal static Zone[] Envelopes(BeamInput beam)
     {
         double length = beam.Length;
         if (!double.IsFinite(beam.Width + beam.Depth + length) || beam.Width <= 0 || beam.Depth <= 0 ||

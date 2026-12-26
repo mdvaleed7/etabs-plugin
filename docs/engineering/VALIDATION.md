@@ -1,3 +1,47 @@
+# Recovery increment 6, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Named-source fixtures flag element and load self-weight overlap and reject duplicate patterns. Native table schema and case assignment remain unverified.
+
+# Recovery increment 5, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Signed shear fixtures check cancellation, bottom-face projection, duplicate rejection and mismatched steps. Native ETABS signs, roster coverage and equilibrium remain unverified.
+
+# Recovery increment 4, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Floor-union, opening and centered wall overlap fixtures passed. Triple intersections are held. ETABS geometry readback and engineering applicability remain unverified.
+
+# Recovery increment 3, 2026-12-25
+
+Release build and COM-independent smoke tests passed. Drift fixtures check signed governing joints, missing and coincident matches, and held nonconcurrent results. Native ETABS result selection remains untested.
+
+# Recovery increment 2, 2026-12-25
+
+Release build and COM-independent smoke tests passed. DXF fixtures check omitted entities, explicit units, rotation, rejection of a scale mismatch and DXF/HTML overlay output. Actual CAD import and interactive alignment remain untested.
+
+# Recovery increment 1, 2026-12-25
+
+Release build passed with zero warnings and errors. `--detail-report-offline` and the COM-independent smoke suite passed. New checks reject conflicting result/input model provenance, verify drawing inclusion and bundle digests, and check local image materialization for Word. No Word or ETABS runtime was used. See [recovery checklist](RECOVERY_CHECKLIST.md).
+
+# StructDesk parity follow-up, 2026-12-25
+
+The Release plugin build passed against ETABS 24 with zero warnings and errors.
+The StructDesk offline suite passed 60 checks, and the COM-independent smoke
+suite passed. New fixtures cover split and batched pours, finish and occupancy
+events, material-table preservation, staged combination factors, two-point
+underlay rotation, typical-floor grouping and named mass source edits. Existing DXF geometry and load
+regressions also passed.
+
+No ETABS session was attached or modified. Native table imports, staged case
+creation, geometry modification, result readback, PDF conversion and actual
+printed output remain unverified on a live model. Full end-to-end parity and
+engineering approval remain unestablished.
+
+# StructDesk reference review validation
+
+The ETABS Helper Release build completed with 0 warnings and 0 errors against the local ETABS 24 API. The COM-independent smoke suite passed, including signed 7.8.2 eccentricity candidates and overflow rejection. The WPF hub offline suite passed 41 checks, including multi-word search. No ETABS session was attached or modified. The mass-source and diaphragm reads remain compile-checked only in this change.
+
+See [reference review](STRUCTDESK_REFERENCE_REVIEW.md) for sources, assumptions and unqualified workflows.
+
 # Current source-development preview validation (2026-12-24)
 
 This snapshot supersedes earlier broad feature and compliance wording. It is NOT FOR CONSTRUCTION and is not a production release. Twenty reference workflows are represented; no complete end-to-end reference parity row is qualified.
@@ -164,3 +208,16 @@ Peak summaries keep one original row for each component and case group. Do not c
 **Slab identity.** Both plugins failed the same overwrite fixture before the change. Both now pass SlabChecks.cs and all five existing wind comparisons; both root builds passed against ETABS 24. The smoke project links the production updater to a simulated case-insensitive CSI property table, not a live model. Seed two existing M40 sections at 180 and 190 mm. Four panels (200/M25, 200/M30, 200.4/M25, 200/M25) must create exactly three new definitions, preserve both originals and reuse the first assignment. Check changed cached definitions, list/write failures, retry, absent material, invalid thickness and unknown units. Independently, 304.8 mm = 30.48 cm = 0.3048 m = 12 in = 1 ft (absolute tolerance 1e-10 in display units).
 
 Interface invariant only; no load case, code edition or amendment involved. No live round trip, concurrency, rollback, analysis or design approval tested. Wind comparisons are not independent standard validation.
+
+## StructDesk reference integration, 2026-12-25
+
+- ETABS Helper Release build against the local ETABS 24 API passed with zero warnings and errors.
+- The COM-independent engineering smoke program passed. The mesh suite passed 10 checks, hub/setup passed 41, and the typed-result and detail/report suites passed. These include manual opening geometry and CSI release-pattern rejection fixtures.
+- Native release assignment is compiled against the installed API and requires an unlocked model, reviewed local axes, explicit confirmation and readback. It has not been exercised in ETABS. No ETABS session, analysis, save or model modification was performed in this pass.
+- Eccentricity proposals and evidence tables are review outputs. Static auto-seismic, floor override and staged construction write parity remain incomplete. See the [coverage table](STRUCTDESK_PARITY.md).
+
+# Seismic, staged construction and detailing update
+
+Release build against ETABS 24 succeeded with zero warnings and errors. The 31 offline `--structdesk-offline` checks cover signed force distribution, stage input rejection, table preservation, multiple overwrite rows, bar quantities, joint bar coordinates and form initialization. The hub suite passed 41 navigation/setup checks across 38 routes. The detail/report and COM-independent wind and engineering smoke suites passed.
+
+No ETABS instance was attached. Native seismic and eccentricity table imports, staged cases, geometry reads and output readback remain unverified in ETABS. Run these on a saved, disposable model before production use. The tools never automatically unlock, save or analyse the model.

@@ -31,9 +31,39 @@ internal static class SeismicReviewChecks
             Near((double)period.Rows[1]["Comparison period (s)"], .36), "frame and general periods");
         Check(Periods(60, 9, 16, 0, 4, walls, []).Rows[0].IsNull("Comparison period (s)"), "missing tall modal result");
         var density = Density(walls, 100, 4, 2, "III").Summary;
-        Check(Near((double)density.Rows[0]["Density (%)"], 1) && Near((double)density.Rows[1]["Density (%)"], 0),
+        static bool GeometryNear(double a,double b)=>Math.Abs(a-b)<1e-6;
+        Check(GeometryNear((double)density.Rows[0]["Density (%)"], 1) && GeometryNear((double)density.Rows[1]["Density (%)"], 0),
             "projected wall areas");
+        var square=new (double X,double Y)[]{(0,0),(2,0),(2,2),(0,2)};
+        var shifted=new (double X,double Y)[]{(1,0),(3,0),(3,2),(1,2)};
+        var hole=new (double X,double Y)[]{(1,0),(2,0),(2,1),(1,1)};
+        Check(GeometryNear(CSiNET8PluginExample1.WallDensityGeometry.FloorArea([(square,false),(shifted,false),(hole,true)]),5),
+            "overlapping floors unioned before opening subtraction");
+        var crossed=new Wall[]{new("X",4,0,.2,-2,0),new("Y",0,2,.2,0,0)};
+        var owned=CSiNET8PluginExample1.WallDensityGeometry.OwnedAreas(crossed);
+        Check(GeometryNear(owned[0],.79)&&GeometryNear(owned[1],.39),"centered wall overlap shared once");
+        try{CSiNET8PluginExample1.WallDensityGeometry.OwnedAreas([crossed[0],crossed[1],crossed[0] with{Name="Duplicate"}]);
+            Check(false,"triple overlap accepted");}catch(InvalidDataException){}
+        var shear=CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","0",40),
+            new("C2",false,"EQ","0",-10),new("P1",true,"EQ","0",-15)]);
+        Check(shear==(30d,-15d,15d,0d)&&CSiNET8PluginExample1.SignedShearPartition.BottomFrame(10,5,.6,.8,1)==-10,
+            "signed concurrent shear and bottom face projection");
+        try{CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","1",15)]);
+            Check(false,"different shear step accepted");}catch(InvalidDataException){}
+        try{CSiNET8PluginExample1.SignedShearPartition.Sum("EQ","0",15,[new("C1",false,"EQ","0",10),new("c1",false,"EQ","0",5)]);
+            Check(false,"duplicate shear member accepted");}catch(InvalidDataException){}
+        string[] massFields=["Name","IsDefault","IncLateral","IncVertical","LumpMass","SourceSelf","SourceAdded","SourceLoads","MoveMass","RatioX","RatioY","LoadPattern","Multiplier"];
+        string[][] massRows=[["M1","Yes","Yes","No","Yes","Yes","No","Yes","No","1","1","DEAD","1"],
+            ["M2","No","Yes","No","Yes","No","No","Yes","No","1","1","LIVE","0.25"]];
+        var massReview=CSiNET8PluginExample1.NamedMassReview.Review(massFields,massRows,new Dictionary<string,double>{{"DEAD",1},{"LIVE",0}});
+        Check(massReview.Rows[0]["Review"].ToString()!.Contains("overlaps")&&massReview.Rows[1]["Review"].ToString()=="Observed only",
+            "named mass self-weight overlap and separate factors");
+        try{CSiNET8PluginExample1.NamedMassReview.Review(massFields,[massRows[0],massRows[0]],new Dictionary<string,double>{{"DEAD",1}});
+            Check(false,"duplicate mass term accepted");}catch(InvalidDataException){}
         Check(Eccentricity(-1, 10) == (-2, -.5, 2) && Eccentricity(0, 10) == (.5, -.5, .5), "signed eccentricity");
+        Check(Eccentricity(2, 20) == (4, 1, 4) && Eccentricity(-2, 20) == (-4, -1, 4), "transverse eccentricity candidates");
+        try { Eccentricity(double.MaxValue, 20); throw new Exception("Overflowing eccentricity accepted."); }
+        catch (InvalidDataException) { }
         Check(Extents([(-6, 1), (-2, 1), (-2, 8)]) == (4d, 7d) && Extents([]) == (0d, 0d),
             "assigned point spans, missing geometry");
         Check(GlobalMode([0, 1, 0, -1, 0, 0, 0, 0, 1], 3, -2, 0) == (2d, 3d), "rotated joint mode shape");
@@ -46,10 +76,20 @@ internal static class SeismicReviewChecks
         catch (InvalidDataException) { }
         Motion[] upper = [new("A", 1, 0, -.005), new("B", 1, 10, .01)];
         Motion[] lower = [new("C", 1, 0, .003)];
-        var drift = Drifts([("Base", 0), ("L1", 4)], [("Base", "EQ", lower), ("L1", "EQ", upper)], 250, 250);
-        Check(Near((double)drift.Rows[0]["Peak Δ|u| (mm)"], 2) &&
-            Near((double)drift.Rows[0]["Peak |Δu| (mm)"], 8), "opposing signed displacements");
-        Check(drift.Rows[0]["Review"].ToString()!.Contains("1 unmatched"), "unmatched drift joints");
+        var drift=Drifts([("Base",0),("L1",4)],[("Base","EQ",lower),("L1","EQ",upper)],250,250,"EQ",true);
+        Check(drift.Rows[0].IsNull("Peak Δ|u| (mm)")&&drift.Rows[0].IsNull("Peak |Δu| (mm)")&&
+            drift.Rows[0]["Review"].ToString()!.Contains("1 unmatched upper"),"incomplete upper/lower held");
+        Motion[] pairedLower=[lower[0],new Motion("D",1,10,.009)];
+        var complete=Drifts([("Base",0),("L1",4)],[("Base","EQ",pairedLower),("L1","EQ",upper)],250,250,"EQ",true);
+        Check(Near((double)complete.Rows[0]["Peak Δ|u| (mm)"],2)&&Near((double)complete.Rows[0]["Peak |Δu| (mm)"],8),"complete opposing signed displacements");
+        Check((string)complete.Rows[0]["Signed governing upper"]=="A"&&(string)complete.Rows[0]["Signed governing lower"]=="C"&&
+            Near((double)complete.Rows[0]["Signed Δu (mm)"],-8),"signed governing joint witness");
+        var held=Drifts([("Base",0),("L1",4)],[("Base","EQ",pairedLower),("L1","EQ",upper)],250,250);
+        Check(held.Rows[0].IsNull("Peak |Δu| (mm)"),"nonconcurrent drift held");
+        var ambiguous=Drifts([("Base",0),("L1",4)],[("Base","EQ",new Motion[]{lower[0],lower[0] with{Name="D"}}),("L1","EQ",upper)],250,250,"EQ",true);
+        Check(ambiguous.Rows[0].IsNull("Peak |Δu| (mm)"),"coincident lower joints held");
+        var offset=Drifts([("Base",0),("L1",4)],[("Base","EQ",new Motion[]{lower[0] with{X=1.01},pairedLower[1]}),("L1","EQ",upper)],250,250,"EQ",true);
+        Check(offset.Rows[0].IsNull("Peak |Δu| (mm)"),"nearby joints are not vertical matches under strict default");
         var torsion = Torsion([("L1", "EQ", upper)], modes, true, true, 1.5);
         Check(Near((double)torsion.Rows[0]["Max / min"], 2) &&
             Near((double)torsion.Rows[0]["Max / average"], 4d/3), "paired torsion");

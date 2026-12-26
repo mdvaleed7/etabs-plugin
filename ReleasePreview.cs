@@ -38,4 +38,10 @@ internal static class ReleasePreview
         if(candidateI)Change(i);if(candidateJ)Change(j);
         return(i,j);
     }
+    internal static void ValidateAssignment(bool[] i,bool[] j)
+    {
+        if(i.Length!=6||j.Length!=6||Enumerable.Range(0,4).Any(n=>i[n]&&j[n])||
+           (i[4]&&j[4]&&(i[2]||j[2]))||(i[5]&&j[5]&&(i[1]||j[1])))
+            throw new InvalidOperationException("This release pattern is identified as unstable by CSI.");
+    }
 }

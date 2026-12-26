@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace CSiNET8PluginExample1
 {
     internal static class WordReportExporter
     {
-        public static void Save(string destination, string html)
+        public static void Save(string destination, string html,IReadOnlyList<ReportDrawing>? drawings=null)
         {
             var wordType = Type.GetTypeFromProgID("Word.Application")
                 ?? throw new InvalidOperationException("Word and PDF export require desktop Microsoft Word. Choose HTML to export without Word.");
@@ -19,10 +20,11 @@ namespace CSiNET8PluginExample1
             };
             string input = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.html");
             string output = Path.Combine(Path.GetDirectoryName(destination)!, $"{Guid.NewGuid():N}{extension}");
+            var images = new List<string>();
             try
             {
-                File.WriteAllText(input, html, Encoding.UTF8);
-                ConvertReport(wordType, input, output, format);
+                File.WriteAllText(input, LocalImages(html,input,images), Encoding.UTF8);
+                ConvertReport(wordType,input,output,format,drawings??[]);
                 if (new FileInfo(output).Length == 0)
                     throw new IOException("Word created an empty report.");
                 File.Move(output, destination, overwrite: true);
@@ -31,10 +33,46 @@ namespace CSiNET8PluginExample1
             {
                 File.Delete(input);
                 File.Delete(output);
+                foreach (string image in images) File.Delete(image);
             }
         }
 
-        private static void ConvertReport(Type wordType, string input, string output, int format)
+        // Word's HTML importer handles local image files more reliably than data URLs.
+        internal static string LocalImages(string html, string prefix, List<string> files) =>
+            Regex.Replace(html, @"(?<=src="")data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)(?="")", match =>
+            {
+                string path = prefix + "." + files.Count + (match.Groups[1].Value == "png" ? ".png" : ".jpg");
+                files.Add(path);
+                File.WriteAllBytes(path, Convert.FromBase64String(match.Groups[2].Value));
+                return new Uri(path).AbsoluteUri;
+            });
+
+        private static void InsertDrawing(dynamic document,ReportDrawing drawing)
+        {
+            string temporary=Path.Combine(Path.GetTempPath(),$"helper-report-{Guid.NewGuid():N}.png");
+            dynamic? range=null,find=null,shapes=null,picture=null,page=null;
+            try
+            {
+                File.WriteAllBytes(temporary,drawing.Bytes());
+                range=document.Content;find=range.Find;
+                find.ClearFormatting();
+                bool found=find.Execute(FindText:drawing.Marker,MatchCase:true,MatchWildcards:false,Forward:true,Wrap:0);
+                if(!found)throw new InvalidOperationException("Word drawing marker missing; export aborted before saving.");
+                range.Text="";range.Collapse(1);
+                shapes=document.InlineShapes;
+                picture=shapes.AddPicture(temporary,LinkToFile:false,SaveWithDocument:true,Range:range);
+                page=document.PageSetup;double max=(double)page.PageWidth-(double)page.LeftMargin-(double)page.RightMargin;
+                if(max>0&&(double)picture.Width>max){picture.LockAspectRatio=-1;picture.Width=(float)max;}
+            }
+            finally
+            {
+                foreach(object? value in new object?[]{page,picture,shapes,find,range})
+                    if(value!=null&&Marshal.IsComObject(value))Marshal.FinalReleaseComObject(value);
+                File.Delete(temporary);
+            }
+        }
+
+        private static void ConvertReport(Type wordType, string input, string output, int format,IReadOnlyList<ReportDrawing> drawings)
         {
             dynamic word = Activator.CreateInstance(wordType)!;
             dynamic? documents = null, document = null;
@@ -45,6 +83,7 @@ namespace CSiNET8PluginExample1
                 documents = word.Documents;
                 document = documents.Open(input, ConfirmConversions: false, ReadOnly: true,
                     AddToRecentFiles: false, Visible: false);
+                foreach(var drawing in drawings)InsertDrawing(document,drawing);
                 document.SaveAs2(output, FileFormat: format, AddToRecentFiles: false);
             }
             finally

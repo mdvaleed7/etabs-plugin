@@ -123,6 +123,7 @@ internal sealed class TallBuildingStudioForm : Form
         var btnExtract = MakeButton("Read from ETABS 24", Color.FromArgb(24, 98, 62), Color.White);
         btnExtract.Enabled = _model != null;
         var btnModifiers = MakeButton("Stiffness Modifiers…", Color.White, Color.FromArgb(24, 58, 93));
+        var btnIsStability = MakeButton("IS stability / overturning / sliding…", Color.White, Color.FromArgb(24, 58, 93));
         btnModifiers.Enabled = true;
         var btnExportSchedule = MakeButton("Export Schedule / Add to Report…", Color.White, Color.FromArgb(24, 58, 93));
         var btnExportAudit = MakeButton("Export Audit Report (HTML/DOCX/PDF)…", Color.White, Color.FromArgb(24, 58, 93));
@@ -133,6 +134,7 @@ internal sealed class TallBuildingStudioForm : Form
         topBar.Controls.Add(new Label { Text = "Modifier tier:", AutoSize = true, Margin = new Padding(8, 7, 2, 2) });
         topBar.Controls.Add(_modTier);
         topBar.Controls.Add(btnModifiers);
+        topBar.Controls.Add(btnIsStability);
         topBar.Controls.Add(btnExportSchedule);
         topBar.Controls.Add(btnExportAudit);
         topBar.Controls.Add(btnSample);
@@ -201,6 +203,7 @@ internal sealed class TallBuildingStudioForm : Form
         btnSample.Click += (_, _) => { SeedSampleData(); RunChecks(); _tabs.SelectedTab = tabResults; };
         btnExtract.Click += (_, _) => ExtractFromEtabs(tabResults);
         btnModifiers.Click += (_, _) => OpenJurisdictionModifiers();
+        btnIsStability.Click += (_, _) => {using var review=new IsTallStabilityForm();review.ShowDialog(this);};
         btnExportSchedule.Click += (_, _) => ExportSchedule();
         btnExportAudit.Click += (_, _) => ExportAuditReport();
 

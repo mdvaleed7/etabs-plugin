@@ -88,6 +88,35 @@ internal static class MeshDesignerEngine
             "Opening is not axis-aligned in reviewed local plane.");
         return new(shell.Id,l,r,b,t);
     }
+    private static (double[] U,double[] V,List<ConformingTensorMesh.Tile> Tiles) Partition(string id,double width,double height,Hole[] holes)
+    {
+        var u=holes.SelectMany(h=>new[]{h.U0,h.U1}).Append(0).Append(width).Distinct().Order().ToArray();
+        var v=holes.SelectMany(h=>new[]{h.V0,h.V1}).Append(0).Append(height).Distinct().Order().ToArray();
+        Need((long)(u.Length-1)*(v.Length-1)<=256,"Opening partition exceeds bounded tile limit.");
+        var tiles=new List<ConformingTensorMesh.Tile>();
+        for(int i=0;i<u.Length-1;i++)for(int j=0;j<v.Length-1;j++){
+            var hole=holes.SingleOrDefault(h=>u[i]>=h.U0&&u[i+1]<=h.U1&&v[j]>=h.V0&&v[j+1]<=h.V1);
+            tiles.Add(new(hole is null?id:"VOID:"+hole.Id,u[i],u[i+1],v[j],v[j+1],hole is not null));
+        }
+        return (u,v,tiles);
+    }
+
+    internal static ConformingTensorMesh.Plan PreviewRectangle(double width,double height,
+        (double U0,double U1,double V0,double V1)? opening,Request r)
+    {
+        Need(double.IsFinite(width)&&double.IsFinite(height)&&width>0&&height>0,"Positive finite panel dimensions required.");
+        Hole[] holes=[];
+        if(opening is { } h)
+        {
+            Need(new[]{h.U0,h.U1,h.V0,h.V1}.All(double.IsFinite)&&h.U0>0&&h.U1<width&&h.V0>0&&h.V1<height&&h.U1>h.U0&&h.V1>h.V0,
+                "Opening must be a finite rectangle strictly inside the panel.");
+            holes=[new("Manual opening",h.U0,h.U1,h.V0,h.V1)];
+        }
+        var (_,_,tiles)=Partition("Manual panel",width,height,holes);
+        return ConformingTensorMesh.Create(new(tiles,r.ProtectedU,r.ProtectedV,r.BandsU,r.BandsV,[],
+            r.TargetM,r.MinimumM,r.MaxAspect,r.MaximumCells));
+    }
+
     internal static Preview Plan(Capture c,Request r)
     {
         var s=c.Scope.Shell;var f=Basis(s);
@@ -97,14 +126,7 @@ internal static class MeshDesignerEngine
             var a=holes[i];var b=holes[j];
             Need(!(a.U0<b.U1&&a.U1>b.U0&&a.V0<b.V1&&a.V1>b.V0),"Overlapping openings require review.");
         }
-        var u=holes.SelectMany(h=>new[]{h.U0,h.U1}).Append(0).Append(f.Width).Distinct().Order().ToArray();
-        var v=holes.SelectMany(h=>new[]{h.V0,h.V1}).Append(0).Append(f.Height).Distinct().Order().ToArray();
-        Need((long)(u.Length-1)*(v.Length-1)<=256,"Opening partition exceeds bounded tile limit.");
-        var tiles=new List<ConformingTensorMesh.Tile>();
-        for(int i=0;i<u.Length-1;i++)for(int j=0;j<v.Length-1;j++){
-            var hole=holes.SingleOrDefault(h=>u[i]>=h.U0&&u[i+1]<=h.U1&&v[j]>=h.V0&&v[j+1]<=h.V1);
-            tiles.Add(new(hole is null?s.Id:"VOID:"+hole.Id,u[i],u[i+1],v[j],v[j+1],hole is not null));
-        }
+        var (u,v,tiles)=Partition(s.Id,f.Width,f.Height,holes);
         // Roundoff-only snapping onto known exact boundary stations. Never merge two physical joint IDs.
         double Snap(double a,double[] known)=>known.OrderBy(x=>Math.Abs(x-a)).First() is double k&&Math.Abs(k-a)<=Eps?k:a;
         var anchors=new List<ConformingTensorMesh.Anchor>();

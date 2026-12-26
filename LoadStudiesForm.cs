@@ -430,6 +430,9 @@ internal sealed class LoadStudiesForm : Form
     private void Stages()
     {
         Text = "Construction stages • differential shortening";
+        var planning=new Button{Text="Staged case and material plan…",AutoSize=true};
+        planning.Click+=(_,_)=>Guard(()=>{using var plan=new StagedConstructionPlanForm(_model);plan.ShowDialog(this);});
+        _controls.Controls.Add(planning);
         _note.Text = "Enter ETABS unique joints (comma separated) per stack and slab casting step. Leave unused levels blank. Confirm the two staged cases have matching operations. Post-cast means are positive down. Trial offsets are positive up and never applied to the model.";
         var cases = CaseNames();
         ComboBox Pick(string label)
@@ -461,12 +464,13 @@ internal sealed class LoadStudiesForm : Form
         foreach (string key in new[] { "Storey", "Joint", "Case", "Step type" }) raw.Columns.Add(key);
         raw.Columns.Add("Output step", typeof(double));
         raw.Columns.Add("UZ mm", typeof(double));
-        var source = new Button { Text = "Export joint readings…", AutoSize = true, Enabled = false };
+        DataTable? stagedReadback=null;
+        var source = new Button { Text = "Export joint readings + stage setup…", AutoSize = true, Enabled = false };
         _export.EnabledChanged += (_, _) => source.Enabled = _export.Enabled;
-        source.Click += (_, _) => ScheduleExport.Save(this, raw);
+        source.Click += (_, _) => ScheduleExport.Save(this, raw,stagedReadback);
         CalculateButton(() =>
         {
-            raw.Rows.Clear();
+            raw.Rows.Clear();stagedReadback=null;
             if (!_model.GetModelIsLocked()) throw new InvalidOperationException("Run both staged cases in ETABS first.");
             if (elastic.Text == timed.Text) throw new ArgumentException("Choose different staged cases.");
             var pairs = new List<StackPair>();
@@ -492,24 +496,8 @@ internal sealed class LoadStudiesForm : Form
                 !new[] { elastic.Text, timed.Text }.All(name =>
                     Enumerable.Range(0, caseCount).Any(i => analyzed[i] == name && states[i] == 4)))
                 throw new InvalidOperationException("Both staged cases must have finished analysis.");
-            var stages = _model.LoadCases.StaticNonlinearStaged;
-            (double[] Durations, bool[] Outputs) ReadCase(string name, bool expectTimeEffects)
-            {
-                int count = 0;
-                double[] durations = [];
-                bool[] outputs = [];
-                string[] labels = [], comments = [];
-                bool timeEffects = false;
-                if (stages.GetStageDefinitions_2(name, ref count, ref durations, ref outputs, ref labels, ref comments) != 0 ||
-                    count < 1 || durations?.Length != count || outputs?.Length != count ||
-                    stages.GetMaterialNonlinearity(name, ref timeEffects) != 0 || timeEffects != expectTimeEffects)
-                    throw new InvalidOperationException($"Verify {name} is a staged case with time-dependent material properties {(expectTimeEffects ? "enabled" : "disabled")}.");
-                return (durations, outputs);
-            }
-            var first = ReadCase(elastic.Text, false);
-            var second = ReadCase(timed.Text, true);
-            if (!first.Durations.SequenceEqual(second.Durations) || !first.Outputs.SequenceEqual(second.Outputs))
-                throw new InvalidOperationException("Stage durations or requested output stages differ between cases.");
+            foreach(string name in new[]{elastic.Text,timed.Text}){bool selected=false;if(_model.Results.Setup.GetCaseSelectedForOutput(name,ref selected)!=0||!selected)throw new InvalidOperationException("Select both exact staged cases for output in ETABS.");}
+            var stagedPair=StagedAssignmentNative.ReadPair(_model,elastic.Text,timed.Text);
             var display = _model.GetPresentUnits();
             double mm = GravityUnits.From(display).Metres * 1000;
             var values = new List<Movement>();
@@ -544,9 +532,17 @@ internal sealed class LoadStudiesForm : Form
                     raw.Rows.Add(pair.Story, joint, names[i], types[i], step[i], z[i] * mm);
                 }
             }
-            if (display != _model.GetPresentUnits()) throw new InvalidOperationException("ETABS units changed during extraction.");
-            return StageProfiles(values, elastic.Text, timed.Text, pairs.ToArray(), offsets.Checked ? (double)stepNumber.Value : null,
+            if (display != _model.GetPresentUnits()||stagedPair.Source!=ReportSource.Read(_model)) throw new InvalidOperationException("ETABS source or units changed during extraction.");
+            var freshPair=StagedAssignmentNative.ReadPair(_model,elastic.Text,timed.Text);
+            if(freshPair.Digest!=stagedPair.Digest||freshPair.Source!=stagedPair.Source)throw new InvalidOperationException("Native staged pair changed during extraction.");
+            if (_model.Analyze.GetCaseStatus(ref caseCount,ref analyzed,ref states)!=0||analyzed.Length!=caseCount||states.Length!=caseCount||!new[]{elastic.Text,timed.Text}.All(name=>Enumerable.Range(0,caseCount).Any(k=>analyzed[k]==name&&states[k]==4)))throw new InvalidOperationException("Staged result case status changed during extraction.");
+            foreach(string name in new[]{elastic.Text,timed.Text}){bool selected=false;if(_model.Results.Setup.GetCaseSelectedForOutput(name,ref selected)!=0||!selected)throw new InvalidOperationException("Staged output selection changed during extraction.");}
+            stagedReadback=freshPair.Detail;
+            var profiles=StageProfiles(values, elastic.Text, timed.Text, pairs.ToArray(), offsets.Checked ? (double)stepNumber.Value : null,
                 (int)block.Value, (double)increment.Value);
+            profiles.Columns.Add("Staged setup readback SHA256");profiles.Columns.Add("Material qualification");
+            foreach(DataRow profile in profiles.Rows){profile["Staged setup readback SHA256"]=stagedPair.Digest;profile["Material qualification"]="Compared stage/options/group setup only; concrete time-dependent parameters NOT CHECKED."; }
+            return profiles;
         });
         _controls.Controls.Add(source);
     }

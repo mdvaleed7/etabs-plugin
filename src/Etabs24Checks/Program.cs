@@ -11,6 +11,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         if(args is ["--typed-offline"]) return TallTypedChecks.Run();
+        if(args is ["--structdesk-offline"]) return StructDeskChecks.Run();
         if(args is ["--hub-offline"]) return HubNavigationChecks.Run();
         if(args is ["--hub-offline", var renderOutput]) return HubNavigationChecks.Run(renderOutput);
         if(args is ["--detail-report-offline"]) return DetailReportChecks.Run();
