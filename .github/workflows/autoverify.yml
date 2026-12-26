@@ -1,0 +1,76 @@
+name: OptiStruct-AutoVerify Gates (G1-G5 Offline, G6-G7 Self-Hosted)
+
+on:
+  push:
+    branches: ["main", "autoverify/*", "codex/*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      run_desktop_csi:
+        description: "Run G6 FlaUI and G7 live CSI gates on self-hosted licensed Windows runner"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  autoverify-offline-gates:
+    name: "G1-G5 Offline (Protected Hash, Roslyn+Sonar, xUnit+FsCheck, Benchmarks, Coverlet+Stryker)"
+    runs-on: windows-latest
+    steps:
+      - name: Checkout full history for trusted-base verification
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore local dotnet tools (Stryker.NET 4.8.1, ilspycmd 9.0.0.7889)
+        run: dotnet tool restore
+
+      - name: Run AutoVerify G1-G5 from trusted base evaluator (CI Offline Scope)
+        shell: powershell
+        run: |
+          $baseRef = if ($env:GITHUB_BASE_REF) { "origin/$($env:GITHUB_BASE_REF)" } else { "autoverify-trusted-base" }
+          if ($env:GITHUB_BASE_REF) {
+            git show "${baseRef}:AutoVerify/verify.ps1" | Set-Content -Path "$env:RUNNER_TEMP\trusted-verify.ps1" -Encoding UTF8
+            powershell -ExecutionPolicy Bypass -File "$env:RUNNER_TEMP\trusted-verify.ps1" -Mode verify -ChangeScope engine -CiOfflineOnly -TrustedBase $baseRef
+          } else {
+            powershell -ExecutionPolicy Bypass -File AutoVerify\verify.ps1 -Mode verify -ChangeScope engine -CiOfflineOnly
+          }
+
+      - name: Upload AutoVerify logs, TRX, coverage, and Stryker reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoverify-offline-logs
+          path: |
+            AutoVerify/logs/
+            AutoVerify/results.jsonl
+
+  autoverify-desktop-and-csi:
+    name: "G6 FlaUI + G7 Live CSI ETABS 24 / SAFE 22 (Licensed Self-Hosted Windows Runner)"
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_desktop_csi == true }}
+    runs-on: [self-hosted, windows, etabs24]
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run AutoVerify G1-G7 on licensed Windows desktop (disposable model copies only)
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File AutoVerify\verify.ps1 -Mode verify -ChangeScope all
+
+      - name: Upload Desktop & Live CSI verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoverify-desktop-csi-logs
+          path: |
+            AutoVerify/logs/
+            AutoVerify/results.jsonl

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OptiStructEnableSonar>true</OptiStructEnableSonar>
+    <AssemblyName>OptiStruct.AutoVerify.Core</AssemblyName>
+    <RootNamespace>CSiNET8PluginExample1</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\FoundationDemandEngine.cs" Link="FoundationDemandEngine.cs" />
+    <InternalsVisibleTo Include="OptiStruct.AutoVerify.Tests" />
+  </ItemGroup>
+</Project>

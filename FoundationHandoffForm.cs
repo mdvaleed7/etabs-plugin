@@ -13,33 +13,33 @@ namespace CSiNET8PluginExample1;
 internal sealed class FoundationHandoffForm : Form
 {
     private readonly cSapModel? _model;
-    private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
-    private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 44, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 2, 8, 2) };
+    private readonly TabControl _tabs = new() { Name = "FoundationTabs", Dock = DockStyle.Fill };
+    private readonly Label _status = new() { Name = "LblStatus", Dock = DockStyle.Bottom, Height = 44, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 2, 8, 2) };
 
     // Tab 1: Reactions & Combo Mapping
     private readonly DataGridView _comboGrid = Grid(false);
     private readonly DataGridView _reactionGrid = Grid(true);
-    private readonly ComboBox _cmbSupport = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
-    private readonly Button _btnExtract = new() { Text = "Read Support Reactions from ETABS", AutoSize = true, MinimumSize = new Size(210, 32), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
-    private readonly Button _btnLoadSample = new() { Text = "Load Biaxial Footing Benchmark", AutoSize = true, MinimumSize = new Size(195, 32) };
+    private readonly ComboBox _cmbSupport = new() { Name = "CmbSupport", AccessibleName = "Support Joint", DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+    private readonly Button _btnExtract = new() { Name = "BtnExtractReactions", Text = "Read Support Reactions from ETABS", AutoSize = true, MinimumSize = new Size(210, 32), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+    private readonly Button _btnLoadSample = new() { Name = "BtnLoadSample", Text = "Load Biaxial Footing Benchmark", AutoSize = true, MinimumSize = new Size(195, 32) };
 
     // Tab 2: Isolated Footing Screening
-    private readonly ComboBox _cmbCode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
-    private readonly NumericUpDown _numLx = Num(3.0m, 0.5m, 20m, 2), _numBy = Num(2.6m, 0.5m, 20m, 2),
-        _numThick = Num(0.60m, 0.15m, 5m, 2), _numDf = Num(1.50m, 0m, 10m, 2),
-        _numCx = Num(0.50m, 0.15m, 5m, 2), _numCy = Num(0.50m, 0.15m, 5m, 2),
-        _numCover = Num(0.05m, 0.02m, 0.15m, 3), _numFck = Num(25m, 15m, 80m, 0),
-        _numFy = Num(500m, 250m, 600m, 0), _numSbc = Num(200m, 20m, 2000m, 1),
-        _numMu = Num(0.50m, 0.10m, 1.0m, 2), _numKs = Num(15000m, 500m, 200000m, 0);
-    private readonly CheckBox _chkGrossConfirmed = new() { Text = "Gross allowable bearing capacity (SBC) independently confirmed", AutoSize = true, Checked = true };
-    private readonly DataGridView _checksGrid = Grid(true);
-    private readonly Label _screenBanner = new() { Dock = DockStyle.Top, Height = 52, Padding = new Padding(8, 6, 8, 6), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+    private readonly ComboBox _cmbCode = new() { Name = "CmbCode", AccessibleName = "Governing Code", DropDownStyle = ComboBoxStyle.DropDownList, Width = 220 };
+    private readonly NumericUpDown _numLx = Num(3.0m, 0.5m, 20m, 2, "NumLx"), _numBy = Num(2.6m, 0.5m, 20m, 2, "NumBy"),
+        _numThick = Num(0.60m, 0.15m, 5m, 2, "NumThick"), _numDf = Num(1.50m, 0m, 10m, 2, "NumDf"),
+        _numCx = Num(0.50m, 0.15m, 5m, 2, "NumCx"), _numCy = Num(0.50m, 0.15m, 5m, 2, "NumCy"),
+        _numCover = Num(0.05m, 0.02m, 0.15m, 3, "NumCover"), _numFck = Num(25m, 15m, 80m, 0, "NumFck"),
+        _numFy = Num(500m, 250m, 600m, 0, "NumFy"), _numSbc = Num(200m, 20m, 2000m, 1, "NumSbc"),
+        _numMu = Num(0.50m, 0.10m, 1.0m, 2, "NumMu"), _numKs = Num(15000m, 500m, 200000m, 0, "NumKs");
+    private readonly CheckBox _chkGrossConfirmed = new() { Name = "ChkGrossConfirmed", Text = "Gross allowable bearing capacity (SBC) independently confirmed", AutoSize = true, Checked = true };
+    private readonly DataGridView _checksGrid = Grid(true, "GridScreeningChecks");
+    private readonly Label _screenBanner = new() { Name = "LblScreenBanner", Dock = DockStyle.Top, Height = 52, Padding = new Padding(8, 6, 8, 6), Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
 
     // Tab 3: Handoff JSON & CSV
-    private readonly TextBox _handoffPreview = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f) };
-    private readonly Button _btnExportJson = new() { Text = "Export SAFE / Foundation Designer JSON…", AutoSize = true, MinimumSize = new Size(240, 32), Enabled = false };
-    private readonly Button _btnExportCsv = new() { Text = "Export Support Reactions CSV…", AutoSize = true, MinimumSize = new Size(195, 32), Enabled = false };
-    private readonly Button _btnExportReport = new() { Text = "Export Screening Table / Add to Report…", AutoSize = true, MinimumSize = new Size(235, 32), Enabled = false };
+    private readonly TextBox _handoffPreview = new() { Name = "TxtHandoffPreview", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9f) };
+    private readonly Button _btnExportJson = new() { Name = "BtnExportJson", Text = "Export SAFE / Foundation Designer JSON…", AutoSize = true, MinimumSize = new Size(240, 32), Enabled = false };
+    private readonly Button _btnExportCsv = new() { Name = "BtnExportCsv", Text = "Export Support Reactions CSV…", AutoSize = true, MinimumSize = new Size(195, 32), Enabled = false };
+    private readonly Button _btnExportReport = new() { Name = "BtnExportReport", Text = "Export Screening Table / Add to Report…", AutoSize = true, MinimumSize = new Size(235, 32), Enabled = false };
 
     private ExtractionBundle? _bundle;
     private SignedReaction[] _reactions = [];
@@ -76,14 +76,16 @@ internal sealed class FoundationHandoffForm : Form
         Shown += (_, _) => { if (_model != null) PopulateComboCatalog(); };
     }
 
-    private static DataGridView Grid(bool ro) => new()
+    private static DataGridView Grid(bool ro, string? name = null) => new()
     {
+        Name = name ?? string.Empty,
         Dock = DockStyle.Fill, ReadOnly = ro, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
         RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells
     };
 
-    private static NumericUpDown Num(decimal val, decimal min, decimal max, int digits) => new()
+    private static NumericUpDown Num(decimal val, decimal min, decimal max, int digits, string? name = null) => new()
     {
+        Name = name ?? string.Empty,
         Minimum = min, Maximum = max, Value = val, DecimalPlaces = digits, Width = 78,
         Increment = digits == 0 ? 5m : (decimal)Math.Pow(10, -Math.Min(digits, 2))
     };
@@ -127,7 +129,7 @@ internal sealed class FoundationHandoffForm : Form
         Field("fck/fc' (MPa)", _numFck); Field("fy (MPa)", _numFy); Field("Gross SBC (kPa)", _numSbc);
         Field("mu", _numMu); Field("ks (kN/m³)", _numKs);
         bar.SetFlowBreak(_numKs, true);
-        var btnScreen = new Button { Text = "Run Isolated Footing Screening", AutoSize = true, MinimumSize = new Size(210, 32), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        var btnScreen = new Button { Name = "BtnRunScreening", AccessibleName = "Run Isolated Footing Screening", Text = "Run Isolated Footing Screening", AutoSize = true, MinimumSize = new Size(210, 32), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
         btnScreen.Click += (_, _) => RunScreening();
         bar.Controls.AddRange([_chkGrossConfirmed, btnScreen]);
 

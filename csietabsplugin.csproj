@@ -41,8 +41,13 @@
     <Compile Remove="src\Installer\**\*.cs" />
     <Page Remove="src\Installer\**\*.xaml" />
     <Compile Remove="src\Etabs24Checks\**\*.cs" />
+    <Compile Remove="src\OptiStruct.AutoVerify.Core\**\*.cs" />
+    <Compile Remove="src\OptiStruct.AutoVerify.UiHarness\**\*.cs" />
+    <Compile Remove="tests\**\*.cs" />
     <InternalsVisibleTo Include="Etabs24Checks" />
     <InternalsVisibleTo Include="EtabsHelper" />
+    <InternalsVisibleTo Include="OptiStruct.AutoVerify.UiHarness" />
+    <InternalsVisibleTo Include="OptiStruct.AutoVerify.GuiTests" />
     <Compile Remove="src\**\bin\**\*.cs" />
     <Compile Remove="src\**\obj\**\*.cs" />
   </ItemGroup>

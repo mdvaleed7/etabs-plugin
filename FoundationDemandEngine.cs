@@ -2,18 +2,18 @@ using System.Data;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using ETABSv1;
 
 namespace CSiNET8PluginExample1;
 
 /// <summary>
-/// Read-only ETABS 24 support-reaction extraction, strictly isolated IS 456:2000 / ACI 318-19
-/// isolated footing demand screening (rigid base, full contact), and verified Foundation Designer /
-/// CSI SAFE 22 JSON + CSV handoff engine.
+/// Pure COM-independent SI engineering core for strictly isolated IS 456:2000 / ACI 318-19
+/// isolated footing demand screening (rigid base, full contact) and verified Foundation Designer /
+/// CSI SAFE 22 JSON + CSV handoff generation.
+/// Live ETABS 24 COM extraction lives in FoundationDemandEngine.Etabs24.cs.
 /// Flexible raft-soil interaction, pile-cap strut-and-tie, settlement and crack width are explicitly
 /// reported as NOT CHECKED and delegated to Foundation Designer / CSI SAFE 22.
 /// </summary>
-internal static class FoundationDemandEngine
+internal static partial class FoundationDemandEngine
 {
     internal enum LimitState { Ignore, Service, Ultimate }
     internal enum FoundationCode { IS456_2000_IS1904, ACI318_19 }
@@ -29,11 +29,12 @@ internal static class FoundationDemandEngine
     {
         internal bool IsCompressive => double.IsFinite(FzCompressionKn) && FzCompressionKn > 0;
         internal bool IsFiniteVector =>
-            new[] { FxKn, FyKn, FzCompressionKn, MxKnM, MyKnM, MzKnM }.All(double.IsFinite);
+            double.IsFinite(FxKn) && double.IsFinite(FyKn) && double.IsFinite(FzCompressionKn) &&
+            double.IsFinite(MxKnM) && double.IsFinite(MyKnM) && double.IsFinite(MzKnM);
     }
 
-    internal sealed record ExtractionBundle(ReportSource Source, string EtabsVersion, DateTimeOffset ReadUtc,
-        SupportJoint[] Supports, SignedReaction[] Reactions, string[] Warnings);
+    internal sealed record HandoffSourceInfo(string EtabsVersion, string ModelPath, string ModelSha256,
+        string SourceUnits, bool Locked, DateTimeOffset ReadUtc);
 
     internal sealed record FootingScreeningInput(
         string SupportId, FoundationCode Code,
@@ -59,174 +60,6 @@ internal static class FoundationDemandEngine
         double RequiredAstXMm2, double RequiredAstYMm2,
         string RebarX, string RebarY,
         ScreeningCheck[] Checks, string[] Warnings, string[] ScopeLimits);
-
-    // -------------------------------------------------------------------------
-    // 1. Live ETABS 24 Read-Only Support Reaction Extraction
-    // -------------------------------------------------------------------------
-    internal static (string Name, string Kind)[] ListCandidateSources(cSapModel model)
-    {
-        ArgumentNullException.ThrowIfNull(model);
-        var list = new List<(string, string)>();
-        int n = 0; string[] names = [];
-        if (model.LoadCases.GetNameList(ref n, ref names) == 0 && n > 0 && names?.Length == n)
-        {
-            foreach (string c in names)
-            {
-                eLoadCaseType type = default; int sub = 0;
-                if (model.LoadCases.GetTypeOAPI(c, ref type, ref sub) == 0 && type == eLoadCaseType.LinearStatic)
-                    list.Add((c, "LinearStaticCase"));
-            }
-        }
-        n = 0; names = [];
-        if (model.RespCombo.GetNameList(ref n, ref names) == 0 && n > 0 && names?.Length == n)
-        {
-            foreach (string combo in names)
-            {
-                int comboType = -1;
-                if (model.RespCombo.GetTypeCombo(combo, ref comboType) == 0 && comboType == 0)
-                    list.Add((combo, "LinearAdditiveCombo"));
-            }
-        }
-        return list.OrderBy(x => x.Item2).ThenBy(x => x.Item1, StringComparer.OrdinalIgnoreCase).ToArray();
-    }
-
-    internal static SupportJoint[] ReadRestrainedSupports(cSapModel model)
-    {
-        ArgumentNullException.ThrowIfNull(model);
-        var u = GravityUnits.From(model.GetPresentUnits());
-        int n = 0; string[] names = [];
-        if (model.PointObj.GetNameList(ref n, ref names) != 0 || n < 0 || (n > 0 && names?.Length != n))
-            throw new InvalidOperationException("ETABS could not return the point object list.");
-        var supports = new List<SupportJoint>();
-        for (int i = 0; i < n; i++)
-        {
-            string pt = names[i];
-            bool[] r = [];
-            if (model.PointObj.GetRestraint(pt, ref r) != 0 || r?.Length != 6) continue;
-            if (!r[2]) continue; // Require vertical UZ support restraint
-            double x = 0, y = 0, z = 0;
-            if (model.PointObj.GetCoordCartesian(pt, ref x, ref y, ref z, "Global") != 0 ||
-                !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z))
-                throw new InvalidOperationException($"Could not read coordinates of support joint '{pt}'.");
-            double a = 0, b = 0, c = 0; bool adv = false;
-            bool globalAxes = model.PointObj.GetLocalAxes(pt, ref a, ref b, ref c, ref adv) == 0 &&
-                !adv && Math.Abs(a) + Math.Abs(b) + Math.Abs(c) <= 1e-8;
-            supports.Add(new(pt, x * u.Metres, y * u.Metres, z * u.Metres, r[0], r[1], r[2], r[3], r[4], r[5], globalAxes));
-        }
-        return supports.OrderBy(s => s.Zm).ThenBy(s => s.Xm).ThenBy(s => s.Ym).ToArray();
-    }
-
-    internal static ExtractionBundle ExtractSupportReactions(cSapModel model,
-        IReadOnlyDictionary<string, LimitState> sourceClassifications)
-    {
-        ArgumentNullException.ThrowIfNull(model);
-        ArgumentNullException.ThrowIfNull(sourceClassifications);
-        var requested = sourceClassifications.Where(kv => kv.Value != LimitState.Ignore).ToArray();
-        if (requested.Length == 0)
-            throw new InvalidDataException("Assign at least one load case or combination as Service (SLS) or Ultimate (ULS).");
-
-        var before = ReportSource.Read(model);
-        if (!before.Locked)
-            throw new InvalidOperationException("ETABS model is unlocked. Analyse and lock the model before extracting support reactions.");
-
-        string version = ""; double numVer = 0;
-        if (model.GetVersion(ref version, ref numVer) != 0) version = "Unknown";
-
-        var units = GravityUnits.From(model.GetPresentUnits());
-        double kN = units.Kilonewtons;
-        double kNm = units.Kilonewtons * units.Metres;
-
-        // Verify finished case status
-        int nStatus = 0; string[] statusNames = []; int[] statuses = [];
-        if (model.Analyze.GetCaseStatus(ref nStatus, ref statusNames, ref statuses) != 0 ||
-            nStatus <= 0 || statusNames?.Length != nStatus || statuses?.Length != nStatus)
-            throw new InvalidOperationException("Cannot verify ETABS analysis case statuses.");
-        var finished = new HashSet<string>(
-            Enumerable.Range(0, nStatus).Where(i => statuses[i] == 4).Select(i => statusNames[i]),
-            StringComparer.OrdinalIgnoreCase);
-
-        var warnings = new List<string>();
-        var supports = ReadRestrainedSupports(model);
-        if (supports.Length == 0)
-            throw new InvalidOperationException("No vertically restrained (UZ) base support joints found in ETABS.");
-
-        // Read existing output selection without mutating model state; verify requested cases/combos are selected & finished.
-        var activeNames = new Dictionary<string, LimitState>(StringComparer.Ordinal);
-        foreach (var (name, ls) in requested)
-        {
-            bool selected = false;
-            if (model.Results.Setup.GetCaseSelectedForOutput(name, ref selected) == 0 && selected)
-            {
-                eLoadCaseType type = default; int sub = 0;
-                if (model.LoadCases.GetTypeOAPI(name, ref type, ref sub) != 0 || type != eLoadCaseType.LinearStatic || !finished.Contains(name))
-                    throw new InvalidOperationException($"Case '{name}' must be a finished LinearStatic case.");
-                activeNames[name] = ls;
-            }
-            else if (model.Results.Setup.GetComboSelectedForOutput(name, ref selected) == 0 && selected)
-            {
-                int comboType = -1;
-                if (model.RespCombo.GetTypeCombo(name, ref comboType) != 0 || comboType != 0)
-                    throw new InvalidOperationException($"Combination '{name}' must be a Linear Additive combination (envelopes cannot supply concurrent vectors).");
-                int cnt = 0; eCNameType[] types = []; string[] items = []; double[] factors = [];
-                if (model.RespCombo.GetCaseList(name, ref cnt, ref types, ref items, ref factors) != 0 || cnt < 1 ||
-                    types?.Length != cnt || items?.Length != cnt || factors?.Length != cnt)
-                    throw new InvalidOperationException($"Combination '{name}' definition could not be read.");
-                if (Enumerable.Range(0, cnt).Any(i => types[i] != eCNameType.LoadCase || !finished.Contains(items[i])))
-                    throw new InvalidOperationException($"Combination '{name}' references unfinished, nested or non-linear-static items.");
-                activeNames[name] = ls;
-            }
-            else
-            {
-                throw new InvalidOperationException($"'{name}' is not currently selected for output in ETABS. Select it in ETABS Display > Set Load Cases for Output (read-only tool never mutates output setup).");
-            }
-        }
-
-        var reactions = new List<SignedReaction>();
-        foreach (var s in supports)
-        {
-            int count = 0;
-            string[] objs = [], elms = [], cases = [], stepTypes = [];
-            double[] steps = [], f1 = [], f2 = [], f3 = [], m1 = [], m2 = [], m3 = [];
-            int rc = model.Results.JointReact(s.JointId, eItemTypeElm.ObjectElm, ref count,
-                ref objs, ref elms, ref cases, ref stepTypes, ref steps,
-                ref f1, ref f2, ref f3, ref m1, ref m2, ref m3);
-            if (rc != 0 || count <= 0 ||
-                new Array[] { objs, elms, cases, stepTypes, steps, f1, f2, f3, m1, m2, m3 }.Any(a => a == null || a.Length != count))
-                throw new InvalidOperationException($"ETABS Results.JointReact failed or returned incomplete data for support '{s.JointId}' (code {rc}).");
-
-            for (int i = 0; i < count; i++)
-            {
-                if (!activeNames.TryGetValue(cases[i], out var ls)) continue;
-                string st = stepTypes[i] ?? "";
-                if (!(string.IsNullOrWhiteSpace(st) || st.Equals("Single Value", StringComparison.OrdinalIgnoreCase)) || steps[i] != 0)
-                    throw new InvalidOperationException($"Support '{s.JointId}' / '{cases[i]}' returned non-single-value step '{st}' ({steps[i]}); concurrent single-value row required.");
-
-                bool elmGlobal = s.LocalAxesGlobal;
-                double[] tmat = [];
-                if (!string.IsNullOrWhiteSpace(elms[i]) && model.PointElm.GetTransformationMatrix(elms[i], ref tmat) == 0 && tmat?.Length == 9)
-                    elmGlobal = Enumerable.Range(0, 9).All(k => double.IsFinite(tmat[k]) && Math.Abs(tmat[k] - (k % 4 == 0 ? 1.0 : 0.0)) <= 1e-9);
-                if (!elmGlobal)
-                    warnings.Add($"Support '{s.JointId}' ({cases[i]}) has rotated local axes; review axis transformation before footing design.");
-
-                // Verified CSI sign convention: ETABS reaction acts ON structure -> action ON footing is negated for F1,F2,M1,M2,M3;
-                // upward ETABS F3 > 0 corresponds to downward compressive load FzCompressionKn > 0 on footing.
-                double fx = -f1[i] * kN, fy = -f2[i] * kN, fzComp = f3[i] * kN;
-                double mx = -m1[i] * kNm, my = -m2[i] * kNm, mz = -m3[i] * kNm;
-                if (!new[] { fx, fy, fzComp, mx, my, mz }.All(double.IsFinite))
-                    throw new InvalidOperationException($"Nonfinite reaction vector at '{s.JointId}' / '{cases[i]}'.");
-
-                if (fzComp <= 0)
-                    warnings.Add($"UPLIFT / ZERO AXIAL at support '{s.JointId}' under '{cases[i]}': Fz = {fzComp:F2} kN (compression-only footing sizing NOT permitted).");
-
-                reactions.Add(new(s.JointId, cases[i], ls, fx, fy, fzComp, mx, my, mz, st, steps[i], elms[i], elmGlobal, s.RestraintUz));
-            }
-        }
-
-        if (before != ReportSource.Read(model))
-            throw new InvalidOperationException("ETABS model state, units, or lock changed during support reaction extraction.");
-
-        return new(before, version, DateTimeOffset.UtcNow, supports, reactions.ToArray(), warnings.Distinct().ToArray());
-    }
 
     // -------------------------------------------------------------------------
     // 2. Rigid Base Pressure & Biaxial Eccentricity (with 2x2 Gauss Closure)
@@ -265,13 +98,15 @@ internal static class FoundationDemandEngine
         double gx = halfL / Math.Sqrt(3.0), gy = halfB / Math.Sqrt(3.0);
         double sumN = 0, sumMxSoil = 0, sumMySoil = 0;
         foreach (int sx in new[] { -1, 1 })
-        foreach (int sy in new[] { -1, 1 })
         {
-            double x = sx * gx, y = sy * gy;
-            double dF = (q0 + qx * x + qy * y) * (area / 4.0);
-            sumN += dF;
-            sumMxSoil += y * dF;
-            sumMySoil -= x * dF;
+            foreach (int sy in new[] { -1, 1 })
+            {
+                double x = sx * gx, y = sy * gy;
+                double dF = (q0 + qx * x + qy * y) * (area / 4.0);
+                sumN += dF;
+                sumMxSoil += y * dF;
+                sumMySoil -= x * dF;
+            }
         }
         double resN = sumN - totalN;
         double resMx = sumMxSoil + mxBase;
@@ -388,25 +223,29 @@ internal static class FoundationDemandEngine
 
             double sbcUtil = maxSvcP / input.GrossAllowableBearingKpa;
             bool sbcOk = !anyUplift && !anyTension && sbcUtil <= 1.0;
+            string sbcNote;
+            if (anyUplift) sbcNote = "FAIL: Net uplift or upward column reaction present.";
+            else if (anyTension) sbcNote = "FAIL: Edge tension / partial contact (q_min < 0); rigid linear assumption invalid — verify nonlinear contact in SAFE 22.";
+            else sbcNote = "Full base compression contact with 2x2 Gauss equilibrium closure.";
+
             checks.Add(new("Service Gross Bearing & Full Contact", geoCode, govSvcCase,
                 $"q_max={maxSvcP:F1} kPa, q_min={minSvcP:F1} kPa", $"<= {input.GrossAllowableBearingKpa:F1} kPa (q_min >= 0)",
-                Math.Max(0, sbcUtil), sbcOk ? CheckStatus.Pass : CheckStatus.Fail,
-                anyUplift ? "FAIL: Net uplift or upward column reaction present."
-                : anyTension ? "FAIL: Edge tension / partial contact (q_min < 0); rigid linear assumption invalid — verify nonlinear contact in SAFE 22."
-                : "Full base compression contact with 2x2 Gauss equilibrium closure."));
+                Math.Max(0, sbcUtil), sbcOk ? CheckStatus.Pass : CheckStatus.Fail, sbcNote));
 
+            double slideFos = worstSlideUtil > 0 ? 1.5 / worstSlideUtil : 0;
             checks.Add(new($"Sliding Stability (mu={input.FrictionMu:F2})", $"{geoCode} (FOS >= 1.50)",
                 hasH ? worstSlideCase : "N/A",
-                hasH ? $"FOS={(worstSlideUtil > 0 ? 1.5 / worstSlideUtil : 0):F2}" : "H = 0 kN",
+                hasH ? $"FOS={slideFos:F2}" : "H = 0 kN",
                 "FOS >= 1.50", hasH ? worstSlideUtil : 0,
-                !hasH ? CheckStatus.NotApplicable : (worstSlideUtil <= 1.0 ? CheckStatus.Pass : CheckStatus.Fail),
+                StatusIfApplicable(hasH, worstSlideUtil <= 1.0),
                 hasH ? "Checked using resultant horizontal base shear sqrt(Fx² + Fy²)." : "No horizontal base shear in SLS cases."));
 
+            double otFos = worstOtUtil > 0 ? 1.5 / worstOtUtil : 0;
             checks.Add(new("Overturning Stability (X & Y)", $"{geoCode} (FOS >= 1.50)",
                 hasOt ? worstOtCase : "N/A",
-                hasOt ? $"FOS={(worstOtUtil > 0 ? 1.5 / worstOtUtil : 0):F2}" : "M_base = 0 kN·m",
+                hasOt ? $"FOS={otFos:F2}" : "M_base = 0 kN·m",
                 "FOS >= 1.50", hasOt ? worstOtUtil : 0,
-                !hasOt ? CheckStatus.NotApplicable : (worstOtUtil <= 1.0 ? CheckStatus.Pass : CheckStatus.Fail),
+                StatusIfApplicable(hasOt, worstOtUtil <= 1.0),
                 hasOt ? "Checked about both X and Y footing edges using base-transferred moments." : "No overturning moment in SLS cases."));
         }
 
@@ -509,12 +348,12 @@ internal static class FoundationDemandEngine
 
                 checks.Add(new("One-Way Shear X (at d)", "IS 456:2000 Cl. 34.2.4.1 & Table 19", govOwXCase,
                     $"Vu={govVuX:F1} kN", $"Vc={govVcX:F1} kN (tau_c={tauCX:F3} MPa)", worstOwXUtil,
-                    cantX <= dX ? CheckStatus.NotApplicable : (worstOwXUtil <= 1.0 ? CheckStatus.Pass : CheckStatus.Fail),
+                    StatusIfApplicable(cantX > dX, worstOwXUtil <= 1.0),
                     cantX <= dX ? "Critical section at d falls outside footing edge." : $"pt={ptX:F2}%, dX={dX * 1000:F0} mm."));
 
                 checks.Add(new("One-Way Shear Y (at d)", "IS 456:2000 Cl. 34.2.4.1 & Table 19", govOwYCase,
                     $"Vu={govVuY:F1} kN", $"Vc={govVcY:F1} kN (tau_c={tauCY:F3} MPa)", worstOwYUtil,
-                    cantY <= dY ? CheckStatus.NotApplicable : (worstOwYUtil <= 1.0 ? CheckStatus.Pass : CheckStatus.Fail),
+                    StatusIfApplicable(cantY > dY, worstOwYUtil <= 1.0),
                     cantY <= dY ? "Critical section at d falls outside footing edge." : $"pt={ptY:F2}%, dY={dY * 1000:F0} mm."));
 
                 double b0 = 2.0 * ((input.ColumnXM + dAvg) + (input.ColumnYM + dAvg));
@@ -566,12 +405,12 @@ internal static class FoundationDemandEngine
 
                 checks.Add(new("One-Way Shear X (at d)", "ACI 318-19 Table 22.5.5.1(c) (phi=0.75)", govOwXCase,
                     $"Vu={govVuX:F1} kN", $"phi*Vc={govVcX:F1} kN (lam_s={lamSX:F3})", worstOwXUtil,
-                    cantX <= dX ? CheckStatus.NotApplicable : (worstOwXUtil <= 1.0 ? CheckStatus.Pass : CheckStatus.Fail),
+                    StatusIfApplicable(cantX > dX, worstOwXUtil <= 1.0),
                     cantX <= dX ? "Critical section falls outside footing edge." : $"Av=0 (no shear reinf.), rho_w={rhoX:P3}, lambda=1.0."));
 
                 checks.Add(new("One-Way Shear Y (at d)", "ACI 318-19 Table 22.5.5.1(c) (phi=0.75)", govOwYCase,
                     $"Vu={govVuY:F1} kN", $"phi*Vc={govVcY:F1} kN (lam_s={lamSY:F3})", worstOwYUtil,
-                    cantY <= dY ? CheckStatus.NotApplicable : (worstOwYUtil <= 1.0 ? CheckStatus.Pass : CheckStatus.Fail),
+                    StatusIfApplicable(cantY > dY, worstOwYUtil <= 1.0),
                     cantY <= dY ? "Critical section falls outside footing edge." : $"Av=0 (no shear reinf.), rho_w={rhoY:P3}, lambda=1.0."));
 
                 double b0 = 2.0 * ((input.ColumnXM + dAvg) + (input.ColumnYM + dAvg));
@@ -595,9 +434,10 @@ internal static class FoundationDemandEngine
         checks.Add(new("Settlement, Crack Width & Dowel Anchorage", "Geotechnical / Detailing", "—", "—", "Independent review required", 0, CheckStatus.NotChecked, "Verify consolidation settlement, crack width, and dowel bearing separately."));
 
         var evaluated = checks.Where(c => c.Status is CheckStatus.Pass or CheckStatus.Fail).ToArray();
-        CheckStatus overall = checks.Any(c => c.Status == CheckStatus.Fail) ? CheckStatus.Fail
-            : (sls.Length == 0 || uls.Length == 0) ? CheckStatus.NotChecked
-            : CheckStatus.Pass;
+        CheckStatus overall;
+        if (checks.Any(c => c.Status == CheckStatus.Fail)) overall = CheckStatus.Fail;
+        else if (sls.Length == 0 || uls.Length == 0) overall = CheckStatus.NotChecked;
+        else overall = CheckStatus.Pass;
         var governing = evaluated.OrderByDescending(c => c.Utilization).FirstOrDefault();
 
         return new(input, overall, governing?.Name ?? "Incomplete inputs", governing?.Utilization ?? 0,
@@ -610,10 +450,10 @@ internal static class FoundationDemandEngine
     // -------------------------------------------------------------------------
     // 4. Foundation Designer & CSI SAFE 22 Handoff Exports (JSON & CSV)
     // -------------------------------------------------------------------------
-    internal static string BuildHandoffJson(ExtractionBundle? bundle, FootingScreeningInput? screening,
-        IReadOnlyList<SignedReaction> reactions, string projectName)
+    internal static string BuildHandoffJsonCore(HandoffSourceInfo? sourceInfo, SupportJoint[]? sourceSupports,
+        FootingScreeningInput? screening, IReadOnlyList<SignedReaction> reactions, string projectName)
     {
-        var supports = bundle?.Supports ?? reactions.Select(r => r.JointId).Distinct(StringComparer.Ordinal)
+        var supports = sourceSupports ?? reactions.Select(r => r.JointId).Distinct(StringComparer.Ordinal)
             .Select(id => new SupportJoint(id, 0, 0, 0, true, true, true, false, false, false, true)).ToArray();
 
         var payload = new
@@ -624,21 +464,21 @@ internal static class FoundationDemandEngine
             Project = string.IsNullOrWhiteSpace(projectName) ? "Untitled" : projectName.Trim(),
             Units = "kN,m,kPa,MPa",
             AxisConvention = "GlobalRH_ZUp (FzCompressionKn > 0 downward on footing; Fx,Fy,Mx,My,Mz acting on footing = negated ETABS support reaction)",
-            Source = bundle == null
+            Source = sourceInfo == null
                 ? (object)new { Mode = "OfflineManualOrBenchmark", ReadUtc = DateTimeOffset.UtcNow }
                 : new
                 {
                     Mode = "LiveEtabs24ReadOnly",
-                    EtabsVersion = bundle.EtabsVersion,
-                    ModelPath = bundle.Source.Path,
-                    ModelSha256 = bundle.Source.DiskSha256,
-                    SourceUnits = bundle.Source.Units,
-                    Locked = bundle.Source.Locked,
-                    ReadUtc = bundle.ReadUtc
+                    EtabsVersion = sourceInfo.EtabsVersion,
+                    ModelPath = sourceInfo.ModelPath,
+                    ModelSha256 = sourceInfo.ModelSha256,
+                    SourceUnits = sourceInfo.SourceUnits,
+                    Locked = sourceInfo.Locked,
+                    ReadUtc = sourceInfo.ReadUtc
                 },
             QualificationStatus = new
             {
-                SupportReactionExtraction = bundle != null ? "VERIFIED_READONLY_SNAPSHOT" : "MANUAL_INPUT",
+                SupportReactionExtraction = sourceInfo != null ? "VERIFIED_READONLY_SNAPSHOT" : "MANUAL_INPUT",
                 IsolatedFootingScreening = screening != null ? "PRELIMINARY_RIGID_SCREENING_ONLY" : "NOT_RUN",
                 FlexibleRaftSoilSolver = "NOT_CHECKED — Transfer to CSI SAFE 22 or Foundation Designer qualified workflow",
                 PileCapAndSettlement = "NOT_CHECKED"
@@ -659,15 +499,23 @@ internal static class FoundationDemandEngine
             }).ToArray()
         };
 
-        return JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true });
+        return JsonSerializer.Serialize(payload, IndentedJsonOptions);
     }
 
-    internal static string BuildReactionsCsv(IReadOnlyList<SignedReaction> reactions, ReportSource? source)
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
+    private static CheckStatus StatusIfApplicable(bool applicable, bool pass)
+    {
+        if (!applicable) return CheckStatus.NotApplicable;
+        return pass ? CheckStatus.Pass : CheckStatus.Fail;
+    }
+
+    internal static string BuildReactionsCsvCore(IReadOnlyList<SignedReaction> reactions, HandoffSourceInfo? source)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"# ETABS Helper Foundation Support Reactions (Units: kN, kN*m; FzCompressionKn > 0 downward on footing)");
         if (source != null)
-            sb.AppendLine($"# Source: {Csv(source.Path)}, SHA256={source.DiskSha256}, Units={source.Units}, Locked={source.Locked}");
+            sb.AppendLine($"# Source: {Csv(source.ModelPath)}, SHA256={source.ModelSha256}, Units={source.SourceUnits}, Locked={source.Locked}");
         sb.AppendLine("JointId,CaseName,LimitState,Fx_kN,Fy_kN,Fz_Compression_kN,Mx_kNm,My_kNm,Mz_kNm,UpliftFlag,LocalAxesGlobal,ElementId");
         foreach (var r in reactions)
         {
@@ -739,7 +587,13 @@ internal static class FoundationDemandEngine
     private static (double AstMm2, bool OverReinforced) Is456Flexure(double muKnM, double widthM, double dM, double hM, double fck, double fy)
     {
         double mu = muKnM * 1e6, b = widthM * 1000.0, d = dM * 1000.0, h = hM * 1000.0;
-        double xuMaxOverD = fy <= 250 ? 0.53 : fy <= 415 ? 0.48 : fy <= 500 ? 0.46 : 700.0 / (1100.0 + 0.87 * fy);
+        double xuMaxOverD = fy switch
+        {
+            <= 250 => 0.53,
+            <= 415 => 0.48,
+            <= 500 => 0.46,
+            _ => 700.0 / (1100.0 + 0.87 * fy)
+        };
         double muLim = 0.36 * xuMaxOverD * (1.0 - 0.42 * xuMaxOverD) * fck * b * d * d;
         if (mu > muLim) return (0, true);
         double rad = 1.0 - 4.6 * mu / (fck * b * d * d);

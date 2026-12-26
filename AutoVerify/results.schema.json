@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OptiStruct-AutoVerify Experiment Result Record",
+  "description": "Schema for each JSONL line appended to AutoVerify/results.jsonl.",
+  "type": "object",
+  "required": [
+    "run_id",
+    "timestamp_utc",
+    "mode",
+    "branch",
+    "trusted_base_sha",
+    "candidate_sha",
+    "change_scope",
+    "hypothesis",
+    "metric_name",
+    "gates",
+    "overall_verdict",
+    "decision",
+    "consecutive_rejections",
+    "log_dir"
+  ],
+  "properties": {
+    "run_id": { "type": "string" },
+    "timestamp_utc": { "type": "string", "format": "date-time" },
+    "mode": { "type": "string", "enum": ["baseline", "verify", "seeded-fault-proof"] },
+    "branch": { "type": "string" },
+    "trusted_base_sha": { "type": "string" },
+    "candidate_sha": { "type": "string" },
+    "change_scope": { "type": "string", "enum": ["engine", "gui", "csi", "docs", "all"] },
+    "hypothesis": { "type": "string" },
+    "metric_name": { "type": "string" },
+    "metric_value": { "type": ["number", "null"] },
+    "metric_unit": { "type": "string" },
+    "changed_files": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "gates": {
+      "type": "object",
+      "required": ["G1", "G2", "G3", "G4", "G5", "G6", "G7"],
+      "additionalProperties": false,
+      "properties": {
+        "G1": { "$ref": "#/$defs/gateResult" },
+        "G2": { "$ref": "#/$defs/gateResult" },
+        "G3": { "$ref": "#/$defs/gateResult" },
+        "G4": { "$ref": "#/$defs/gateResult" },
+        "G5": { "$ref": "#/$defs/gateResult" },
+        "G6": { "$ref": "#/$defs/gateResult" },
+        "G7": { "$ref": "#/$defs/gateResult" }
+      }
+    },
+    "overall_verdict": { "type": "string", "enum": ["PASS", "FAIL", "BLOCKED"] },
+    "decision": { "type": "string", "enum": ["baseline", "keep", "revert", "stop"] },
+    "consecutive_rejections": { "type": "integer", "minimum": 0 },
+    "root_cause": { "type": "string" },
+    "log_dir": { "type": "string" }
+  },
+  "$defs": {
+    "gateResult": {
+      "type": "object",
+      "required": ["status", "summary", "duration_s"],
+      "properties": {
+        "status": { "type": "string", "enum": ["PASS", "FAIL", "BLOCKED", "SKIPPED"] },
+        "summary": { "type": "string" },
+        "duration_s": { "type": "number", "minimum": 0 }
+      }
+    }
+  }
+}

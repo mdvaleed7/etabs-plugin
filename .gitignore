@@ -26,5 +26,12 @@ References/
 src/Installer/Payload/
 ETABSv1.dll
 CSiAPIv1.dll
+SAFEv1.dll
 *.edb
+*.fdb
 *.$et
+
+# AutoVerify ephemeral logs & mutation scratch (results.jsonl / reports tracked separately)
+AutoVerify/logs/
+AutoVerify/tmp_*/
+StrykerOutput/

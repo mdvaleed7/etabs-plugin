@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "experiment_id": "vertical-slice-01-baseline",
+  "branch": "autoverify/vertical-slice-01",
+  "change_scope": "all",
+  "hypothesis": "Establish verified 3x baseline for FoundationDemandEngine + FoundationHandoffForm vertical slice across G1-G7.",
+  "metric_name": "stryker_mutation_score_pct",
+  "metric_unit": "percent",
+  "noise_margin": 0.5,
+  "allowed_paths": [
+    "FoundationDemandEngine.cs",
+    "FoundationDemandEngine.Etabs24.cs",
+    "FoundationHandoffForm.cs"
+  ],
+  "budget": {
+    "max_experiments": 10,
+    "max_hours": 2.0,
+    "max_consecutive_rejections": 5
+  },
+  "thresholds": {
+    "min_line_coverage_pct": 85.0,
+    "min_branch_coverage_pct": 75.0,
+    "min_mutation_score_pct": 65.0
+  }
+}

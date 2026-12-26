@@ -1,0 +1,18 @@
+# Protected files — require explicit human repository owner review (Trust Rule #2)
+/AutoVerify/ @mdvaleed7
+/tests/ @mdvaleed7
+/src/Etabs24Checks/ @mdvaleed7
+/src/EtabsWindAutomation.SmokeTests/ @mdvaleed7
+/src/ReconstructedBeamChecks/ @mdvaleed7
+/src/ReconstructedFloorChecks/ @mdvaleed7
+/src/ReconstructedReportChecks/ @mdvaleed7
+/src/OptiStruct.AutoVerify.UiHarness/ @mdvaleed7
+/.github/ @mdvaleed7
+/Directory.Build.props @mdvaleed7
+/.editorconfig @mdvaleed7
+/.config/dotnet-tools.json @mdvaleed7
+/AGENTS.md @mdvaleed7
+/CLAUDE.md @mdvaleed7
+/.codex/ @mdvaleed7
+/.cursor/ @mdvaleed7
+/.agent/ @mdvaleed7
