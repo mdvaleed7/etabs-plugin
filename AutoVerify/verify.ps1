@@ -538,15 +538,37 @@ try {
         $strykerConfigPath = Join-Path $RepoRoot 'AutoVerify\stryker-config.json'
         $diffRanges = New-Object System.Collections.Generic.List[string]
         if (-not $FullStryker -and $coreChanged) {
-            # Generate a per-run Stryker config with exact diff line ranges in the "mutate" array (supports multi-hunk edits & linked files).
+            # Stryker.NET FilePattern {start..end} expects 0-based UTF-16 character offsets (Roslyn TextSpan.FromBounds), NOT line numbers.
+            $coreFullPath = Join-Path $RepoRoot 'FoundationDemandEngine.cs'
+            $rawCore = [System.IO.File]::ReadAllText($coreFullPath)
+            $lineStarts = New-Object System.Collections.Generic.List[int]
+            $lineEnds = New-Object System.Collections.Generic.List[int]
+            $lineStarts.Add(0) # 1-indexed dummy slot 0
+            $lineEnds.Add(0)
+            $curStart = 0
+            for ($ci = 0; $ci -lt $rawCore.Length; $ci++) {
+                if ($rawCore[$ci] -eq [char]10) {
+                    $lineStarts.Add($curStart)
+                    $lineEnds.Add($ci + 1)
+                    $curStart = $ci + 1
+                }
+            }
+            if ($curStart -le $rawCore.Length) {
+                $lineStarts.Add($curStart)
+                $lineEnds.Add($rawCore.Length)
+            }
             $diffLines = Invoke-GitLines @('diff', '--ignore-cr-at-eol', '-U0', $TrustedBase, '--', 'FoundationDemandEngine.cs')
             foreach ($dl in $diffLines) {
                 if ($dl -match '^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@') {
                     $startLine = [int]$Matches[1]
                     $lineCount = if ($Matches[2]) { [int]$Matches[2] } else { 1 }
-                    if ($lineCount -gt 0) {
-                        $endLine = $startLine + $lineCount - 1
-                        $diffRanges.Add("**/*FoundationDemandEngine.cs{${startLine}..${endLine}}")
+                    if ($lineCount -gt 0 -and $startLine -ge 1 -and $startLine -lt $lineStarts.Count) {
+                        $endLine = [Math]::Min($startLine + $lineCount - 1, $lineEnds.Count - 1)
+                        $spanStart = $lineStarts[$startLine]
+                        $spanEnd = $lineEnds[$endLine]
+                        if ($spanEnd -gt $spanStart) {
+                            $diffRanges.Add("**/*FoundationDemandEngine.cs{${spanStart}..${spanEnd}}")
+                        }
                     }
                 }
             }
@@ -585,12 +607,15 @@ try {
             if ($linePct -lt $minLine -or $branchPct -lt $minBranch) {
                 $gates.G5 = @{ status = 'FAIL'; summary = "Coverage below threshold: line=${linePct}% (<${minLine}%) or branch=${branchPct}% (<${minBranch}%)"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
                 $rootCause = "G5 coverage below threshold"
+                $canContinue = $false
             } elseif ($null -eq $mutScore) {
-                $gates.G5 = @{ status = 'FAIL'; summary = "Stryker.NET produced no mutation report (exit=$($r5.ExitCode)); line=${linePct}% branch=${branchPct}%"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
-                $rootCause = "G5 Stryker error"
+                $gates.G5 = @{ status = 'FAIL'; summary = "Stryker.NET produced no testable mutants (exit=$($r5.ExitCode)); line=${linePct}% branch=${branchPct}%"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
+                $rootCause = "G5 Stryker produced 0 testable mutants"
+                $canContinue = $false
             } elseif ($mutScore -lt $minMut) {
                 $gates.G5 = @{ status = 'FAIL'; summary = "Mutation score ${mutScore}% < ${minMut}% (killed=$($killed+$timeout)/$totalMut, survived=$survived, noCov=$noCov); line=${linePct}% branch=${branchPct}%"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
                 $rootCause = "G5 mutation score ${mutScore}% < ${minMut}%"
+                $canContinue = $false
             } else {
                 $scopeLabel = if ($FullStryker) { 'full' } else { 'diff' }
                 $gates.G5 = @{ status = 'PASS'; summary = "Coverlet line=${linePct}% branch=${branchPct}% | Stryker($scopeLabel) ${mutScore}% ($($killed+$timeout)/$totalMut killed)"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
@@ -600,6 +625,7 @@ try {
             if ($linePct -lt $minLine -or $branchPct -lt $minBranch) {
                 $gates.G5 = @{ status = 'FAIL'; summary = "Coverlet line=${linePct}% branch=${branchPct}% below thresholds (${minLine}%/${minBranch}%)"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
                 $rootCause = "G5 coverage below threshold"
+                $canContinue = $false
             } else {
                 $gates.G5 = @{ status = 'PASS'; summary = "Coverlet line=${linePct}% branch=${branchPct}% | Stryker diff: 0 changed lines in Core"; duration_s = [Math]::Round($swG5.Elapsed.TotalSeconds, 2) }
             }

@@ -1,6 +1,6 @@
 ﻿{
     "schema_version":  "1.0",
-    "generated_utc":  "2026-12-26T06:20:23.7379757Z",
+    "generated_utc":  "2026-12-26T06:28:13.2156988Z",
     "trusted_base_tag":  "autoverify-trusted-base",
     "baseline_g3_test_count":  17,
     "baseline_g6_test_count":  1,
@@ -20,8 +20,8 @@
                             "AutoVerify/program.md":  "0A8F3B3A9083C2A04C3F60CDAABBC6EE312932D4F7126C3DE40D28BD36AADBBC",
                             "AutoVerify/results.schema.json":  "DC3059D187C3975C636456F87681293AC2265BE469D3556DF314ED0AB7257A89",
                             "AutoVerify/stryker-config.json":  "73CF1CA17C736050BDE9CD2FBAFBBB806EB87ED114EE2402C20AB3FDE7365B06",
-                            "AutoVerify/verify.ps1":  "B8AA6C50F7D9DA53A0B9DE8F57D062A2822BA46F07897A3347E90C2BCCF206DB",
-                            "AutoVerify/warning_baseline.json":  "DE0FFA1FA4188D8B888F05AF554DE86D6E8E315A3C5BC78F32986700FED1ACFA",
+                            "AutoVerify/verify.ps1":  "B27A4AC6098BACEA1C5C1D8B917A94BC76EB1CF124A96B577FE11754F94D1115",
+                            "AutoVerify/warning_baseline.json":  "FDECF78B20DF65765EF23180B9E3D5EDC1A0043911E12218D32421BB12D6711D",
                             "CLAUDE.md":  "C0A0697B7698F051896A17EB4F05BA8BB47E1D66F1B0929783F0FB9FFBC21288",
                             "Directory.Build.props":  "6B11BB2E33D4173D0A802D9B79DB9E7CD6FD2ACE06720C2AA5E7FCCA4035693C",
                             "src/OptiStruct.AutoVerify.UiHarness/OptiStruct.AutoVerify.UiHarness.csproj":  "B54A7532A52DF6CEA466FA94FB305B1AA413F2D918F34C6A88046B8D555EEF53",

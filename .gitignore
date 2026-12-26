@@ -31,7 +31,8 @@ SAFEv1.dll
 *.fdb
 *.$et
 
-# AutoVerify ephemeral logs & mutation scratch (results.jsonl / reports tracked separately)
+# AutoVerify ephemeral logs, append-only runtime ledger & mutation scratch (schema/reports tracked)
 AutoVerify/logs/
+AutoVerify/results.jsonl
 AutoVerify/tmp_*/
 StrykerOutput/
