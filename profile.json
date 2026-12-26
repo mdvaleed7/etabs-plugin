@@ -1,0 +1,30 @@
+{
+  "helper": true,
+  "trusted_base": "ecc4723d545f6ef0f6a0cf85b60fda4e542f944e",
+  "tools": "6b7e55920df9793014c8eee9e531f4aaf5a24b52",
+  "assets": [
+    ".agent",
+    ".codex",
+    ".config/dotnet-tools.json",
+    ".cursor",
+    ".editorconfig",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "AutoVerify",
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "tests/OptiStruct.AutoVerify.Tests",
+    "tests/OptiStruct.AutoVerify.GuiTests",
+    "src/OptiStruct.AutoVerify.Core",
+    "src/OptiStruct.AutoVerify.UiHarness",
+    "src/Etabs24Checks/AutoVerifyLiveChecks.cs"
+  ],
+  "bridges": {
+    ".gitignore": "ade3b2279b34a5936dfade523c5a497757b05904",
+    "csietabsplugin.csproj": "eea97fe1f596d5df0b034bf2d3678fedccffcd2c",
+    "src/Etabs24Checks/Program.cs": "3788fc77af6edb2d7d030735f061df2fe716e44c"
+  },
+  "workflow_sha256": "1928e59c4d02524293b65f95f62e8bf3337248e610734d961d830aca942322f3",
+  "evaluator_sha256": "458eeddec20cafd97e2f7ea1e8f090f64bd490c104b0ba0953847aba16213cd6",
+  "launcher_sha256": "38b995f4ffa5806e39ea3c06f4a61cc0c49e3a614f067d4584d48abfa252a7ac"
+}
