@@ -402,6 +402,7 @@ internal sealed class TallBuildingStudioForm : Form
             var members = _model is null ? BuildMemberInput() : null;
             _lastReport = TallBuildingAutomationEngine.Evaluate(profile, global, stories, members);
             _lastTable = TallBuildingAutomationEngine.ToDataTable(_lastReport);
+            SessionReportStore.RecordModuleRun("Tall-building code review", _lastTable);
             ApplyResultFilter();
 
             _status.Text = $"[{profile.ProfileId}]  {_lastReport.PassedCount} / {_lastReport.Checks.Count} numerical screens within limits " +

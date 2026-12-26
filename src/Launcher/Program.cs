@@ -69,22 +69,12 @@ internal static class EtabsConnector
     internal static List<object> ListRunningInstances()
     {
         var results = new List<object>();
-        foreach (var process in Process.GetProcessesByName("ETABS").OrderBy(p => p.Id))
+        foreach (var target in EtabsInstanceDiscovery.DiscoverRunning(probeComModelNames: true))
         {
-            using (process)
-            {
-                try
-                {
-                    var started = process.StartTime;
-                    string ver = process.MainModule?.FileVersionInfo.ProductVersion ?? "?";
-                    string path = Attach(process).SapModel.GetModelFilename(true);
-                    results.Add(new RunningEtabsInstance(process.Id, ver, started, path));
-                }
-                catch (Exception ex)
-                {
-                    results.Add($"PID {process.Id}  |  Unavailable — {ex.Message}");
-                }
-            }
+            if (target.IsAvailable)
+                results.Add(new RunningEtabsInstance(target.Pid, target.VersionText, target.Started ?? DateTime.MinValue, target.ModelPath));
+            else
+                results.Add(target.ToString());
         }
         return results;
     }
@@ -92,20 +82,17 @@ internal static class EtabsConnector
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ConnectAndRun(Window owner, RunningEtabsInstance selected)
     {
-        using var process = Process.GetProcessById(selected.Pid);
-        if (process.StartTime != selected.Started)
-            throw new InvalidOperationException("The selected ETABS session has ended.");
-        var application = Attach(process);
-        var model = application.SapModel;
-        if (process.HasExited || !string.Equals(selected.Model, model.GetModelFilename(true), StringComparison.OrdinalIgnoreCase))
+        DateTime? expectedStart = selected.Started == DateTime.MinValue ? null : selected.Started;
+        var conn = EtabsInstanceDiscovery.AttachToPid(selected.Pid, expectedStart);
+        var model = conn.Model;
+        if (!string.Equals(selected.Model, conn.ModelPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The open model changed. Refresh and select the model again.");
 
         var hub = new FluentHubWindow { Owner = owner };
         cPluginCallback callback = null!; // Standalone sessions have no ETABS host plugin callback.
-        string label = $"{Path.GetFileName(selected.Model)} (PID {selected.Pid})";
-        hub.SetSapModel(ref model, ref callback, label);
+        string label = $"{(string.IsNullOrWhiteSpace(conn.ModelPath) ? "(Untitled)" : Path.GetFileName(conn.ModelPath))} (PID {conn.Pid})";
+        hub.SetSapModel(ref model, ref callback, label, conn.Pid, conn.App);
         hub.ShowDialog();
-        GC.KeepAlive(application);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -141,13 +128,5 @@ internal static class EtabsConnector
     {
         using var form = new ColumnScheduleForm(null);
         form.ShowDialog();
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static cOAPI Attach(Process process)
-    {
-        cHelper helper = new Helper();
-        return helper.GetObjectProcess("CSI.ETABS.API.ETABSObject", process.Id)
-            ?? throw new InvalidOperationException("Cannot attach to ETABS. Run both ETABS and EtabsHelper with the same elevation/rights.");
     }
 }

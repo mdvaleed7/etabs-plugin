@@ -12,7 +12,10 @@ namespace CSiNET8PluginExample1;
 /// </summary>
 internal sealed class ConfinementWallStudioForm : Form
 {
-    private readonly cSapModel? _model;
+    private cSapModel? _model;
+    private ToolModelPickerBar _modelBar = null!;
+    private Button? _btnEtabs;
+    private Button? _btnConnected;
     private readonly ComboBox _cmbKind = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
     private readonly PropertyGrid _propGrid = new() { Dock = DockStyle.Fill, ToolbarVisible = false };
     private readonly Panel _canvas = new() { Dock = DockStyle.Fill, BackColor = Color.White };
@@ -55,6 +58,7 @@ internal sealed class ConfinementWallStudioForm : Form
         var btnDesign = MakeBtn("▶ Design & Verify", Color.FromArgb(15, 76, 129), Color.White);
         var btnEtabs = MakeBtn("Read Column / Pier from ETABS…", Color.FromArgb(24, 98, 62), Color.White);
         btnEtabs.Enabled = _model != null;
+        _btnEtabs = btnEtabs;
         _reviewed.CheckedChanged += (_, _) =>
         {
             btnDesign.Enabled = _reviewed.Checked;
@@ -73,7 +77,7 @@ internal sealed class ConfinementWallStudioForm : Form
                 [new(_last.Input.MemberMark, "Boundary hoops", "Enter verified shape and count", _last.HoopDiaMm, 1, "", "")]);
             form.ShowDialog(this);
         };
-        var btnConnected=MakeBtn("Connected column trial…",Color.White,Color.FromArgb(24,58,93));btnConnected.Enabled=_model!=null;btnConnected.Click+=(_,_)=>{if(_model!=null){using var f=new ConnectedConfinementForm(_model);f.ShowDialog(this);}};
+        var btnConnected=MakeBtn("Connected column trial…",Color.White,Color.FromArgb(24,58,93));btnConnected.Enabled=_model!=null;_btnConnected=btnConnected;btnConnected.Click+=(_,_)=>{if(_model!=null){using var f=new ConnectedConfinementForm(_model);f.ShowDialog(this);}};
         var options=MakeBtn("Compare hoop options…",Color.White,Color.FromArgb(24,58,93));
         options.Click+=(_,_)=>CompareOptions();
         bar.Controls.AddRange([btnEtabs, btnConnected, _reviewed, btnDesign, options, _export, _report, bbs]);
@@ -94,9 +98,21 @@ internal sealed class ConfinementWallStudioForm : Form
         mainSplit.Panel1.Controls.Add(_propGrid);
         mainSplit.Panel2.Controls.Add(rightSplit);
 
+        _modelBar = new ToolModelPickerBar(_model, "Connect to any open ETABS model directly from Confinement Studio.");
+        _modelBar.ModelChanged += (newModel, _, name) =>
+        {
+            _model = newModel;
+            if (_btnEtabs != null) _btnEtabs.Enabled = _model != null;
+            if (_btnConnected != null) _btnConnected.Enabled = _model != null;
+            _banner.Text = _model == null
+                ? "Offline manual mode — enter verified section geometry and actions."
+                : $"Connected to {name} — click 'Read Column / Pier from ETABS…' to import.";
+        };
+
         Controls.Add(mainSplit);
         Controls.Add(_banner);
         Controls.Add(bar);
+        Controls.Add(_modelBar);
         UiTheme.Apply(this);
 
         ClearResults();
@@ -232,6 +248,7 @@ internal sealed class ConfinementWallStudioForm : Form
             _last = _last with { Steps = [new("Input history", _source, inputs, "User-reviewed inputs", "REVIEW"), .. _last.Steps] };
             _lastTable = ConfinementWallEngine.ToDataTable(_last);
             _stepsGrid.DataSource = _lastTable;
+            SessionReportStore.RecordModuleRun("16  Columns & wall boundaries", _lastTable);
 
             _banner.BackColor = _last.Passed ? Color.FromArgb(230, 245, 236) : Color.FromArgb(253, 232, 232);
             _banner.ForeColor = _last.Passed ? Color.FromArgb(18, 98, 58) : Color.FromArgb(155, 28, 28);

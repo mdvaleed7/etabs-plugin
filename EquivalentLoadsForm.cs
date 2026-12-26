@@ -242,6 +242,7 @@ internal sealed class EquivalentLoadsForm : Form
         _chart.Invalidate();
         _tabs.SelectedIndex = 1;
         _results.DataSource = table;
+        SessionReportStore.RecordModuleRun("Equivalent loads & thickness", table, inputs);
         _results.Columns[0].Frozen = true;
         foreach (DataGridViewColumn col in _results.Columns) col.SortMode = DataGridViewColumnSortMode.NotSortable;
         _export.Enabled = true;

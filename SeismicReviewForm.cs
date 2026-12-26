@@ -154,6 +154,18 @@ internal sealed partial class SeismicReviewForm : Form
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
             DefaultCellStyle = new DataGridViewCellStyle { Format = "G8" } };
         _tabs.TabPages.Add(new TabPage(name) { Tag = table, Controls = { grid } });
+        string? modKey = _step switch
+        {
+            0 => "Diaphragm CM / CR",
+            4 => "04  Modal check",
+            5 => "05  Fundamental period",
+            8 => "08  Torsional irregularity",
+            9 => "09  Drift & displacement",
+            10 => "10  Base shear share",
+            11 => "11  Wall density",
+            _ => null
+        };
+        if (modKey != null) SessionReportStore.RecordModuleRun(modKey, table);
     }
 
     private void Reload()

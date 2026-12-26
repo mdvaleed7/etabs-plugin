@@ -344,6 +344,7 @@ internal sealed class PrincipalAxesForm : Form
             _status.Text = $"{verdict}  •  Spread {result.Spread:P3}  •  CCW from global +X\r\n" +
                 (ambiguous?$"Maximum relative index {peak.Reaction:G7}; principal angle and perpendicular NOT CHECKED.":$"Refined peak {peak.Reaction:G7} at {peak.Angle:0.###}°  •  Perpendicular {normal.Reaction:G7} at {normal.Angle:0.###}°")+(_frozen==null?" • Save model and reload for graphical report.":"");
             _results.DataSource = table;
+            SessionReportStore.RecordModuleRun("06  Principal axes", table);
             _tabs.SelectedIndex = 1;
             _expand.Enabled = true;
             _chart.Invalidate();

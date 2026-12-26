@@ -125,6 +125,18 @@ public static class UiTheme
         btn.Cursor = Cursors.Hand;
     }
 
+    public static void StylePrimaryButton(Button btn, Color? bg = null)
+    {
+        Color back = bg ?? PrimaryBlue;
+        btn.FlatStyle = FlatStyle.Flat;
+        btn.BackColor = back;
+        btn.ForeColor = Color.White;
+        btn.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+        btn.FlatAppearance.BorderColor = back;
+        btn.FlatAppearance.MouseOverBackColor = ControlPaint.Dark(back, 0.08f);
+        btn.Cursor = Cursors.Hand;
+    }
+
     public static Button MakePrimaryButton(string text, Color? bg = null)
     {
         Color back = bg ?? PrimaryBlue;

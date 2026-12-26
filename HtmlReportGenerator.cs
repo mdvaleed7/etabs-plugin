@@ -8,7 +8,79 @@ using System.Text;
 namespace CSiNET8PluginExample1
 {
     internal sealed record ReportHeader(string Project, string Reference, string Revision, string Author,
-        string Company="", ReportDrawing? Logo=null, int? Decimals=null, bool TrimZeros=true);
+        string Company="", ReportDrawing? Logo=null, int? Decimals=null, bool TrimZeros=true,
+        string Client="", string CheckedBy="", string ApprovedBy="",
+        string PaperSize="A4", bool Landscape=true, bool ShowLogoInHeader=true, double LogoWidthCm=4.0);
+
+    internal static class ReportPageLayout
+    {
+        internal static string NormalizePaper(string? paper) =>
+            paper?.Trim().ToUpperInvariant() switch
+            {
+                "A3" => "A3",
+                "A2" => "A2",
+                "A1" => "A1",
+                _ => "A4"
+            };
+
+        internal static (double WidthMm, double HeightMm) PaperDimensionsMm(string? paper, bool landscape)
+        {
+            (double w, double h) = NormalizePaper(paper) switch
+            {
+                "A3" => (297.0, 420.0),
+                "A2" => (420.0, 594.0),
+                "A1" => (594.0, 841.0),
+                _ => (210.0, 297.0)
+            };
+            return landscape ? (h, w) : (w, h);
+        }
+
+        internal static string CssPageRule(string? paper, bool landscape, double marginMm = 12.0)
+        {
+            var (w, h) = PaperDimensionsMm(paper, landscape);
+            string orient = landscape ? "landscape" : "portrait";
+            return string.Format(CultureInfo.InvariantCulture,
+                "@page{{size:{0:0.#}mm {1:0.#}mm;mso-page-orientation:{2};margin:{3:0.#}mm}}",
+                w, h, orient, marginMm);
+        }
+    }
+
+    internal static class ReportSummaryFilter
+    {
+        internal const int MaxSummaryRows = 12;
+
+        private static readonly string[] CriticalMarkers =
+        [
+            "FAIL", "WARNING", "WARN", "NOT CHECKED", "UNSUPPORTED",
+            "ERROR", "O/S", "EXCEED", "GOVERN", "TOTAL", "AVERAGE", "MAX", "MIN", "SUMMARY"
+        ];
+
+        internal static (string[][] Rows, int OmittedRows) Apply(string[][] rows, bool summaryMode)
+        {
+            if (!summaryMode || rows.Length <= MaxSummaryRows + 1)
+                return (rows, 0);
+
+            int dataCount = rows.Length - 1;
+            var keepIndices = new SortedSet<int>();
+            for (int i = 1; i <= Math.Min(5, dataCount); i++) keepIndices.Add(i);
+            for (int i = Math.Max(1, dataCount - 2); i <= dataCount; i++) keepIndices.Add(i);
+
+            for (int i = 1; i <= dataCount; i++)
+            {
+                if (rows[i].Any(cell => CriticalMarkers.Any(m => cell.Contains(m, StringComparison.OrdinalIgnoreCase))))
+                    keepIndices.Add(i);
+            }
+
+            if (keepIndices.Count >= dataCount)
+                return (rows, 0);
+
+            var filtered = new List<string[]>(keepIndices.Count + 1) { rows[0] };
+            foreach (int idx in keepIndices)
+                filtered.Add(rows[idx]);
+
+            return (filtered.ToArray(), dataCount - keepIndices.Count);
+        }
+    }
 
     internal sealed record ReportSection(string Title, DateTimeOffset At, string Context, string[][] Rows)
     {
@@ -61,30 +133,33 @@ namespace CSiNET8PluginExample1
     {
         public static string Build(DateTimeOffset createdAt, string? loadLog, string? windLog,
             IReadOnlyList<SlabData>? slabs, IEnumerable<DataTable> tables, string title,
-            ReportHeader? header = null, IEnumerable<ReportSection>? sections = null, IEnumerable<ReportCapture>? captures = null, IEnumerable<object>? items=null,bool wordCompatible=false)
+            ReportHeader? header = null, IEnumerable<ReportSection>? sections = null, IEnumerable<ReportCapture>? captures = null, IEnumerable<object>? items=null,bool wordCompatible=false,
+            IReadOnlyDictionary<string, bool>? summaryModes = null)
         {
             var html = new StringBuilder();
             using var writer = new StringWriter(html, CultureInfo.InvariantCulture);
+            string pageCss = ReportPageLayout.CssPageRule(header?.PaperSize ?? "A4", header?.Landscape ?? true, 12.0);
             html.AppendLine("<!doctype html>");
             html.AppendLine("<html lang=\"en\"><head><meta charset=\"utf-8\">");
             html.AppendLine("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
             var heading = E(string.IsNullOrWhiteSpace(title) ? "ETABS Session Report" : title.Trim());
             html.AppendLine($"<title>{heading}</title>");
-            html.AppendLine("""
+            html.AppendLine($$$"""
                 <style>
                 body{font:14px Segoe UI,Arial,sans-serif;color:#172033;max-width:1100px;margin:32px auto;padding:0 20px}
                 h1,h2{color:#173b70;break-after:avoid}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fa;padding:14px;border:1px solid #d5deea}
                 table{border-collapse:collapse;width:100%;table-layout:fixed}
                 th,td{border:1px solid #aebbd0;padding:6px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;word-wrap:break-word}
                 th{background:#e9eff7}section{margin:24px 0}.note{border-left:4px solid #d39822;padding:10px 14px;background:#fff8e7}
-                @page{size:297mm 210mm;mso-page-orientation:landscape;margin:12mm}
+                .summary-note{border-left:4px solid #173b70;padding:8px 12px;background:#e9eff7;margin:8px 0;font-size:13px}
+                {{{pageCss}}}
                 @media print{body{max-width:none;margin:0;padding:0}section{break-before:page}tr{break-inside:avoid}table{font-size:9pt}thead{display:table-header-group}}
                 </style>
                 """);
             html.AppendLine("</head><body>");
             if(header?.Logo is {} logo)
-                html.AppendLine($"<img width=\"{Math.Max(1,Math.Min(180,(int)(80.0*logo.Width/logo.Height)))}\" alt=\"{E(logo.Caption)}\" src=\"{logo.DataUri}\">");
-            if(!string.IsNullOrWhiteSpace(header?.Company))html.AppendLine($"<p><strong>{E(header.Company)}</strong></p>");
+                html.AppendLine($"<img width=\"{Math.Max(1,Math.Min(260,(int)(80.0*logo.Width/logo.Height)))}\" style=\"max-width:{Math.Clamp(header.LogoWidthCm, 1.0, 10.0).ToString("0.#", CultureInfo.InvariantCulture)}cm;height:auto\" alt=\"{E(logo.Caption)}\" src=\"{logo.DataUri}\">");
+            if(!string.IsNullOrWhiteSpace(header?.Company))html.AppendLine($"<p><strong>{E(header.Company).Replace("\n", "<br>")}</strong></p>");
             html.AppendLine($"<h1>{heading}</h1>");
             if(header?.Decimals is int places)
                 html.AppendLine($"<p>Captured floating-point results displayed to {places} decimal places. Small nonzero values retain precision. Inputs and snapshot digests use original values.</p>");
@@ -92,7 +167,13 @@ namespace CSiNET8PluginExample1
             if (header != null)
             {
                 html.AppendLine("<table><tr><th>Project</th><th>Document</th><th>Revision</th><th>Prepared by</th></tr>");
-                html.AppendLine($"<tr><td>{E(header.Project)}</td><td>{E(header.Reference)}</td><td>{E(header.Revision)}</td><td>{E(header.Author)}</td></tr></table>");
+                html.AppendLine($"<tr><td>{E(header.Project)}</td><td>{E(header.Reference)}</td><td>{E(header.Revision)}</td><td>{E(header.Author)}</td></tr>");
+                if (!string.IsNullOrWhiteSpace(header.Client) || !string.IsNullOrWhiteSpace(header.CheckedBy) || !string.IsNullOrWhiteSpace(header.ApprovedBy))
+                {
+                    html.AppendLine("<tr><th>Client</th><th>Checked by</th><th>Approved by</th><th>Layout</th></tr>");
+                    html.AppendLine($"<tr><td>{E(header.Client)}</td><td>{E(header.CheckedBy)}</td><td>{E(header.ApprovedBy)}</td><td>{E(ReportPageLayout.NormalizePaper(header.PaperSize))} {(header.Landscape ? "Landscape" : "Portrait")}</td></tr>");
+                }
+                html.AppendLine("</table>");
             }
             html.AppendLine("<p class=\"note\">Draft for review, NOT FOR CONSTRUCTION. Captured tables, logs and slab results can predate the current model. Check the revision, units, display filters and analysis status before comparing results. Export adds no design checks.</p>");
             int contentsAt = html.Length;
@@ -113,16 +194,21 @@ namespace CSiNET8PluginExample1
             void AddCapture(ReportCapture capture)
             {
                 var result=capture.Result;var basis=capture.Basis;
+                bool isSummary = summaryModes != null && summaryModes.TryGetValue(capture.Digest, out bool sm) && sm;
                 BeginSection(capture.Title);
                 html.AppendLine($"<p>Bound result/basis SHA256={capture.Digest}. {(basis==null?"Calculation basis NOT SUPPLIED.":"Result and supplied basis kept as one capture.")}</p>");
-                void Sub(ReportSection item,string label)
+                void Sub(ReportSection item,string label, bool allowSummary)
                 {
                     html.AppendLine($"<h3>{E(label+" • "+item.Title)}</h3>");
-                    ScheduleExport.WriteReportTable(writer,item.Title,ReferenceEquals(item,result)?item.Display(header?.Decimals,header?.TrimZeros??true):item.Rows,
+                    string[][] raw = ReferenceEquals(item,result)?item.Display(header?.Decimals,header?.TrimZeros??true):item.Rows;
+                    var (displayRows, omitted) = ReportSummaryFilter.Apply(raw, allowSummary && isSummary);
+                    if (omitted > 0)
+                        html.AppendLine($"<p class=\"summary-note\">SUMMARY VIEW: showing {displayRows.Length - 1} key/governing rows of {raw.Length - 1} ({omitted} intermediate rows omitted; all FAIL / WARNING / NOT CHECKED rows retained). Select Detailed mode for full table.</p>");
+                    ScheduleExport.WriteReportTable(writer,item.Title,displayRows,
                         FormattableString.Invariant($"Snapshot {item.At:yyyy-MM-dd HH:mm:ss zzz} · {item.Context} at capture. Snapshot SHA256={item.Digest}."));
                 }
-                Sub(result,"Result");
-                if(basis!=null)Sub(basis,"Calculation inputs / basis");
+                Sub(result,"Result", true);
+                if(basis!=null)Sub(basis,"Calculation inputs / basis", false);
                 html.AppendLine("</section>");
             }
             void AddDrawing(ReportDrawing drawing)

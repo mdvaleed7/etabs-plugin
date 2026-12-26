@@ -18,6 +18,7 @@ internal static class Program
         if(args is ["--mesh-offline"]) return MeshDesignerChecks.Run();
         if(args is ["--foundation-offline"]) return FoundationChecks.Run();
         if(args is ["--apply-ui-offline"]) return ApplyUiChecks.Run();
+        if(args is ["--parity-gaps-offline"]) return ParityGapsChecks.Run();
         if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
         if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
         if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);
@@ -110,7 +111,33 @@ internal static class Program
                     string drawing = FloorLoadDiagramExporter.BuildDxf(model, out var omitted);
                     if (!drawing.Contains("PLAN | LEVEL") || !drawing.EndsWith("EOF\n"))
                         throw new InvalidDataException("No complete DXF floor plan.");
-                    return $"{drawing.Length} DXF characters, {omitted} omitted areas";
+                    var bundle = FloorLoadDiagramExporter.ReadBundle(model);
+                    var typical = FloorLoadDiagramExporter.ApplyFindTypicalFloors(bundle.Floors, out int typGroups);
+                    var floorGroups = FloorLoadDiagramExporter.BuildFloorGroups(typical);
+                    string printHtml = FloorLoadDiagramExporter.BuildPrintSheetsFromBundle(bundle, typical, includeWalls: true,
+                        new FloorLoadDiagramExporter.PageLayout("A4", true));
+                    if (!printHtml.Contains("<svg") || floorGroups.Count == 0)
+                        throw new InvalidDataException("Grouped floor print sheets invalid.");
+                    return $"{drawing.Length} DXF chars, {omitted} omitted, {bundle.Floors.Count} storeys -> {floorGroups.Count} grouped sheet(s) ({typGroups} typical band(s))";
+                });
+                Verify("Multi-instance discovery (read-only)", () =>
+                {
+                    var found = EtabsInstanceDiscovery.DiscoverRunning(probeComModelNames: true);
+                    var match = found.FirstOrDefault(t => t.Pid == pid)
+                        ?? throw new InvalidDataException($"Target PID {pid} not discovered.");
+                    if (!match.IsAvailable || !string.Equals(match.ModelPath, file, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"PID {pid} model path mismatch: {match.ModelPath}");
+                    return $"{found.Count} running ETABS process(es); PID {pid} resolved {Path.GetFileName(match.ModelPath)} (ETABS {match.VersionText})";
+                });
+                Verify("Native Word-free DOCX export (read-only)", () =>
+                {
+                    var driftTable = AnalysisTables.Read(model, "Story Drifts");
+                    var cap = ReportCapture.Take(driftTable, null, DateTimeOffset.Now);
+                    var hdr = new ReportHeader("Live Benchmark", "QA-01", "R0", "Verifier", "OptiStruct", null, 3, true, "Benchmark Client", "Checker", "Approver", "A4", false);
+                    byte[] docx = NativeDocxReportWriter.Build(DateTimeOffset.Now, "Live ETABS 24 Verification Report", hdr, items: [cap], activeModelName: Path.GetFileName(file));
+                    if (docx.Length < 1500 || docx[0] != (byte)'P' || docx[1] != (byte)'K')
+                        throw new InvalidDataException("Invalid DOCX archive.");
+                    return $"{docx.Length:N0} bytes OOXML .docx generated directly from live ETABS Story Drifts ({driftTable.Rows.Count} rows)";
                 });
                 Verify("Foundation reactions (read-only)", () =>
                 {
