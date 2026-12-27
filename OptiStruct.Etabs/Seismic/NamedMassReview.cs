@@ -22,17 +22,45 @@ internal static class NamedMassReview
             .Select(p => (p, selfWeights[p])).OrderBy(t => t.p, StringComparer.Ordinal).ToArray();
     }
 
-    internal static DataTable Review(string[] fields,string[][] rows,IReadOnlyDictionary<string,double> selfWeights,
-        string? assignment = null)
+    // In ETABS 24 the source options occupy the first row. Subsequent rows carry
+    // only the exact source name, load pattern and multiplier. Keep the wire snapshot untouched.
+    internal static string[][] ExpandOptions(string[] fields, string[][] rows)
     {
-        if (fields == null || rows == null || selfWeights == null || fields.Any(string.IsNullOrWhiteSpace) ||
+        if (fields == null || rows == null || fields.Any(string.IsNullOrWhiteSpace) ||
             fields.Distinct(StringComparer.OrdinalIgnoreCase).Count() != fields.Length ||
             rows.Any(r => r == null || r.Length != fields.Length || r.Any(value => value == null)))
             throw new InvalidDataException("NOT CHECKED: incomplete or ambiguous mass-source table.");
         int Col(string key){int i=Array.IndexOf(fields,key);return i>=0?i:throw new InvalidDataException("Missing mass-source field "+key);}
+        int name=Col("Name"), move=Col("MoveMass"), rx=Col("RatioX"), ry=Col("RatioY");
+        int[] options=[Col("IsDefault"),..Flags.Select(Col),rx,ry];
+        var expanded=rows.Select(r=>(string[])r.Clone()).ToArray();
+        string[]? header=null;
+        foreach(var row in expanded)
+        {
+            if(string.IsNullOrWhiteSpace(row[name]))throw new InvalidDataException("Incomplete named mass-source rows.");
+            if(options.All(i=>row[i].Length==0))
+            {
+                if(header==null || header[name]!=row[name])throw new InvalidDataException("Missing options for "+row[name]);
+                foreach(int i in options)row[i]=header[i];
+                continue;
+            }
+            foreach(int i in options[..^2])_ = Yes(row[i]);
+            // An inactive displacement has no ratio cells. Never invent a missing active ratio.
+            if(!Yes(row[move]) && row[rx].Length==0 && row[ry].Length==0)row[rx]=row[ry]="0";
+            if(Number(row[rx])<0||Number(row[ry])<0)throw new InvalidDataException("Invalid mass offsets for "+row[name]);
+            header=row;
+        }
+        return expanded;
+    }
+
+    internal static DataTable Review(string[] fields,string[][] rows,IReadOnlyDictionary<string,double> selfWeights,
+        string? assignment = null)
+    {
+        if(selfWeights==null)throw new InvalidDataException("Missing mass pattern self weights.");
+        rows=ExpandOptions(fields,rows);
+        int Col(string key){int i=Array.IndexOf(fields,key);return i>=0?i:throw new InvalidDataException("Missing mass-source field "+key);}
         int name=Col("Name"),pattern=Col("LoadPattern"),factor=Col("Multiplier"),def=Col("IsDefault"),rx=Col("RatioX"),ry=Col("RatioY");
         var flags=Flags.Select(Col).ToArray();
-        if(rows.Any(r=>string.IsNullOrWhiteSpace(r[name])))throw new InvalidDataException("Incomplete named mass-source rows.");
         var table=new DataTable("Named mass-source review");
         foreach(string c in new[]{"Source","Default","Flags","X ratio","Y ratio","Pattern","Factor","Self weight","Weighted self weight","Total self weight","Review"})table.Columns.Add(c);
         var groups=rows.GroupBy(r=>r[name],StringComparer.OrdinalIgnoreCase).ToArray();

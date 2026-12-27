@@ -1,45 +1,45 @@
-using System.Data;
 using ETABSv1;
 
 namespace CSiNET8PluginExample1;
 
 internal static partial class DirectionSweep
 {
+    internal static string[] SelectedModalCases(cSapModel model)
+    {
+        if (!model.GetModelIsLocked()) return [];
+        int n = 0, count = 0;
+        string[] names = [], all = [];
+        int[] states = [];
+        if (model.LoadCases.GetNameList(ref n, ref names, eLoadCaseType.Modal) != 0 || n < 0 || names?.Length != n ||
+            names.Any(string.IsNullOrWhiteSpace) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != n ||
+            model.Analyze.GetCaseStatus(ref count, ref all, ref states) != 0)
+            throw new InvalidDataException("Cannot verify the modal case roster.");
+        var finished = TallLiveEvidence.Finished(count, all, states);
+        var selected = new List<string>();
+        foreach (string name in names)
+        {
+            if (!finished.Contains(name, StringComparer.Ordinal)) continue;
+            bool enabled = false;
+            if (model.Results.Setup.GetCaseSelectedForOutput(name, ref enabled) != 0)
+                throw new InvalidDataException("Cannot verify output selection for " + name);
+            if (enabled) selected.Add(name);
+        }
+        return selected.ToArray();
+    }
+
     internal static Dictionary<string, Mode[]> Load(cSapModel model)
     {
-        if (!model.GetModelIsLocked())
-            throw new InvalidOperationException("Run modal analysis in ETABS first.");
-        int n = 0;
-        string[] cases = [], steps = [];
-        double[] numbers = [], periods = [], x = [], y = [], z = [], rx = [], ry = [], rz = [], mass = [], stiffness = [];
-        int code = model.Results.ModalParticipationFactors(ref n, ref cases, ref steps, ref numbers, ref periods,
-            ref x, ref y, ref z, ref rx, ref ry, ref rz, ref mass, ref stiffness);
-        if (code != 0 || n < 1 || cases?.Length != n || steps?.Length != n || numbers?.Length != n || periods?.Length != n ||
-            x?.Length != n || y?.Length != n || mass?.Length != n)
-            throw new InvalidOperationException($"No complete modal results (ETABS code {code}). Select analysed modal cases for output in ETABS.");
-        // An excluded modal case can still return participation factors with zero step numbers.
-        if (numbers.Any(step => step == 0))
-            throw new InvalidDataException("ETABS returned zero mode numbers. Select the analysed modal cases for output in ETABS, then reload.");
-        int count=0;string[] names=[];int[] state=[];
-        if(model.Analyze.GetCaseStatus(ref count,ref names,ref state)!=0)throw new InvalidDataException("Cannot read exact modal case status.");
-        var finished=TallLiveEvidence.Finished(count,names,state);
-        foreach(var name in cases.Distinct(StringComparer.Ordinal))
-        {
-            eLoadCaseType kind=default;int subtype=0;bool selected=false;
-            if(string.IsNullOrWhiteSpace(name)||!finished.Contains(name)||
-                model.LoadCases.GetTypeOAPI(name,ref kind,ref subtype)!=0||kind!=eLoadCaseType.Modal||
-                model.Results.Setup.GetCaseSelectedForOutput(name,ref selected)!=0||!selected)
-                throw new InvalidDataException("Modal case must be exact, Finished and selected: "+name);
-        }
-        return Enumerable.Range(0, n).GroupBy(i => cases[i]).ToDictionary(g => g.Key, g => g.Select(i =>
-        {
-            double step = numbers[i];
-            if (string.IsNullOrWhiteSpace(cases[i]) || !steps[i].Equals("Mode",StringComparison.OrdinalIgnoreCase) || step < 1 || step != Math.Truncate(step) ||
-                !double.IsFinite(periods[i]) || periods[i] <= 0 || !double.IsFinite(mass[i]) || mass[i] <= 1e-12 ||
-                !double.IsFinite(x[i]) || !double.IsFinite(y[i]))
-                throw new InvalidDataException($"Invalid participation factors, period or mass at result {i + 1}.");
-            return new Mode(checked((int)step), periods[i], x[i], y[i], mass[i],
-                rz?.Length == n && double.IsFinite(rz[i]) ? rz[i] : null);
-        }).OrderBy(m => m.Number).ToArray());
+        // ETABS can include other, unselected cases in the factor arrays. Pair
+        // ratios and signed factors only for the exact, selected case identities.
+        var selected = SelectedModalCases(model);
+        if (selected.Length == 0)
+            throw new InvalidOperationException("Select a finished modal case for output in ETABS.");
+        var result = selected.ToDictionary(name => name, name => TallSetupNativeAudit.ReadModes(model, name)
+            .Select(r => r.ModalMass > 1e-12
+                ? new Mode(r.Number, r.Period, r.SignedX, r.SignedY, r.ModalMass, r.SignedRZ)
+                : throw new InvalidDataException($"Invalid modal mass for {name}, mode {r.Number}.")).ToArray());
+        if (!selected.SequenceEqual(SelectedModalCases(model)))
+            throw new InvalidDataException("Modal output selection changed during the read.");
+        return result;
     }
 }

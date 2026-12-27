@@ -11,9 +11,15 @@ namespace CSiNET8PluginExample1
 {
     internal static class FloorLoadDiagramExporter
     {
-        internal sealed record Assignment(string Pattern, string System, int Direction, double Value, string Label);
+        internal sealed record Assignment(string Pattern, string System, int Direction, double Value, string Label,
+            // Derived display quantity. Grouping uses the original signed value, system and direction.
+            [property: System.Text.Json.Serialization.JsonIgnore] double DownKPa = double.NaN);
         internal sealed record Panel(string Name, (double X, double Y)[] Points, Assignment[] Loads, bool Opening, string[] SetLabels)
         {
+            internal string? DownwardComparison { get; init; }
+            [System.Text.Json.Serialization.JsonIgnore]
+            public double DirectDownKPa => Opening || Loads.Length == 0 ? double.NaN : Loads.Sum(l => l.DownKPa);
+
             public IEnumerable<string> Labels(bool filtered) => Opening ? ["Opening"] : Loads.Select(l => l.Label).DefaultIfEmpty(
                 filtered ? "No selected uniform area loads (direct)" : "No uniform area loads (direct)").Concat(SetLabels);
         }
@@ -86,8 +92,10 @@ namespace CSiNET8PluginExample1
                 if (points.Max(p => p.Z) - points.Min(p => p.Z) < 0.0001)
                 {
                     var level = Level(points.Average(p => p.Z));
+                    var direct = opening ? [] : ReadLoads(model, name, units, selected);
                     floors.Add((level, new Panel(name, points.Select(p => (p.X * 1000, p.Y * 1000)).ToArray(),
-                        opening ? [] : ReadLoads(model, name, units, selected), opening, opening ? [] : sets.For(name))));
+                        direct, opening, opening ? [] : sets.For(name))
+                    { DownwardComparison = opening ? null : sets.CompareDownward(name, direct) }));
                     continue;
                 }
 
@@ -1254,7 +1262,7 @@ namespace CSiNET8PluginExample1
                     ? $"{patterns[i]}: {downward.ToString("G10", CultureInfo.InvariantCulture)} kPa (down +)"
                     : $"{patterns[i]}: {pressure.ToString("G10", CultureInfo.InvariantCulture)} kPa";
                 loads[i] = new Assignment(patterns[i], systems[i], directions[i], values[i],
-                    $"{load} | dir {directions[i]} {systems[i]}");
+                    $"{load} | dir {directions[i]} {systems[i]}", downward);
             }
             return selected == null ? loads : loads.Where(l => selected.Contains(l.Pattern)).ToArray();
         }

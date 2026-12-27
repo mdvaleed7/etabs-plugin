@@ -841,11 +841,12 @@ internal sealed class WindStudioForm : Form
             {
                 try
                 {
-                    var mt = AnalysisTables.Read(_model, "Modal Participating Mass Ratios");
-                    string firstCase = mt.AsEnumerable().Select(r => AnalysisTables.Required(r, "Case")).FirstOrDefault() ?? "";
-                    if (!string.IsNullOrEmpty(firstCase))
+                    var selected = DirectionSweep.SelectedModalCases(_model);
+                    modalNote = "Modal periods NOT CHECKED. Select one finished modal case for output or review the entered periods.";
+                    if (selected.Length == 1)
                     {
-                        var modes = SeismicReviewEngine.Modes(mt, firstCase);
+                        string firstCase = selected[0];
+                        var modes = TallSetupNativeAudit.SeismicModes(_model, firstCase);
                         var (tx, ty, _) = SeismicReviewEngine.Fundamental(modes);
                         if (tx is > 0.05 and <= 20 && ty is > 0.05 and <= 20)
                         {

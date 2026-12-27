@@ -12,7 +12,7 @@ internal static class LoadingDiagramPdf
         bool includeWalls, PageLayout page, ReportHeader? header = null, IReadOnlyList<PlanUnderlay>? images = null,
         IReadOnlyList<CadPreviewUnderlay>? cad = null,
         Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
-        LoadLegendConfig? legend = null)
+        LoadLegendConfig? legend = null, bool includeSchedule = false, bool compareNamedSets = false)
     {
         var sheets = PrepareSheets(bundle, rows, includeWalls, images, cad, review, legend);
         var pdf = new SheetPdf(page.Paper, page.Landscape);
@@ -33,17 +33,18 @@ internal static class LoadingDiagramPdf
             double y = 0, tableX = margin, tableWidth = width;
             string section = "";
             bool alternate = false;
+            bool summary = index == 0 && includeSchedule && rows.Count(f => f.Include) > 1;
 
             void Page(bool continuation)
             {
                 if (index != 0 || continuation) pdf.NewPage();
                 if (continuation) { tableX = margin; tableWidth = width; }
                 pdf.Rect(margin, margin - 5, width, 2.5, Teal);
-                string tag = sheet.LevelMm.HasValue ? "FLOOR PLAN" : "WALL ELEVATION";
-                pdf.Text($"ETABS   /   LOADING DIAGRAMS     ·     {tag}     /     LD-{index + 1:00}" +
+                string tag = summary ? "SCHEDULE" : (sheet.LevelMm.HasValue ? "FLOOR PLAN" : "WALL ELEVATION") + $"     /     LD-{index + 1:00}";
+                pdf.Text($"ETABS   /   LOADING DIAGRAMS     ·     {tag}" +
                     (continuation ? "    /    CONTINUED" : ""), margin, margin + 3, size, Teal, true, width * .72);
-                pdf.Text($"SHEET {index + 1} OF {sheets.Groups.Count}    /    PAGE {pdf.Number}",
-                    margin + width * .74, margin + 3, size, Muted, true, width * .26);
+                string sheetCount = summary ? "OVERVIEW" : $"SHEET {index + 1} OF {sheets.Groups.Count}";
+                pdf.Text($"{sheetCount}    /    PAGE {pdf.Number}", margin + width * .74, margin + 3, size, Muted, true, width * .26);
                 y = margin + 6 + lead;
                 double reserve = 0;
                 if (header is { ShowLogoInHeader: true, Logo: { } logo })
@@ -53,7 +54,7 @@ internal static class LoadingDiagramPdf
                     pdf.Png(logo.Bytes(), logo.Width, logo.Height, logo.Width * k, 0, 0, logo.Height * k,
                         margin + width - reserve + 8, y, false);
                 }
-                pdf.Text(title, margin, y, size * 1.75, Navy, true, width - reserve);
+                pdf.Text(summary ? "Load schedule for selected floors" : title, margin, y, size * 1.75, Navy, true, width - reserve);
                 y += lead * 1.6;
                 if (header != null)
                 {
@@ -67,7 +68,7 @@ internal static class LoadingDiagramPdf
                 if (reserve > 0) y = Math.Max(y, margin + lead + 38);
                 pdf.Text(patterns, margin, y, size, Teal, true, width);
                 y += lead + 4;
-                if (warning != null)
+                if (!summary && warning != null)
                 {
                     foreach (string row in SheetPdf.Wrap(warning, width - 12, size, true))
                     {
@@ -122,6 +123,39 @@ internal static class LoadingDiagramPdf
                 alternate = !alternate;
             }
 
+            if (summary)
+            {
+                Page(false);
+                var floors = rows.Where(f => f.Include).OrderByDescending(f => f.LevelMm).ToArray();
+                var areas = from f in floors from p in f.Sheet.Panels where !p.Opening
+                            let style = ResolvePanelStyle(legend, f.LevelMm, p)
+                            let labels = string.Join("\n", p.Labels(bundle.SelectedPatterns != null).Order(StringComparer.Ordinal))
+                            group f.StoryName by (style?.Key, style?.Label, labels, p.DirectDownKPa, comparison: compareNamedSets ? p.DownwardComparison : null);
+                Heading("FLOORS    /    UNIFORM AREA ASSIGNMENTS");
+                foreach (var area in areas)
+                {
+                    var (key, label, labels, down, comparison) = area.Key;
+                    string total = double.IsFinite(down)
+                        ? "\nDirect sum (down +)   " + down.ToString("G10", CultureInfo.InvariantCulture) + " kPa" : "";
+                    Row(string.Join(", ", area.Distinct()), (key == null ? "" : key + (key == label ? "" : "   /   " + label) + "\n") + labels + total +
+                        (comparison == null ? "" : "\n" + comparison));
+                }
+                if (!areas.Any()) Row("Selected floors", "No solid floor areas returned.");
+                var lines = from f in floors from l in f.Sheet.Lines where l.Label.Length > 0
+                            let style = ResolveBeamStyle(legend, l)
+                            group f.StoryName by (style?.Key, style?.Description, l.Label);
+                if (lines.Any()) Heading("FLOORS    /    DISTRIBUTED FRAME ASSIGNMENTS");
+                foreach (var line in lines)
+                {
+                    var (key, description, label) = line.Key;
+                    Row(string.Join(", ", line.Distinct()), (key == null ? "" : key + "   " + description + "\n") + label);
+                }
+                Heading("SCOPE");
+                Row("Direct sums", "Unfactored downward assignments per panel where the vertical direction is known. Excludes named sets and self-weight. Use the individual sheets for object IDs and point loads.");
+                Row("Named sets", DiagramLoadSets.Scope);
+                summary = false;
+                pdf.NewPage();
+            }
             Page(false);
             double planWidth = page.Landscape ? width * .55 : width;
             double planHeight = page.Landscape ? bottom - y - lead * 3 - 6 :
@@ -161,21 +195,41 @@ internal static class LoadingDiagramPdf
             if (sheet.Panels.Length > 0)
             {
                 Heading("AREA SCHEDULE    /    ETABS AREA AND ASSIGNMENTS");
-                for (int j = 0; j < sheet.Panels.Length; j++)
+                var solid = sheet.Panels.Where(p => !p.Opening).ToArray();
+                bool commonWarning = solid.Length > 1 && solid.All(p => p.SetLabels is [DiagramLoadSets.MissingSets]);
+                var entries = sheet.Panels.Select((panel, j) =>
                 {
-                    var panel = sheet.Panels[j];
                     var style = sheet.LevelMm.HasValue ? ResolvePanelStyle(legend, sheet.LevelMm, panel) : null;
                     string key = style != null && legend!.ShowPanelKey ? style.Value.Key : (j + 1).ToString(CultureInfo.InvariantCulture);
-                    Row($"{key}   /   {ObjectNames(group, s => s.Panels[j].Name, match)}",
-                        string.Join("\n", panel.Labels(bundle.SelectedPatterns != null)));
+                    string ids = $"{key}   /   {ObjectNames(group, s => s.Panels[j].Name, match)}";
+                    string labels = string.Join("\n", panel.Labels(bundle.SelectedPatterns != null)
+                        .Where(s => !commonWarning || s != DiagramLoadSets.MissingSets));
+                    string? comparison = compareNamedSets && match ? panel.DownwardComparison : null;
+                    return (ids, labels, comparison, separate: panel.SetLabels.Length == 0 || commonWarning || group.Count > 1 ? j : -1);
+                });
+                foreach (var same in entries.GroupBy(e => (e.labels, e.comparison, e.separate)))
+                {
+                    Row(string.Join("\n", same.Select(e => e.ids)), same.Key.labels);
+                    if (same.Key.comparison != null) Row("Comparison only", same.Key.comparison);
                 }
+                if (commonWarning) Row("All solid areas", DiagramLoadSets.MissingSets);
             }
             if (sheet.Lines.Any(l => l.Label.Length > 0))
             {
                 Heading("FRAMES    /    DISTRIBUTED ACTIONS, START TO END");
-                for (int j = 0; j < sheet.Lines.Count; j++)
-                    if (sheet.Lines[j].Label.Length > 0)
-                        Row(ObjectNames(group, s => s.Lines[j].Name, match), sheet.Lines[j].Label);
+                var loaded = sheet.Lines.Where(l => l.Label.Length > 0).ToArray();
+                if (group.Count == 1 && loaded.All(l => !l.Name.Contains(',')) &&
+                    loaded.Select(l => l.Name).Distinct().Count() == loaded.Length)
+                {
+                    foreach (var same in loaded.GroupBy(l => l.Label))
+                        Row(string.Join(", ", same.Select(l => l.Name)), same.Key);
+                }
+                else
+                {
+                    for (int j = 0; j < sheet.Lines.Count; j++)
+                        if (sheet.Lines[j].Label.Length > 0)
+                            Row(ObjectNames(group, s => s.Lines[j].Name, match), sheet.Lines[j].Label);
+                }
             }
             if (sheet.Marks.Count > 0)
             {
@@ -274,7 +328,13 @@ internal static class LoadingDiagramPdf
             {
                 string key = style != null && legend!.ShowPanelKey ? style.Key : line.Name;
                 double cx = X((line.X1 + line.X2) / 2), cy = Y((line.Y1 + line.Y2) / 2);
-                pdf.Text(key, cx, cy - 12, 8.5, ink, true, Math.Min(140, 2 * Math.Min(cx - x, x + w - cx)), true);
+                bool vertical = Math.Abs(line.Y2 - line.Y1) > Math.Abs(line.X2 - line.X1);
+                double labelWidth = Math.Min(140, SheetPdf.Measure(key, 8.5, true) + 5);
+                if (vertical) cx += (cx < x + w / 2 ? 1 : -1) * (labelWidth / 2 + 3);
+                cx = Math.Clamp(cx, x + labelWidth / 2, x + w - labelWidth / 2);
+                double labelY = vertical ? cy - 5 : cy - 13;
+                pdf.Rect(cx - labelWidth / 2, labelY - 1, labelWidth, 11, White);
+                pdf.Text(key, cx, labelY, 8.5, ink, true, labelWidth - 2, true);
             }
         }
         foreach (var item in labels)

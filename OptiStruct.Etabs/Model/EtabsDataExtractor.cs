@@ -63,7 +63,7 @@ public class EtabsDataExtractor(cSapModel model)
         return panels.Keys.ToList();
     }
 
-    private (double, double) ReadConcrete(string matName, GravityUnits units)
+    internal (double, double) ReadConcrete(string matName, GravityUnits units)
     {
         eMatType matType = eMatType.Concrete;
         int symType = 0;

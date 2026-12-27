@@ -28,6 +28,28 @@ internal sealed partial class SetupReviewForm
         return names.Select((c,i)=>modal.Contains(c)?c==selected:flags[i]).ToArray();
     }
 
+    // A single-source model can omit MassSource from the edit table even though
+    // the display API returns the exact association when the field is requested.
+    internal static string ObservedModalMass(cSapModel model, string name, bool ritz)
+    {
+        string key = "Modal Case Definitions - " + (ritz ? "Ritz" : "Eigen");
+        string[] requested = ["Name", "MassSource"], included = [], data = [];
+        int version = 0, count = 0;
+        int rc = model.DatabaseTables.GetTableForDisplayArray(key, ref requested, "All", ref version, ref included, ref count, ref data);
+        if (rc != 0 || string.IsNullOrWhiteSpace(name) || count <= 0 || included == null || data == null ||
+            included.Length != 2 || included.Distinct().Count() != 2 || data.Length != 2L * count ||
+            !included.Contains("Name") || !included.Contains("MassSource"))
+            throw new InvalidDataException($"Cannot verify {key} mass-source fields (ETABS {rc}).");
+        int id = Array.IndexOf(included, "Name"), col = Array.IndexOf(included, "MassSource");
+        var rows = Enumerable.Range(0, count).Where(i => data[2*i + id] == name).ToArray();
+        if (rows.Length == 0 || string.IsNullOrWhiteSpace(data[2*rows[0] + col]))
+            throw new InvalidDataException($"No explicit mass source returned for {name}.");
+        string source = data[2*rows[0] + col];
+        if (rows.Any(i => !string.IsNullOrEmpty(data[2*i + col]) && data[2*i + col] != source))
+            throw new InvalidDataException($"Conflicting mass sources for {name}.");
+        return source;
+    }
+
     private void ModalAssignments(ComboBox name)
     {
         NextLine();
@@ -44,7 +66,8 @@ internal sealed partial class SetupReviewForm
             var saved=ReportSource.Read(_model);
             ModelWriteGuard.Model(_model,saved);
             string c=NameOf(name),selected=NameOf(mass);
-            string key="Modal Case Definitions - "+(IsRitz(c)?"Ritz":"Eigen");
+            bool ritz=IsRitz(c);
+            string key="Modal Case Definitions - "+(ritz?"Ritz":"Eigen");
             NativeTable Read(string k)=>EccentricityWriteForm.ReadTable(_model,k);
             var available=Read(sources);
             var massEvidence = NamedMassReview.AssignmentWitness(available.Fields, available.Rows, ReadMassPatterns(), selected);
@@ -57,16 +80,27 @@ internal sealed partial class SetupReviewForm
             }
             int id=Array.IndexOf(available.Fields,"Name");
             Require(id>=0,"No source name field.");
+            string observed=ObservedModalMass(_model,c,ritz);
             var before=Read(key);
+            if(!before.Fields.Contains("MassSource"))
+            {
+                var observation=Table("Modal mass assignment","Case","Observed","Requested");
+                observation.Rows.Add(c,observed,selected);
+                Present(observation,"ETABS omitted the editable MassSource field. Read only. No change staged.");
+                return;
+            }
             var after=AssignMass(before,c,selected,available.Rows.Select(r=>r[id]).ToArray());
             int col=Array.IndexOf(before.Fields,"MassSource"),index=Array.IndexOf(before.Fields,"Name");
             var t=Table("Modal mass assignment","Case","Current","Proposed");
-            t.Rows.Add(c,before.Rows.First(r=>r[index]==c)[col],selected);
+            Require(before.Rows.First(r=>r[index]==c)[col]==observed, "Modal display and edit table disagree.");
+            t.Rows.Add(c,observed,selected);
             Present(t,$"Set mass source of {c} to {selected}. Other pending table edits may apply. Review stiffness dependencies.",()=>{
                 Require(saved==ReportSource.Read(_model) && EccentricityWriteForm.Same(before,Read(key)), "Model or modal cases changed.");
                 VerifySource();
+                Require(ObservedModalMass(_model,c,ritz)==observed,"Modal source changed. Preview again.");
                 EccentricityWriteForm.Import(_model,key,before,after.Rows);
-                Require(EccentricityWriteForm.Same(after,Read(key)),"Modal table readback differs.");
+                Require(EccentricityWriteForm.Same(after,Read(key)) && ObservedModalMass(_model,c,ritz)==selected,
+                    "Modal table or observed assignment differs on readback.");
                 VerifySource();
             });
         });
@@ -161,7 +195,7 @@ internal sealed partial class SetupReviewForm
         Command("Read modal cases", () =>
         {
             var t = Table("Existing modal cases", "Case", "Method", "Minimum", "Maximum", "Initial case",
-                "Starting or correction loads", "Eigen shift (Hz)", "Cutoff (Hz)", "Tolerance", "Auto shift");
+                "Starting or correction loads", "Eigen shift (Hz)", "Cutoff (Hz)", "Tolerance", "Auto shift", "Observed mass source");
             var names = CaseNames(eLoadCaseType.Modal);
             name.Items.Clear();
             name.Items.AddRange(names);
@@ -184,6 +218,8 @@ internal sealed partial class SetupReviewForm
                 string initial = "";
                 int read = ritz ? _model.LoadCases.ModalRitz.GetInitialCase(c, ref initial) : _model.LoadCases.ModalEigen.GetInitialCase(c, ref initial);
                 var row = t.Rows.Add(c, ritz ? "Ritz" : "Eigen", modes.Min, modes.Max, read == 0 ? initial : $"Unavailable ({read})", detail);
+                try { row["Observed mass source"] = ObservedModalMass(_model, c, ritz); }
+                catch (InvalidDataException ex) { row["Observed mass source"] = "NOT CHECKED — " + ex.Message; }
                 if (!ritz)
                 {
                     double shift = 0, cutoff = 0, tolerance = 0;

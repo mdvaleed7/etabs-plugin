@@ -35,7 +35,9 @@ internal sealed class AxialShorteningStudioForm : Form
     private ShorteningAuditReport? _last;
     private DataTable? _lastTable,_lastBasis;
 
-    internal AxialShorteningStudioForm()
+    internal AxialShorteningStudioForm() : this(null) { }
+
+    internal AxialShorteningStudioForm(ETABSv1.cSapModel? model)
     {
         Text = "Time-Dependent Axial Shortening & Camber Presetting Studio (fib MC2010 / IS 456)";
         Size = new Size(1340, 800);
@@ -95,10 +97,20 @@ internal sealed class AxialShorteningStudioForm : Form
         tabRes.Controls.Add(split);
 
         var tabIn = new TabPage("2. Column & Wall Stack Inputs");
+        _inputGrid.DataBindingComplete += (_, _) =>
+        {
+            if (_inputGrid.Columns["ETABS snapshot"] is { } col) col.ReadOnly = true;
+        };
         _inputGrid.DataSource = _inputTable;
         tabIn.Controls.Add(_inputGrid);
 
         tabs.TabPages.AddRange([tabRes, tabIn]);
+        if (model != null)
+        {
+            var import = MakeBtn("Read ETABS stacks…", Color.White, Color.FromArgb(24, 58, 93));
+            import.Click += (_, _) => ChooseStacks(model, tabs);
+            bar.Controls.Add(import);
+        }
         Controls.Add(tabs);
         Controls.Add(_banner);
         Controls.Add(bar);
@@ -137,13 +149,86 @@ internal sealed class AxialShorteningStudioForm : Form
         t.Columns.Add("Wall SDL (kN)", typeof(double));
         t.Columns.Add("Wall Live (kN)", typeof(double));
         foreach(string stage in new[]{"Cast day","Slab day","SDL day","Live day"})t.Columns.Add(stage,typeof(double));
+        t.Columns.Add("ETABS snapshot");
         return t;
+    }
+
+    private string? _snapshot;
+
+    private void ChooseStacks(ETABSv1.cSapModel model, TabControl tabs)
+    {
+        try
+        {
+            var choices = ShorteningModelRead.Choices(model);
+            using var dialog = new Form { Text = "Read ETABS stacks", StartPosition = FormStartPosition.CenterParent,
+                Size = new Size(700, 460), MinimumSize = new Size(560, 400), ShowInTaskbar = false };
+            var selectors = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8) };
+            ComboBox Choose(string title, string[] entries)
+            {
+                var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 175 };
+                list.Items.AddRange(entries);
+                selectors.Controls.Add(new Label { Text = title, AutoSize = true, Margin = new Padding(5, 8, 5, 0) });
+                selectors.Controls.Add(list);
+                return list;
+            }
+            var column = Choose("Column label", choices.Columns);
+            var pier = Choose("Wall pier", choices.Piers);
+            var loads = new CheckedListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, CheckOnClick = true };
+            foreach (var c in choices.Cases) loads.Items.Add($"{ShorteningModelRead.Category(c)}   {c}");
+            var note = new Label { Dock = DockStyle.Top, Padding = new Padding(10), Height = 92,
+                Text = "Choose a continuous rectangular column and a single-panel wall pier. Select separate, finished Dead, SuperDead and Live cases enabled for ETABS results. Checked cases sum within their category. Verify the native bottom stations and drying surfaces before use." };
+            var read = new Button { Text = "Read selected pair into inputs", AutoSize = true, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(8) };
+            buttons.Controls.AddRange([read, cancel]);
+            dialog.Controls.AddRange([loads, selectors, note, buttons]);
+            dialog.CancelButton = cancel;
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            var names = loads.CheckedIndices.Cast<int>().Select(i => choices.Cases[i].Name).ToArray();
+            var pair = ShorteningModelRead.Capture(model, choices, column.Text, pier.Text, names);
+            if (_inputTable.Rows.Count != 0 && MessageBox.Show(this, "Replace the current studio inputs with this pair? Unsaved edits will be lost.",
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (ReportSource.Read(model) != choices.Source) throw new InvalidDataException("Model changed. Read the pair again.");
+            LoadPair(pair);
+            tabs.SelectedIndex = 1;
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Stack import held", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    }
+
+    private void LoadPair(ShorteningModelRead.Pair pair)
+    {
+        _seeding = true;
+        try
+        {
+            _inputGrid.CancelEdit();
+            _inputTable.Clear();
+            for (int i = 0; i < pair.Column.Length; i++)
+            {
+                var c = pair.Column[i];
+                var w = pair.Wall[i];
+                // ETABS Fc is an observation. Do not infer cube strength, steel or pour dates.
+                var row = _inputTable.Rows.Add(c.Story, c.Height, null, null,
+                    c.Area, c.H0, null, c.Dead, c.Sdl, c.Live, w.Area, w.H0, null, w.Dead, w.Sdl, w.Live);
+                row["ETABS snapshot"] = $"{c.Label} ({c.Id}) {c.Section} {c.Material}, Fc {c.Fc:G8} MPa, {c.Location}. " +
+                    $"{w.Label} {w.Section} {w.Material}, Fc {w.Fc:G8} MPa, {w.Location}.";
+            }
+            _snapshot = pair.Basis;
+        }
+        finally
+        {
+            _seeding = false;
+            _demo = false;
+            _invalidCell = false;
+            _reviewed.Checked = false;
+            InvalidateResults();
+        }
     }
 
     private void SeedSample()
     {
         _seeding=true;
         try {
+        _snapshot = null;
         _inputTable.Rows.Clear();
         const int n = 30;
         for (int i = 1; i <= n; i++)
@@ -178,7 +263,9 @@ internal sealed class AxialShorteningStudioForm : Form
         _last=null;_lastTable=_lastBasis=null;_resGrid.DataSource=null;
         _exportTable.Enabled=_exportReport.Enabled=false;
         _chart.SetData("No current shortening result","Shortening (mm)",[]);
-        _banner.Text=_demo?"SYNTHETIC DEMO loaded — calculate explicitly; not project data.":"NOT CHECKED — enter/review complete bottom-to-top inputs; optional all four stage days per story, otherwise assumed sequence.";
+        _banner.Text=_snapshot != null
+            ? "NOT CHECKED — editable ETABS snapshot. Enter verified cube strengths and steel ratios. Check bottom forces, drying faces, bay span, dates and load fractions. Blank dates use the assumed sequence."
+            : _demo?"SYNTHETIC DEMO loaded — calculate explicitly; not project data.":"NOT CHECKED — enter/review complete bottom-to-top inputs; optional all four stage days per story, otherwise assumed sequence.";
     }
 
     private void Calculate()
@@ -215,7 +302,9 @@ internal sealed class AxialShorteningStudioForm : Form
             }
             var set=new ShorteningSettings
             {
-                InputProvenance=_demo?"SYNTHETIC DEMO — NOT A PROJECT":"MANUAL USER-REVIEWED INPUTS — NOT NATIVE OR ENGINEERING-APPROVED",
+                InputProvenance=_demo ? "SYNTHETIC DEMO — NOT A PROJECT" : _snapshot == null
+                    ? "MANUAL USER-REVIEWED INPUTS — NOT NATIVE OR ENGINEERING-APPROVED"
+                    : "MANUALLY REVIEWED EDITABLE INPUTS. Original source only, no live link or approval. " + _snapshot,
                 CreepModel=_cmbModel.SelectedIndex==1?ConcreteCreepModel.Is456_2000:ConcreteCreepModel.FibModelCode2010,
                 CementClass=(CementStrengthClass)_cmbCement.SelectedIndex,
                 RelativeHumidityPct=(double)N(_numRh),TargetTimeDays=(double)N(_numTargetDays),FloorCycleDays=(double)N(_numCycle),
@@ -230,7 +319,7 @@ internal sealed class AxialShorteningStudioForm : Form
             _lastBasis.Columns.Add("Settings (SI, days)");
             _lastBasis.Rows[0]["Settings (SI, days)"]=System.Text.Json.JsonSerializer.Serialize(set);
             _lastTable=AxialShorteningEngine.ToDataTable(_last);_resGrid.DataSource=_lastTable;
-            _banner.Text=$"{set.InputProvenance} | PRELIMINARY ONLY | Max diff {_last.MaxDifferentialMm:F1} mm | Tilt screen {(_last.AllTiltPassed?"within assumed limit":"review required")} | Residual {_last.MaxResidualDiffMm:F1} mm";
+            _banner.Text=$"{(_snapshot == null ? set.InputProvenance : "EDITABLE SNAPSHOT + REVIEWED INPUTS")} | PRELIMINARY ONLY | Max diff {_last.MaxDifferentialMm:F1} mm | Tilt screen {(_last.AllTiltPassed?"within assumed limit":"review required")} | Residual {_last.MaxResidualDiffMm:F1} mm";
             _exportTable.Enabled=_exportReport.Enabled=true;
             UpdateChart();
         }

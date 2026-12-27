@@ -21,7 +21,17 @@ internal sealed partial class SetupReviewForm
     private (NamedMassPlanning.Definition[] Definitions,Dictionary<string,double> Patterns) ReadNamedMass()
     {
         var patterns=ReadMassPatterns();
-        var defs=NamedMassPlanning.Read(ModelAssignmentReview.Mass(_model),patterns);
+        // The display table can omit both ratio columns. Use the complete editable schema
+        // and validate the original flags and terms before constructing a plan.
+        const string key="Mass Source Definition";
+        var native=EccentricityWriteForm.ReadTable(_model,key);
+        NamedMassReview.Review(native.Fields,native.Rows,patterns);
+        var data=new DataTable();
+        data.Columns.Add("ETABS table");
+        foreach(string field in native.Fields)data.Columns.Add(field);
+        foreach(var row in NamedMassReview.ExpandOptions(native.Fields,native.Rows))
+            data.Rows.Add(new[]{key}.Concat(row).ToArray());
+        var defs=NamedMassPlanning.Read(data,patterns);
         return (defs,patterns);
     }
     private DataTable NamedMassRegister(string title,IEnumerable<(string Phase,NamedMassPlanning.Definition Definition)> rows)

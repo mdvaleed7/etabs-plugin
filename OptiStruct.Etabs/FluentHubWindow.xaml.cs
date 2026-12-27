@@ -322,7 +322,7 @@ public partial class FluentHubWindow : Window
         AddTool("Staged setup writes (native NOT CHECKED)", "Advanced", advanced, "Existing reviewed staged setup creation; native assignments not qualified.", () => OpenLiveForm(sap => new StagedConstructionForm(sap)), scope: "Setup review");
         AddTool("Staged case and material plan", "Advanced", advanced, "Review groups, concrete ageing/creep/shrinkage and staged loads; paired export only.", () => OpenLiveForm(sap => new StagedConstructionPlanForm(sap)));
         AddTool("Differential shortening", "Advanced", advanced, "Compare reviewed analysed stages.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 17)), scope: "Results required");
-        AddTool("Time-dependent axial shortening", "Advanced", advanced, "Review assumed creep, shrinkage and shortening parameters.", () => OpenWinForm(new AxialShorteningStudioForm()), false, "Review only");
+        AddTool("Time-dependent axial shortening", "Advanced", advanced, "Read column and pier stacks from ETABS and review shortening inputs.", () => OpenWinForm(new AxialShorteningStudioForm(_sapModel)), false, "Review only");
         AddTool("Slab screening", "Advanced", advanced, "Review preliminary sizing, inputs and separately guarded assignments.", () => OpenClassicWorkspace("Slab Screening"), false, "Review only");
         AddTool("Building configuration", "Advanced", advanced, "Review legacy setup inputs; not automatic current-code design.", () => OpenClassicWorkspace("Building Configuration"), false, "Review only");
         AddTool("Load definition (legacy)", "Advanced", advanced, "Review legacy configuration, patterns and assignments with existing guards.", () => OpenClassicWorkspace("Load Definition"), scope: "Setup review");

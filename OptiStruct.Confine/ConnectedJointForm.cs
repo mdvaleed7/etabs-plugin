@@ -113,11 +113,38 @@ internal sealed class ConnectedJointForm : Form
     }
     private void ReadActions()
     {
-        _actions.DataSource=null;_summary.DataSource=null;var r=Current();string selected=_case.Text;var rows=CaptureActions(r,selected,_source!);
-        Current();_actions.DataSource=ConnectedJointReview.ActionTable(r,selected,rows);_tabs.SelectedIndex=3;
-        _status.Text="Concurrent original local centerline end actions. Separate from user-supplied face capacities; no conversion to joint shear.";
+        _actions.DataSource=null;_summary.DataSource=null;var r=Current();
+        var table=ReadStationTable(r,_case.Text,_source!);
+        Current();_actions.DataSource=table;_tabs.SelectedIndex=3;
+        _status.Text="Actual local actions at the reported end stations. Offset faces are not joint centrelines. No conversion to joint shear or capacity.";
     }
+
+    private DataTable ReadStationTable(ConnectedJointReview.Roster r,string selected,ReportSource source)
+    {
+        double mm=GravityUnits.From(_model.GetPresentUnits()).Metres*1000;
+        double Station(ConnectedJointReview.End e)
+        {
+            double i=double.NaN,j=double.NaN,rigid=double.NaN;bool auto=false;
+            Check(_model.FrameObj.GetEndLengthOffset(e.Id,ref auto,ref i,ref j,ref rigid),"Read frame end offsets "+e.Id);
+            Need(double.IsFinite(i)&&double.IsFinite(j)&&i>=0&&j>=0&&(i+j)*mm<e.Length,"Invalid end offsets on "+e.Id);
+            return e.NativeEnd=="I"?i*mm:e.Length-j*mm;
+        }
+        var stations=r.Ends.ToDictionary(e=>e.Id,Station,StringComparer.Ordinal);
+        var rows=ReadAtStations(r,selected,source,stations);
+        Need(r.Ends.All(e=>Station(e)==stations[e.Id]),"End offsets changed during capture.");
+        return ConnectedJointReview.StationTable(r,selected,rows,stations);
+    }
+
+    // Confinement still requires the original centreline stations and its separate review.
     private ConnectedJointReview.ActionRow[] CaptureActions(ConnectedJointReview.Roster r,string selected,ReportSource source)
+    {
+        var rows=ReadAtStations(r,selected,source,null);
+        _=ConnectedJointReview.ActionTable(r,selected,rows);
+        return rows;
+    }
+
+    private ConnectedJointReview.ActionRow[] ReadAtStations(ConnectedJointReview.Roster r,string selected,
+        ReportSource source,IReadOnlyDictionary<string,double>? stations)
     {
         CheckStatic(selected);
         var u=GravityUnits.From(_model.GetPresentUnits());var rows=new List<ConnectedJointReview.ActionRow>();
@@ -127,9 +154,10 @@ internal sealed class ConnectedJointForm : Form
             Check(_model.Results.FrameForce(e.Id,eItemTypeElm.ObjectElm,ref n,ref objects,ref x,ref elements,ref y,ref cases,ref steps,ref step,ref p,ref v2,ref v3,ref t,ref m2,ref m3),"Read frame force "+e.Id);
             Need(n>0&&new Array[]{objects,x,elements,y,cases,steps,step,p,v2,v3,t,m2,m3}.All(a=>a!=null&&a.Length==n)&&objects.All(id=>id==e.Id)&&x.All(double.IsFinite),"Incomplete exact frame force arrays.");
             double mm=u.Metres*1000,f=u.Kilonewtons,m=f*u.Metres;
-            for(int i=0;i<n;i++)if(cases[i]==selected&&Math.Abs(x[i]*mm-e.Station)<=.001)rows.Add(new(e.Id,e.NativeEnd,cases[i],steps[i]??"",step[i],x[i]*mm,p[i]*f,v2[i]*f,v3[i]*f,t[i]*m,m2[i]*m,m3[i]*m));
+            double station=stations==null?e.Station:stations[e.Id];
+            for(int i=0;i<n;i++)if(cases[i]==selected&&Math.Abs(x[i]*mm-station)<=.001)rows.Add(new(e.Id,e.NativeEnd,cases[i],steps[i]??"",step[i],x[i]*mm,p[i]*f,v2[i]*f,v3[i]*f,t[i]*m,m2[i]*m,m3[i]*m));
         }
-        CheckStatic(selected);Need(source==ReportSource.Read(_model),"Model state changed during action capture.");_ = ConnectedJointReview.ActionTable(r,selected,rows.ToArray());return rows.ToArray();
+        CheckStatic(selected);Need(source==ReportSource.Read(_model),"Model state changed during action capture.");return rows.ToArray();
     }
     internal void VerifyCapture(ConnectedConfinementReview.JointCapture c)
     {

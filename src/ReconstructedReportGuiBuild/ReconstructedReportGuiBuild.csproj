@@ -62,4 +62,8 @@
 <ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabFlatStripForm.cs" Link="SlabFlatStripForm.cs"/><Compile Include="../../OptiStruct.Etabs.Slabs/SlabFlatStripPackage.cs" Link="SlabFlatStripPackage.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabOpeningReview.cs" Link="SlabOpeningReview.cs"/></ItemGroup>
 <ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabOpeningForm.cs" Link="SlabOpeningForm.cs"/><Compile Include="../../OptiStruct.Etabs.Slabs/SlabOpeningPackage.cs" Link="SlabOpeningPackage.cs"/></ItemGroup>
+<ItemGroup>
+  <Compile Include="../../OptiStruct.Etabs/Seismic/NamedMassReview.cs" Link="NamedMassReview.cs"/>
+  <Compile Include="../../OptiStruct.Etabs.TallBuildings/TallAuditMath.cs" Link="TallAuditMath.cs"/>
+</ItemGroup>
 </Project>

@@ -45,12 +45,12 @@ internal sealed class NamedMassSourceForm : Form
         edit.Click+=(_,_)=>Run(()=>
         {
             Reset();var t=EccentricityWriteForm.ReadTable(model,Key);int name=Index(t,"Name");
-            int[] fields=Fields(t);var rows=t.Rows.Where(r=>Equal(r[name],original.Text)).ToArray();
+            int[] fields=Fields(t);var rows=NamedMassReview.ExpandOptions(t.Fields,t.Rows).Where(r=>Equal(r[name],original.Text)).ToArray();
             ModelWriteGuard.Require(rows.Length>0,"Select an existing source.");
             destination.Text=original.Text;grid.Columns.Clear();
             foreach(int i in fields)grid.Columns.Add(t.Fields[i],t.Fields[i]);
             foreach(var row in rows)grid.Rows.Add(fields.Select(i=>(object)row[i]).ToArray());
-            note.Text="Edit the options and load rows. Repeat identical options on every row. Add or remove load rows as needed. Keep the default-source setting unchanged.";
+            note.Text="Edit the options and load rows. Repeat identical options on every row. Add or remove load rows as needed. Use Set as default only after reviewing the affected cases.";
         });
         preview.Click+=(_,_)=>Run(()=>
         {
@@ -84,7 +84,8 @@ internal sealed class NamedMassSourceForm : Form
                     "Mass pattern self-weight changed. Preview again.");
             }
             Guard();
-            if(MessageBox.Show(this,"Apply the reviewed mass source? Other pending ETABS table edits may also be applied. Keep a backup.",
+            string impact=makeDefault.Checked?"Changing the default may change the mass source used by modal cases. ":"";
+            if(MessageBox.Show(this,impact+"Apply the reviewed mass source? Other pending ETABS table edits may also be applied. Keep a backup.",
                 Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             Guard();apply.Enabled=false;int v=t.Version;string[] f=(string[])t.Fields.Clone(),flat=rows.SelectMany(r=>r).ToArray();bool applied=false;
             try
@@ -95,27 +96,34 @@ internal sealed class NamedMassSourceForm : Form
                 applied=rc==0;ModelWriteGuard.Require(rc==0&&fatal==0&&errors==0&&warnings==0,"Import requires review: "+log);
             }
             finally{if(!applied)ModelWriteGuard.Check(model.DatabaseTables.CancelTableEditing(),"Cancel table editing");}
-            var actual=EccentricityWriteForm.ReadTable(model,Key);int name=Index(t,"Name");
-            ModelWriteGuard.Require(actual.Fields.SequenceEqual(t.Fields),"Mass schema changed.");
-            var expected=rows.Where(r=>Equal(r[name],destination.Text.Trim())).ToArray();
-            var got=actual.Rows.Where(r=>Equal(r[name],destination.Text.Trim())).ToArray();
-            int[] check=Fields(t);
-            bool SameRow(string[] a,string[] b)=>check.All(i=>Equal(a[i],b[i])||
-                double.TryParse(a[i],NumberStyles.Float,CultureInfo.InvariantCulture,out var x)&&
-                double.TryParse(b[i],NumberStyles.Float,CultureInfo.InvariantCulture,out var y)&&ModelWriteGuard.Near(x,y));
-            ModelWriteGuard.Require(expected.Length==got.Length&&expected.All(r=>got.Any(g=>SameRow(r,g))),"Mass readback mismatch. Inspect ETABS.");
+            var actual=EccentricityWriteForm.ReadTable(model,Key);
+            VerifySources(t,rows,actual);
             ModelWriteGuard.Require(previewTerms!.SequenceEqual(ReadTerms(actual, actual.Rows, destination.Text.Trim())),
                 "Mass-source factors or self-weight changed on readback. Inspect ETABS.");
-            if(makeDefault.Checked)
-            {
-                int def=Index(actual,"IsDefault");
-                ModelWriteGuard.Require(actual.Rows.All(r=>IsYes(r[def])==Equal(r[name],destination.Text.Trim())),"Default source readback mismatch.");
-            }
-            note.AppendText("\r\nSource read back. Check case mass-source assignments separately.");
+            note.AppendText("\r\nAll named sources read back. Check case mass-source assignments separately.");
         });
         Shown+=(_,_)=>{try{read.PerformClick();}catch{}};
         UiTheme.Apply(this);
     }
+    internal static void VerifySources(Table t,string[][] rows,Table actual)
+    {
+        ModelWriteGuard.Require(actual.Fields.SequenceEqual(t.Fields),"Mass schema changed.");
+        var expected=NamedMassReview.ExpandOptions(t.Fields,rows);
+        var got=NamedMassReview.ExpandOptions(actual.Fields,actual.Rows);
+        int name=Index(t,"Name"),pattern=Index(t,"LoadPattern");
+        var flags=Options.Take(7).Append("IsDefault").Select(k=>Index(t,k)).ToArray();
+        int[] numbers=[Index(t,"RatioX"),Index(t,"RatioY"),Index(t,"Multiplier")];
+        bool SameNumber(string a,string b)=>a==b||
+            double.TryParse(a,NumberStyles.Float,CultureInfo.InvariantCulture,out var x)&&
+            double.TryParse(b,NumberStyles.Float,CultureInfo.InvariantCulture,out var y)&&ModelWriteGuard.Near(x,y);
+        var remaining=got.ToDictionary(r=>(r[name],r[pattern]));
+        foreach(var row in expected)
+            ModelWriteGuard.Require(remaining.Remove((row[name],row[pattern]),out var match)&&
+                flags.All(i=>IsYes(row[i])==IsYes(match[i]))&&numbers.All(i=>SameNumber(row[i],match[i])),
+                "Mass readback mismatch for "+row[name]+" / "+row[pattern]+". Inspect ETABS.");
+        ModelWriteGuard.Require(remaining.Count==0,"Unexpected mass-source terms. Inspect ETABS.");
+    }
+
     private (string Pattern, double Factor, double SelfWeight)[] ReadTerms(Table table, string[][] rows, string target)
     {
         int name = Index(table, "Name"), pattern = Index(table, "LoadPattern"), factor = Index(table, "Multiplier");
@@ -151,8 +159,9 @@ internal sealed class NamedMassSourceForm : Form
         if(string.IsNullOrWhiteSpace(original)||string.IsNullOrWhiteSpace(destination)||destination.Length>64||values.Length==0||
             values.Any(r=>r.Length!=fields.Length)||!t.Rows.Any(r=>Equal(r[name],original))||
             copy&&t.Rows.Any(r=>Equal(r[name],destination)))throw new InvalidDataException("Check source names and rows.");
-        var rows=t.Rows.Where(r=>copy||!Equal(r[name],original)).Select(r=>(string[])r.Clone()).ToList();
-        var template=t.Rows.First(r=>Equal(r[name],original));var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var existing=NamedMassReview.ExpandOptions(t.Fields,t.Rows);
+        var rows=existing.Where(r=>copy||!Equal(r[name],original)).ToList();
+        var template=existing.First(r=>Equal(r[name],original));var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if(values.Any(v=>Enumerable.Range(1,7).Any(i=>!Flag(v[i])))||
             Enumerable.Range(8,2).Any(i=>!double.TryParse(values[0][i],NumberStyles.Float,CultureInfo.InvariantCulture,out var d)||!double.IsFinite(d)||d<0)||
             values.Length>1&&values.Any(v=>v[^2].Length==0))
@@ -176,7 +185,7 @@ internal sealed class NamedMassSourceForm : Form
             }
             else if (v[^1].Length > 0 && (!double.TryParse(v[^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var orphan) || orphan != 0))
                 throw new InvalidDataException("A mass factor requires a corresponding load pattern.");
-            var previous=t.Rows.FirstOrDefault(r=>Equal(r[name],original)&&Equal(r[pattern],p));
+            var previous=existing.FirstOrDefault(r=>Equal(r[name],original)&&Equal(r[pattern],p));
             var row=(string[])(previous??template).Clone();row[name]=destination;
             int guid=Array.IndexOf(t.Fields,"GUID");if((copy||previous==null)&&guid>=0)row[guid]="";
             int def=Array.IndexOf(t.Fields,"IsDefault");if(copy&&def>=0)row[def]="No";

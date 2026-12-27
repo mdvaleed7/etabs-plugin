@@ -84,23 +84,15 @@ internal sealed class ModelEvidenceReviewForm : Form
 
     private static DataTable ReadModal(cSapModel model,string name)
     {
-        bool selected=false;int n=0,sub=0;string[] cases=[];int[] states=[];eLoadCaseType type=default;
-        if(string.IsNullOrWhiteSpace(name)||!model.GetModelIsLocked()||
-           model.Analyze.GetCaseStatus(ref n,ref cases,ref states)!=0||!TallLiveEvidence.Finished(n,cases,states).Contains(name)||
-           model.LoadCases.GetTypeOAPI(name,ref type,ref sub)!=0||type!=eLoadCaseType.Modal||
-           model.Results.Setup.GetCaseSelectedForOutput(name,ref selected)!=0||!selected)
-            throw new InvalidDataException("Choose an exact finished modal case selected for output in ETABS.");
-        var table=AnalysisTables.Read(model,"Modal Participating Mass Ratios");
-        var modes=SeismicReviewEngine.Modes(table,name);
-        var result=new DataTable("Modal evidence");foreach(string c in new[]{"Case","Mode","Period (s)","UX","UY","RZ","Sum UX","Sum UY","Review"})result.Columns.Add(c);
-        double x=0,y=0;
-        foreach(var m in modes){
-            x+=m.X;y+=m.Y;
-            if(Math.Abs(x-m.SumX)>.001||Math.Abs(y-m.SumY)>.001)throw new InvalidDataException("Cumulative modal ratios disagree.");
-            result.Rows.Add(name,m.Number,m.Period,m.X,m.Y,m.R,m.SumX,m.SumY,"Observed only; participation requirements and case applicability need review.");
-        }
-        if(model.Results.Setup.GetCaseSelectedForOutput(name,ref selected)!=0||!selected||!model.GetModelIsLocked())
-            throw new InvalidDataException("ETABS output state changed during review.");
+        var modes=TallSetupNativeAudit.ReadModes(model,name);
+        var result=new DataTable("Modal evidence");
+        result.Columns.Add("Case");
+        result.Columns.Add("Mode",typeof(int));
+        foreach(string c in new[]{"Period (s)","UX","UY","RZ","Sum UX","Sum UY","Sum RZ"})result.Columns.Add(c,typeof(double));
+        result.Columns.Add("Review");
+        foreach(var m in modes)
+            result.Rows.Add(name,m.Number,m.Period,m.UX,m.UY,m.RZ,m.SumUX,m.SumUY,m.SumRZ,
+                "Observed only. Participation requirements and case applicability need review.");
         return result;
     }
 }

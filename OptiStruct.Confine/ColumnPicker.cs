@@ -37,6 +37,7 @@ internal static class ColumnPicker
             var frames = model.FrameObj;
             string[] ids = [], labels = [], stories = [];
             int count = 0, eligible = 0, unknown = 0;
+            bool? verifiedEmpty = null;
             if (frames.GetLabelNameList(ref count, ref ids, ref labels, ref stories) != 0 || count < 0 ||
                 (ids?.Length ?? 0) != count || (labels?.Length ?? 0) != count || (stories?.Length ?? 0) != count)
                 throw new InvalidOperationException("Could not read the frame list from ETABS.");
@@ -53,7 +54,7 @@ internal static class ColumnPicker
                 if (orientation != eFrameDesignOrientation.Column) continue;
                 string section = "", material = "";
                 double width = 0, depth = 0;
-                string reason = ReadSection(model, id, mm, ref section, ref material, ref width, ref depth, out bool circle);
+                string reason = ReadSection(model, id, mm, ref section, ref material, ref width, ref depth, out bool circle, ref verifiedEmpty);
                 int index = grid.Rows.Add(stories[i], labels[i], id, section, material,
                     reason == "" ? width : null, reason == "" ? depth : null, reason == "" ? circle ? "Circular" : "Rectangular" : reason);
                 if (reason != "") continue;
@@ -77,15 +78,23 @@ internal static class ColumnPicker
     internal static string ReadSection(cSapModel model, string id, double mm, ref string section,
         ref string material, ref double width, ref double depth)
     {
-        string reason = ReadSection(model, id, mm, ref section, ref material, ref width, ref depth, out bool circle);
+        bool? verifiedEmpty = null;
+        return ReadSection(model, id, mm, ref section, ref material, ref width, ref depth, ref verifiedEmpty);
+    }
+
+    // A locked batch can reuse the empty-table result only within its own verified model snapshot.
+    internal static string ReadSection(cSapModel model, string id, double mm, ref string section,
+        ref string material, ref double width, ref double depth, ref bool? verifiedEmpty)
+    {
+        string reason = ReadSection(model, id, mm, ref section, ref material, ref width, ref depth, out bool circle, ref verifiedEmpty);
         return reason.Length == 0 && circle ? "Beam trials require rectangular sections." : reason;
     }
 
     private static string ReadSection(cSapModel model, string id, double mm, ref string section,
-        ref string material, ref double width, ref double depth, out bool circle)
+        ref string material, ref double width, ref double depth, out bool circle, ref bool? verifiedEmpty)
     {
         circle = false;
-        string auto = "", file = "", notes = "", guid = "", overwrite = "";
+        string auto = "", file = "", notes = "", guid = "", overwrite = MaterialOverrideEvidence.Sentinel;
         int colour = 0, symmetry = 0;
         eFramePropType shape = default;
         eMatType type = default;
@@ -106,9 +115,14 @@ internal static class ColumnPicker
             if (model.PropFrame.GetRectangle(section, ref file, ref material, ref depth, ref width,
                 ref colour, ref notes, ref guid) != 0) return "Rectangle unavailable";
         }
-        if (model.FrameObj.GetMaterialOverwrite(id, ref overwrite) != 0) return "Cannot verify overwrite";
-        if (!string.IsNullOrWhiteSpace(overwrite) && !string.Equals(overwrite, "None", StringComparison.OrdinalIgnoreCase))
-            material = overwrite;
+        // ETABS 24 can leave the output untouched when its frame overwrite table is empty.
+        // Only use section material for a preview after the independent table and roster checks.
+        int rc = model.FrameObj.GetMaterialOverwrite(id, ref overwrite);
+        bool empty = rc == 1 && overwrite == MaterialOverrideEvidence.Sentinel &&
+            (verifiedEmpty ??= MaterialOverrideEvidence.NativeEmptyFrameTable(model));
+        if (!MaterialOverrideEvidence.Resolve(rc, overwrite, true, empty, out string actual, out _))
+            return "Cannot verify overwrite";
+        if (!string.Equals(actual, "None", StringComparison.OrdinalIgnoreCase)) material = actual;
         if (string.IsNullOrWhiteSpace(material) || model.PropMaterial.GetTypeOAPI(material, ref type, ref symmetry) != 0)
             return "Unknown material";
         if (type != eMatType.Concrete) return "Non-concrete";

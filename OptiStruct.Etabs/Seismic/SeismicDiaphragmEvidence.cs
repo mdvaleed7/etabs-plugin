@@ -27,12 +27,47 @@ internal sealed partial class SeismicReviewForm
         string[] story=[],label=[],name=[],load=[],step=[];double[] num=[],dispX=[],dispY=[],dx=[],dy=[];
         if(_model.Results.JointDrifts(ref n,ref story,ref label,ref name,ref load,ref step,ref num,ref dispX,ref dispY,ref dx,ref dy)!=0||n<=0||new Array[]{story,label,name,load,step,num,dispX,dispY,dx,dy}.Any(a=>a.Length!=n))throw new InvalidDataException("Incomplete typed JointDrifts result arrays; check exact case output selection.");
         var matched=TallTypedResults.ExactRows(selected,n,load,step,num);if(matched.Length==0)throw new InvalidDataException("No exact concurrent single-value JointDrifts results.");
-        var table=Sheet("Concurrent diaphragm edge drift witness","Storey","Diaphragm","Case","Axis","Joint A","Joint B","Signed drift A (mm)","Signed drift B (mm)","Max/min absolute","Max/average absolute","Transverse width (m)","Review");
-        foreach(var st in _stories.Where(s=>_scope.SelectedIndex==0||_scope.Text==s.Name)){
-            try{var roster=PhysicalDiaphragms(st.Name);foreach(var p in roster.Parts){if(!p.EdgeConnected)throw new InvalidDataException("Disconnected same-name diaphragm "+p.Name);var ids=p.Members.ToHashSet(StringComparer.OrdinalIgnoreCase);var rows=matched.Where(i=>story[i]==st.Name&&ids.Contains(name[i])).Select(i=>{var q=roster.Points[name[i]];return new DiaphragmEvidenceMath.SignedMotion(name[i],q.X,q.Y,dx[i]*_units.Metres,dy[i]*_units.Metres);}).ToArray();var pairs=DiaphragmEvidenceMath.EdgeDrifts(rows,p.Members,AlongX);foreach(var q in pairs)table.Rows.Add(st.Name,p.Name,selected,AlongX?"Global X":"Global Y",q.A,q.B,1000*q.DriftA,1000*q.DriftB,q.MaxOverMin,q.MaxOverAverage,q.Width,"OBSERVED ONLY - not a principal-axis/code torsion verdict");}}
-            catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException){table.Rows.Add(st.Name,"",selected,AlongX?"Global X":"Global Y",null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);}}
+        // JointDrifts returns displacements in the current length unit, and drifts as ratios.
+        // Keep both witnesses. An edge displacement ratio and an interstorey ratio need not agree.
+        DataTable Edges(string title,string quantity) => Sheet(title,"Storey","Diaphragm","Case","Axis","Joint A","Joint B",
+            quantity+" A",quantity+" B","Max/min absolute","Max/average absolute","Transverse width (m)","Review");
+        var drift=Edges("Concurrent diaphragm edge drift witness","Drift ratio");
+        var displacement=Edges("Concurrent diaphragm edge displacements","Displacement (mm)");
+        string axis=AlongX?"Global X":"Global Y";
+        foreach(var st in _stories.Where(s=>_scope.SelectedIndex==0||_scope.Text==s.Name))
+        {
+            try
+            {
+                var roster=PhysicalDiaphragms(st.Name);
+                foreach(var p in roster.Parts)
+                {
+                    if(!p.EdgeConnected)throw new InvalidDataException("Disconnected same-name diaphragm "+p.Name);
+                    var ids=p.Members.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var indices=matched.Where(i=>story[i]==st.Name&&ids.Contains(name[i])).ToArray();
+                    DiaphragmEvidenceMath.EdgePair[] Pairs(double[] x,double[] y,double scale) =>
+                        DiaphragmEvidenceMath.EdgeDrifts(indices.Select(i=>{
+                            var q=roster.Points[name[i]];
+                            return new DiaphragmEvidenceMath.SignedMotion(name[i],q.X,q.Y,x[i]*scale,y[i]*scale);
+                        }).ToArray(),p.Members,AlongX);
+                    var d=Pairs(dx,dy,1);
+                    var u=Pairs(dispX,dispY,1000*_units.Metres);
+                    void Add(DataTable table,DiaphragmEvidenceMath.EdgePair q) =>
+                        table.Rows.Add(st.Name,p.Name,selected,axis,q.A,q.B,q.DriftA,q.DriftB,q.MaxOverMin,q.MaxOverAverage,q.Width,
+                            "OBSERVED ONLY - not a principal-axis/code torsion verdict");
+                    foreach(var pair in d)Add(drift,pair);
+                    foreach(var pair in u)Add(displacement,pair);
+                }
+            }
+            catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException)
+            {
+                foreach(var table in new[]{drift,displacement})
+                    table.Rows.Add(st.Name,"",selected,axis,null,null,null,null,null,null,null,"NOT CHECKED: "+ex.Message);
+            }
+        }
         bool still=false;if(_model.GetModelFilename()!=_file||_model.GetPresentUnits()!=_display||!_model.GetModelIsLocked()||_model.Results.Setup.GetCaseSelectedForOutput(selected,ref still)!=0||!still)throw new InvalidDataException("Model lock/units/selection changed during read.");
-        ShowTable("Concurrent edge drifts",table);_status.Text="Read-only signed native JointDrifts by exact diaphragm shell membership and matched opposite edge station. No result selection or model writes. Nonconcurrent spectrum/envelope, disconnected floors/unknown membership, and current code torsional classification remain NOT CHECKED.";
+        ShowTable("Concurrent edge drifts",drift);
+        ShowTable("Concurrent edge displacements",displacement);
+        _status.Text="Native drift ratios and signed displacements (mm) at matched opposite stations on the same diaphragm. Spectrum/envelope results, disconnected floors, unknown membership and code classification remain NOT CHECKED.";
     }
     private void NativePierBottomEvidence(string storyName,string selected)
     {

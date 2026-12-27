@@ -56,18 +56,32 @@ internal static class ConnectedJointReview
         return r.Ends.SelectMany(e=>e.Side is "+X" or "-X"?new[]{(e.Id,e.NativeEnd,"X")}:e.Side is "+Y" or "-Y"?new[]{(e.Id,e.NativeEnd,"Y")}:
             e.Side is "Above" or "Below"?new[]{(e.Id,e.NativeEnd,"X"),(e.Id,e.NativeEnd,"Y")}:Array.Empty<(string,string,string)>()).ToArray();
     }
-    public static DataTable ActionTable(Roster r,string selected,ActionRow[] actions)
+    public static DataTable ActionTable(Roster r,string selected,ActionRow[] actions) =>
+        StationTable(r,selected,actions,null);
+
+    internal static DataTable StationTable(Roster r,string selected,ActionRow[] actions,
+        IReadOnlyDictionary<string,double>? stations)
     {
         Validate(r);
+        var ends=r.Ends.ToDictionary(e=>e.Id,StringComparer.Ordinal);
+        if(stations!=null && (stations.Count!=ends.Count || ends.Values.Any(e=>
+            !stations.TryGetValue(e.Id,out double s)||!double.IsFinite(s)||s<0||s>e.Length)))
+            throw Bad("incomplete or invalid native station roster.");
         if(!Valid(selected)||actions.Length!=r.Ends.Length||actions.Select(a=>(a.Member,a.NativeEnd)).Distinct().Count()!=actions.Length||
             !actions.Select(a=>(a.Member,a.NativeEnd)).ToHashSet().SetEquals(r.Ends.Select(e=>(e.Id,e.NativeEnd)))||
             actions.Any(a=>a.Case!=selected||!(a.StepType.Length==0||a.StepType.Equals("Single Value",StringComparison.OrdinalIgnoreCase))||a.Step!=0||
                 !new[]{a.Step,a.Station,a.P,a.V2,a.V3,a.T,a.M2,a.M3}.All(double.IsFinite)||
-                Math.Abs(a.Station-r.Ends.Single(e=>e.Id==a.Member&&e.NativeEnd==a.NativeEnd).Station)>1e-3))
+                Math.Abs(a.Station-(stations==null?ends[a.Member].Station:stations[a.Member]))>1e-3))
             throw Bad("exact concurrent linear-static native end rows missing, duplicated, wrong step or station.");
         var table=new DataTable("Concurrent original local member-end actions");
         foreach(string c in new[]{"Member","End","Case","Step type","Step number","Station from I mm","P kN","V2 kN","V3 kN","T kNm","M2 kNm","M3 kNm","Review"})table.Columns.Add(c,typeof(object));
-        foreach(var a in actions)table.Rows.Add(a.Member,a.NativeEnd,a.Case,a.StepType,a.Step,a.Station,a.P,a.V2,a.V3,a.T,a.M2,a.M3,"Native local directions/signs; centerline end action, no capacity or joint equilibrium inference.");
+        foreach(var a in actions)
+        {
+            double offset=Math.Abs(a.Station-ends[a.Member].Station);
+            string location=offset>.001?$"Offset face {offset:G8} mm from joint centreline. No extrapolation.":"Centreline end.";
+            table.Rows.Add(a.Member,a.NativeEnd,a.Case,a.StepType,a.Step,a.Station,a.P,a.V2,a.V3,a.T,a.M2,a.M3,
+                location+" Native local actions only. Capacity and joint equilibrium not checked.");
+        }
         return table;
     }
     public static Result Build(Roster r,Capacity[] capacities,double target,string basis,string scope,string terminalBasis,bool reviewed,DataTable? actions=null)

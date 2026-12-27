@@ -24,7 +24,7 @@ internal sealed class GroupedActionNativePort:IReadPort
             return new CaseState(name,kind==eLoadCaseType.LinearStatic,finished.Contains(name),selected);
         }).ToArray();
     }
-    private Entity Column(Target t,Mapping mp,ReportSource stamp,GravityUnits u)
+    private Entity Column(Target t,Mapping mp,ReportSource stamp,GravityUnits u,ref bool? emptyTable)
     {
         var id=mp.NativeId;string label="",story="",sec="",mat="",i="",j="",pier="";
         eFrameDesignOrientation orientation=default;double width=0,depth=0;double[] axes=[];
@@ -33,7 +33,7 @@ internal sealed class GroupedActionNativePort:IReadPort
         Check(model.FrameObj.GetPoints(id,ref i,ref j),"Column endpoints "+id);
         Check(model.FrameObj.GetPier(id,ref pier),"Column pier ownership "+id);
         Need(orientation==eFrameDesignOrientation.Column&&story==t.Story&&i!=j&&(string.IsNullOrWhiteSpace(pier)||pier.Equals("None",StringComparison.OrdinalIgnoreCase)),"Not an independent column at exact story: "+id);
-        string problem=ColumnPicker.ReadSection(model,id,u.Metres*1000,ref sec,ref mat,ref width,ref depth);
+        string problem=ColumnPicker.ReadSection(model,id,u.Metres*1000,ref sec,ref mat,ref width,ref depth,ref emptyTable);
         Need(problem=="","Actual rectangular concrete section unavailable: "+problem);
         Check(model.FrameObj.GetTransformationMatrix(id,ref axes,true),"Local axis matrix "+id);
         var topology=new GeometricTopologyAnalyzer(model,u);var a=topology.ReadPoint(i);var b=topology.ReadPoint(j);
@@ -76,10 +76,11 @@ internal sealed class GroupedActionNativePort:IReadPort
         var stamp=ReportSource.Read(model);Need(stamp.Locked&&stamp.DiskSha256.Length==64,"Save locked analyzed model first.");
         var initial=Cases(cases);Need(initial.All(c=>c.LinearStatic&&c.Finished&&c.Selected),"Select only requested Finished linear static cases in ETABS; this reader never alters selection.");
         var u=GravityUnits.From(model.GetPresentUnits());double mm=u.Metres*1000,force=u.Kilonewtons,moment=force*u.Metres;
+        bool? emptyTable=null;
         var entities=new List<Entity>();var rows=new List<Raw>();DataTable? props=targets.Any(t=>t.Kind=="WallPier")?AnalysisTables.Read(model,"Pier Section Properties"):null;
         foreach(var t in targets)
         {
-            var map=maps.Single(m=>m.Member==t.Member);var e=t.Kind=="Column"?Column(t,map,stamp,u):Pier(t,map,props!,stamp);
+            var map=maps.Single(m=>m.Member==t.Member);var e=t.Kind=="Column"?Column(t,map,stamp,u,ref emptyTable):Pier(t,map,props!,stamp);
             entities.Add(e);
             if(t.Kind!="Column")continue;
             int n=0;string[] objs=[],elm=[],c=[],step=[];double[] x=[],y=[],num=[],p=[],v2=[],v3=[],tor=[],m2=[],m3=[];
@@ -97,6 +98,7 @@ internal sealed class GroupedActionNativePort:IReadPort
                 for(int i=0;i<n;i++)if(stories[i]==e.Story&&piers[i]==e.NativeId&&cases.Contains(c[i],StringComparer.Ordinal))
                     rows.Add(new(e.Member,e.NativeId,c[i],"",0,loc[i],null,"PierForce has no step array: verified single static case",p[i]*force,v2[i]*force,v3[i]*force,tor[i]*moment,m2[i]*moment,m3[i]*moment));
         }
+        Need(emptyTable!=true||MaterialOverrideEvidence.NativeEmptyFrameTable(model),"Material overwrite evidence changed during read.");
         Need(stamp==ReportSource.Read(model)&&initial.SequenceEqual(Cases(cases)),"Model or selected case states changed during read.");
         return new(JsonSerializer.Serialize(stamp),stamp.DiskSha256,stamp.Locked,initial,entities.ToArray(),
             rows.OrderBy(r=>r.Member,StringComparer.Ordinal).ThenBy(r=>r.Case,StringComparer.Ordinal).ThenBy(r=>r.Location,StringComparer.Ordinal).ThenBy(r=>r.StationMm).ThenBy(r=>r.Element,StringComparer.Ordinal).ThenBy(r=>r.Step).ToArray());

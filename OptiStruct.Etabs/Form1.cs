@@ -358,7 +358,7 @@ namespace CSiNET8PluginExample1
                 "OptiStruct EtabsHelper",
                 "Engineering Review Workspace  •  IS 16700:2023  |  IS 875:2015  |  IS 13920:2016  |  ACI 318-19  |  Eurocode 2 & 8",
                 out _headerStatusPill,
-                Quick("Shortening", () => { using var f = new AxialShorteningStudioForm(); f.ShowDialog(this); }),
+                Quick("Shortening", () => { using var f = new AxialShorteningStudioForm(_sapModel); f.ShowDialog(this); }),
                 Quick("Confinement / Wall", () => { using var f = new ConfinementWallStudioForm(_sapModel); f.ShowDialog(this); }),
                 Quick("IS 875 Wind", () => { using var f = new WindStudioForm(_sapModel); f.ShowDialog(this); }),
                 Quick("Tall Building", () => { using var f = new TallBuildingStudioForm(_sapModel); f.ShowDialog(this); }));
@@ -487,7 +487,7 @@ namespace CSiNET8PluginExample1
             Tool("Construction sequence", "Build a calendar of pours, finishes and occupancy from storey levels.", () => Open(new LoadStudiesForm(_sapModel, 18)));
             Tool("Staged case and material plan", "Review exact groups, concrete ageing, creep/shrinkage, stage loads and paired cases; export only.", () => Open(new StagedConstructionPlanForm(_sapModel)));
             Tool("Differential shortening", "Compare post-cast joint movements across analysed construction stages.", () => Open(new LoadStudiesForm(_sapModel, 17)));
-            Tool("Time-dependent axial shortening", "fib MC2010 & IS 456 AAEM elastic/creep/shrinkage shortening, column-wall tilt & camber presetting charts.", () => Open(new AxialShorteningStudioForm()));
+            Tool("Time-dependent axial shortening", "fib MC2010 & IS 456 AAEM elastic/creep/shrinkage shortening, column-wall tilt & camber presetting charts.", () => Open(new AxialShorteningStudioForm(_sapModel)));
             Tool("Diaphragm eccentricity", "Compare centres and eccentricities at each diaphragm.", () => Open(new SeismicReviewForm(_sapModel, 0)));
             Tool("Member selection and releases", "Filter frames, identify candidate secondary ends and create groups.", () => Go(_tabMemberReleases));
             Tool("Reports", "Arrange saved tables, model data and session results in HTML, Word or PDF.", () => Go(_tabReports));
@@ -578,7 +578,7 @@ namespace CSiNET8PluginExample1
             modRow.Controls.Add(MakeCard("ACI 318-19 Table 6.6.3.1.1 — ULS", "Beam 0.35 | Col 0.70 | Cracked Wall 0.35 | Slab 0.25 (plus Uncracked, SLS & TBI bounds).", Color.FromArgb(24, 98, 62), () => OpenModifiers("ACI 318 ULS (Cracked Wall)")));
             modRow.Controls.Add(MakeCard("Eurocode 8 Cl. 4.3.1(7) — ULS", "0.50 flexural & shear stiffness for beams, columns, walls & slabs (plus EC2 SLS & bounds).", Color.FromArgb(106, 56, 134), () => OpenModifiers("Eurocode 8 ULS")));
             modRow.Controls.Add(MakeCard("IS 13920 Confinement & Wall BE", "Column hoops, <=300 mm cross-ties, Cl. 7.5 shear, Cl. 10.4 wall BE sizing & section drawing.", Color.FromArgb(148, 62, 24), () => { using var f = new ConfinementWallStudioForm(_sapModel); f.ShowDialog(this); }));
-            modRow.Controls.Add(MakeCard("Axial Shortening & Camber Studio", "fib MC2010 / IS 456 elastic + creep + shrinkage shortening, tilt check & presetting schedule.", Color.FromArgb(28, 102, 118), () => { using var f = new AxialShorteningStudioForm(); f.ShowDialog(this); }));
+            modRow.Controls.Add(MakeCard("Axial Shortening & Camber Studio", "fib MC2010 / IS 456 elastic + creep + shrinkage shortening, tilt check & presetting schedule.", Color.FromArgb(28, 102, 118), () => { using var f = new AxialShorteningStudioForm(_sapModel); f.ShowDialog(this); }));
 
             var scopeBox = new TextBox
             {

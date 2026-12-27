@@ -154,6 +154,19 @@ internal sealed partial class SeismicReviewForm : Form
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
             DefaultCellStyle = new DataGridViewCellStyle { Format = "G8" } };
         _tabs.TabPages.Add(new TabPage(name) { Tag = table, Controls = { grid } });
+    }
+
+    private void RecordReview(ReportSource source, DateTimeOffset acquired)
+    {
+        // Record once after a successful calculation. A later diagnostic tab must
+        // neither replace the primary result nor register a partially failed run.
+        var after = ReportSource.Read(_model);
+        if (source != after) throw new InvalidOperationException("Model changed during review. Reload ETABS.");
+        var tables = _tabs.TabPages.Cast<TabPage>().Where(p => p.Tag is DataTable)
+            .Select(p => (p.Text, Data: (DataTable)p.Tag!)).ToArray();
+        if (tables.Length == 0) return;
+        foreach (var tab in tables)
+            ReportSource.Stamp(tab.Data, source, after, acquired, $"{tab.Text}. {_status.Text}");
         string? modKey = _step switch
         {
             0 => "Diaphragm CM / CR",
@@ -165,7 +178,32 @@ internal sealed partial class SeismicReviewForm : Form
             11 => "11  Wall density",
             _ => null
         };
-        if (modKey != null) SessionReportStore.RecordModuleRun(modKey, table);
+        if (modKey == null) return;
+        string primary = _step switch
+        {
+            0 => "Native diaphragm centres",
+            8 => "Concurrent edge displacements",
+            9 => "Level comparisons",
+            10 => "Relative shares - magnitude only",
+            _ => tables[0].Text
+        };
+        var result = tables.SingleOrDefault(t => t.Text == primary).Data ?? tables[0].Data;
+        var other = tables.Where(t => t.Data != result).ToArray();
+        DataTable? inputs = other.Length == 1 ? other[0].Data : null;
+        if (other.Length > 1)
+        {
+            inputs = Sheet("Supporting rows and review limits", "Tab", "Row", "Values in displayed units");
+            foreach (var tab in other)
+            {
+                int i = 0;
+                foreach (DataRow row in tab.Data.Rows)
+                    inputs.Rows.Add(tab.Text, ++i, string.Join(" | ", tab.Data.Columns.Cast<DataColumn>()
+                        .Where(c => !row.IsNull(c)).Select(c => FormattableString.Invariant($"{c.ColumnName} = {row[c]}"))));
+            }
+            ReportSource.Stamp(inputs, source, after, acquired, "Supporting observations. " + _status.Text);
+        }
+        if (SessionReportStore.RecordModuleRun(modKey, result, inputs, acquired) == null)
+            _status.Text += " Report capture failed. The displayed review was not added.";
     }
 
     private void Reload()
@@ -197,7 +235,9 @@ internal sealed partial class SeismicReviewForm : Form
             if (optional) box.Items.Add("(none)");
             try
             {
-                var cases = Read(_model, table).AsEnumerable().Select(r => Required(r, field)).Distinct().ToArray();
+                var cases = box == _modal ? DirectionSweep.SelectedModalCases(_model) :
+                    Read(_model, table).AsEnumerable().Select(r => Required(r, field)).Distinct().ToArray();
+                if (!optional && cases.Length == 0) throw new InvalidOperationException("Select a finished case for output in ETABS.");
                 box.Items.AddRange(cases);
             }
             catch (InvalidOperationException) when (optional) { }
@@ -215,7 +255,14 @@ internal sealed partial class SeismicReviewForm : Form
         if (_model.GetModelFilename() != _file || _model.GetPresentUnits() != _display)
             throw new InvalidOperationException("Model or units changed. Reload ETABS.");
         if (_step is not (5 or 11) && !_model.GetModelIsLocked()) throw new InvalidOperationException("Run analysis in ETABS first.");
-        Mode[] modes = _step == 4 || _modal.SelectedIndex > 0 ? Modes(Read(_model, "Modal Participating Mass Ratios"), _modal.Text) : [];
+        var source = ReportSource.Read(_model);
+        var acquired = DateTimeOffset.UtcNow;
+        if (!GravityInventory.Floors(_model).OrderBy(f => f.ElevationM).Select(f => (f.Name, f.ElevationM))
+            .SequenceEqual(_stories.Select(f => (f.Name, f.ElevationM))))
+            throw new InvalidOperationException("Storeys changed. Reload ETABS.");
+        Mode[] modes = _step == 4 || _modal.SelectedIndex > 0
+            ? TallSetupNativeAudit.SeismicModes(_model, _modal.Text)
+            : [];
         double height = _height.Value > 0 ? (double)_height.Value : _stories[^1].ElevationM - Cut;
         switch (_step)
         {
@@ -230,5 +277,6 @@ internal sealed partial class SeismicReviewForm : Form
             case 8: case 9: Movements(modes); break;
             case 10: Shears(); break;
         }
+        RecordReview(source, acquired);
     }
 }

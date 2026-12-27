@@ -100,6 +100,8 @@ internal sealed class LoadingDiagramStudioForm : Form
     private readonly ComboBox _paper = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
     private readonly ComboBox _orientation = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
     private readonly CheckBox _includeWalls = new() { Text = "Include wall elevation sheets", Checked = true, AutoSize = true };
+    private readonly CheckBox _compareSets = new() { Text = "PDF comparison only: assume named set values act positive down", AutoSize = true };
+    private readonly CheckBox _schedule = new() { Text = "Add load schedule to multi-floor PDFs", Checked = true, AutoSize = true };
     private readonly CheckBox _useTitleBlock = new() { Text = "Include saved Title Block & logo", Checked = true, AutoSize = true };
     private readonly Label _titleBlockSummary = new() { AutoSize = true, MaximumSize = new Size(420, 42) };
     private readonly ListBox _underlayList = new() { Dock = DockStyle.Fill, IntegralHeight = false };
@@ -415,7 +417,7 @@ internal sealed class LoadingDiagramStudioForm : Form
             if (dlg.ShowDialog(this) == DialogResult.OK) RefreshTitleBlockLabel();
         };
         tbRow.Controls.AddRange([_useTitleBlock, btnEditTb]);
-        sheetTop.Controls.AddRange([paperRow, _includeWalls, tbRow, _titleBlockSummary]);
+        sheetTop.Controls.AddRange([paperRow, _includeWalls, _schedule, _compareSets, tbRow, _titleBlockSummary]);
 
         var underlayButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 10, 0, 6) };
         underlayButtons.Controls.AddRange([
@@ -1313,7 +1315,7 @@ internal sealed class LoadingDiagramStudioForm : Form
             if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             {
                 int pages = LoadingDiagramPdf.Save(dlg.FileName, _bundle, _floors, _includeWalls.Checked, page,
-                    titleBlock, images, cad, _reviewedCad != null ? _ => _reviewedCad : null, _legend);
+                    titleBlock, images, cad, _reviewedCad != null ? _ => _reviewedCad : null, _legend, _schedule.Checked, _compareSets.Checked);
                 AppendLog($"Saved PDF ({pages} pages, {page.Paper}): {dlg.FileName}");
                 MessageBox.Show(this, $"PDF saved ({pages} pages).\r\nOmitted {_bundle.Omitted} unsupported area(s).",
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Information);

@@ -9,6 +9,40 @@ internal static class TallSetupNativeAudit
     private const int MaxObjects=5000;
     private static void Check(int code,string label){if(code!=0)throw new InvalidDataException(label+" (ETABS return "+code+").");}
     private static bool Roster(int n,params Array?[] arrays)=>n>=0&&n<=100000&&arrays.All(a=>a?.Length==n);
+    // Display tables round both periods and mass fractions. Always pair native
+    // ratios with the signed records for the same finished case and mode.
+    internal static TallAuditMath.ModalRecord[] ReadModes(cSapModel m,string modal)
+    {
+        string path=m.GetModelFilename(true);
+        var units=m.GetPresentUnits();
+        void VerifyCase()
+        {
+            int n=0,sub=0;string[] names=[];int[] states=[];bool selected=false;eLoadCaseType type=default;
+            if(string.IsNullOrWhiteSpace(modal)||!m.GetModelIsLocked()||path!=m.GetModelFilename(true)||units!=m.GetPresentUnits()||
+                m.Analyze.GetCaseStatus(ref n,ref names,ref states)!=0||!TallLiveEvidence.Finished(n,names,states).Contains(modal,StringComparer.Ordinal)||
+                m.LoadCases.GetTypeOAPI(modal,ref type,ref sub)!=0||type!=eLoadCaseType.Modal||
+                m.Results.Setup.GetCaseSelectedForOutput(modal,ref selected)!=0||!selected)
+                throw new InvalidDataException("Select an exact finished modal case for output in the same locked model.");
+        }
+        VerifyCase();
+        int count=0;string[] cases=[];
+        double[] steps=[],periods=[],ux=[],uy=[],uz=[],sx=[],sy=[],sz=[],rx=[],ry=[],rz=[],srx=[],sry=[],srz=[];string[] st=[];
+        Check(m.Results.ModalParticipatingMassRatios(ref count,ref cases,ref st,ref steps,ref periods,ref ux,ref uy,ref uz,
+            ref sx,ref sy,ref sz,ref rx,ref ry,ref rz,ref srx,ref sry,ref srz),"Modal mass ratios");
+        if(!Roster(count,cases,st,steps,periods,ux,uy,uz,sx,sy,sz,rx,ry,rz,srx,sry,srz))throw new InvalidDataException("Incomplete typed modal ratio array.");
+        var ratios=Enumerable.Range(0,count).Select(i=>new TallAuditMath.RawMode(cases[i],st[i]??"",steps[i],periods[i],ux[i],uy[i],rz[i],sx[i],sy[i],srz[i])).ToArray();
+        double[] mm=[],ks=[];
+        Check(m.Results.ModalParticipationFactors(ref count,ref cases,ref st,ref steps,ref periods,ref ux,ref uy,ref uz,ref rx,ref ry,ref rz,ref mm,ref ks),"Signed modal participation factors");
+        if(!Roster(count,cases,st,steps,periods,ux,uy,uz,rx,ry,rz,mm,ks))throw new InvalidDataException("Incomplete typed modal signed factor array.");
+        var factors=Enumerable.Range(0,count).Select(i=>new TallAuditMath.SignedMode(cases[i],st[i]??"",steps[i],periods[i],ux[i],uy[i],rz[i],mm[i],ks[i])).ToArray();
+        var records=TallAuditMath.ExactModal(modal,ratios,factors);
+        VerifyCase();
+        return records;
+    }
+
+    internal static SeismicReviewEngine.Mode[] SeismicModes(cSapModel model, string name) =>
+        ReadModes(model, name).Select(r => new SeismicReviewEngine.Mode(r.Number, r.Period, r.UX, r.UY, r.RZ, r.SumUX, r.SumUY)).ToArray();
+
     internal static DataTable Read(cSapModel m,string modal,IReadOnlyList<(string Case,string Axis)> responses)
     {
         string path=m.GetModelFilename(true);var units=m.GetPresentUnits();bool locked=m.GetModelIsLocked();
@@ -70,25 +104,11 @@ internal static class TallSetupNativeAudit
                 if(!Roster(n,types,names,goals,corrections))throw new InvalidDataException("Eigen vector roster incomplete.");
                 for(int i=0;i<n;i++)Row("Modal vector",names[i],"OBSERVED",$"{types[i]}, target={Num(goals[i])}, static correction={corrections[i]}");}
             if(types.Any(string.IsNullOrWhiteSpace)||names.Any(string.IsNullOrWhiteSpace)||goals.Any(x=>!double.IsFinite(x)))throw new InvalidDataException("Invalid modal vectors.");
-            Row("Modal",modal,"OBSERVED",$"{method}; min={min}, max={max}, initial={initial}. Active source not inferred.");
+            Row("Modal",modal,"OBSERVED",$"{method}; min={min}, max={max}, initial={initial}.");
+            Guard("Modal source",modal,()=>Row("Modal source",modal,"OBSERVED",
+                SetupReviewForm.ObservedModalMass(m,modal,ritz)+". Assignment only. Verify total and storey masses separately."));
             if(!locked)throw new InvalidDataException("Analysis results require locked model.");
-            int count=0;string[] cases=[];int[] states=[];
-            Check(m.Analyze.GetCaseStatus(ref count,ref cases,ref states),"Case statuses");
-            if(!TallLiveEvidence.Finished(count,cases,states).Contains(modal))throw new InvalidDataException("Exact modal case is not Finished.");
-            bool selected=false;Check(m.Results.Setup.GetCaseSelectedForOutput(modal,ref selected),"Check current result selection");
-            if(!selected)throw new InvalidDataException("Modal case not selected for result output. Reader never changes selection.");
-            double[] steps=[],periods=[],ux=[],uy=[],uz=[],sx=[],sy=[],sz=[],rx=[],ry=[],rz=[],srx=[],sry=[],srz=[];string[] st=[];
-            Check(m.Results.ModalParticipatingMassRatios(ref count,ref cases,ref st,ref steps,ref periods,ref ux,ref uy,ref uz,
-                ref sx,ref sy,ref sz,ref rx,ref ry,ref rz,ref srx,ref sry,ref srz),"Modal mass ratios");
-            if(!Roster(count,cases,st,steps,periods,ux,uy,uz,sx,sy,sz,rx,ry,rz,srx,sry,srz))throw new InvalidDataException("Incomplete typed modal ratio array.");
-            var ratios=Enumerable.Range(0,count).Select(i=>new TallAuditMath.RawMode(cases[i],st[i]??"",steps[i],periods[i],ux[i],uy[i],rz[i],sx[i],sy[i],srz[i])).ToArray();
-            double[] mm=[],ks=[];
-            Check(m.Results.ModalParticipationFactors(ref count,ref cases,ref st,ref steps,ref periods,ref ux,ref uy,ref uz,ref rx,ref ry,ref rz,ref mm,ref ks),"Signed modal participation factors");
-            if(!Roster(count,cases,st,steps,periods,ux,uy,uz,rx,ry,rz,mm,ks))throw new InvalidDataException("Incomplete typed modal signed factor array.");
-            var factors=Enumerable.Range(0,count).Select(i=>new TallAuditMath.SignedMode(cases[i],st[i]??"",steps[i],periods[i],ux[i],uy[i],rz[i],mm[i],ks[i])).ToArray();
-            var records=TallAuditMath.ExactModal(modal,ratios,factors);
-            bool still=false;Check(m.Results.Setup.GetCaseSelectedForOutput(modal,ref still),"Recheck modal selection");
-            if(!still)throw new InvalidDataException("Modal selection changed during read.");
+            var records=ReadModes(m,modal);
             foreach(var r in records)Row("Modal result",r.Number.ToString(),"OBSERVED",$"T={Num(r.Period)} s; UX={Num(r.UX)} UY={Num(r.UY)} RZ={Num(r.RZ)}; sumX={Num(r.SumUX)} sumY={Num(r.SumUY)}; signed factors X={Num(r.SignedX)} Y={Num(r.SignedY)} RZ={Num(r.SignedRZ)}; ModalMass={Num(r.ModalMass)} (native units), ModalStiffness={Num(r.ModalStiffness)}.");
             var global=GlobalModalReview.Calculate(records.Select(r=>new GlobalModalRatio(r.Number,r.Period,r.UX,r.UY,r.RZ,r.SumUX,r.SumUY,r.SumRZ)).ToArray());
             Row("Modal result","Global sums","REVIEW_ONLY",$"Verified cumulative global UX={Num(global.TotalUX)} UY={Num(global.TotalUY)} RZ={Num(global.TotalRZ)}; first three overall global UX={Num(global.FirstThreeOverallUX??double.NaN)} UY={Num(global.FirstThreeOverallUY??double.NaN)}. Not principal-direction code evidence.");
