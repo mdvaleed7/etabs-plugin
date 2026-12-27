@@ -37,9 +37,36 @@ internal static class SessionReportStore
     internal sealed record ModuleRunEntry(string ModuleKey, ReportCapture Capture, DateTimeOffset RecordedAt);
 
     private static readonly object Gate = new();
-    private static readonly List<object> Items = [];
-    private static readonly Dictionary<string, ModuleRunEntry> ModuleRuns = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<string, bool> SummaryModes = new(StringComparer.Ordinal);
+    private sealed class Workspace
+    {
+        internal readonly List<object> Items = [];
+        internal readonly Dictionary<string, ModuleRunEntry> Modules = new(StringComparer.OrdinalIgnoreCase);
+        internal readonly Dictionary<string, bool> Modes = new(StringComparer.Ordinal);
+    }
+
+    // A switched model must never inherit another model's captures, drawings or summary selection.
+    private static readonly Dictionary<string, Workspace> Sessions = new(StringComparer.OrdinalIgnoreCase);
+    private static string activeKey = "";
+    private static Workspace current = new();
+    private static List<object> Items => current.Items;
+    private static Dictionary<string, ModuleRunEntry> ModuleRuns => current.Modules;
+    private static Dictionary<string, bool> SummaryModes => current.Modes;
+    internal static string ActiveKey { get { lock (Gate) return activeKey; } }
+
+    internal static string ModelKey(int pid, string path, object? model) => model == null ? "" :
+        $"{pid}|{(string.IsNullOrWhiteSpace(path) ? "unidentified-" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(model) : path)}";
+
+    internal static void SelectWorkspace(string key)
+    {
+        lock (Gate)
+        {
+            if (StringComparer.OrdinalIgnoreCase.Equals(key, activeKey)) return;
+            if (Items.Count + ModuleRuns.Count + SummaryModes.Count > 0) Sessions[activeKey] = current;
+            activeKey = key;
+            current = Sessions.Remove(key, out var saved) ? saved : new Workspace();
+        }
+        Changed?.Invoke();
+    }
 
     internal static bool SessionActive { get; set; }
 

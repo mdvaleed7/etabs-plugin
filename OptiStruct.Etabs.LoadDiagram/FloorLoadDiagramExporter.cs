@@ -43,9 +43,9 @@ namespace CSiNET8PluginExample1
             if(!plans.ContainsKey(result.LevelMm))throw new InvalidOperationException("Underlay level no longer matches plan.");
             return result;
         }
-        private static IEnumerable<CadUnderlay.Line> OverlayLines(Sheet sheet,CadUnderlay.Registration? underlay)=>
+        internal static IEnumerable<CadUnderlay.Line> OverlayLines(Sheet sheet,CadUnderlay.Registration? underlay)=>
             sheet.LevelMm.HasValue&&underlay!=null&&underlay.LevelMm==sheet.LevelMm?underlay.Lines:Array.Empty<CadUnderlay.Line>();
-        private static IEnumerable<(double X,double Y)> WithOverlay(Sheet sheet,CadUnderlay.Registration? underlay)=>
+        internal static IEnumerable<(double X,double Y)> WithOverlay(Sheet sheet,CadUnderlay.Registration? underlay)=>
             sheet.Extents.Concat(OverlayLines(sheet,underlay).SelectMany(l=>new[]{(l.A.X,l.A.Y),(l.B.X,l.B.Y)}));
 
         private static double Level(double z) => Math.Round(z * 1000, MidpointRounding.AwayFromZero);
@@ -640,14 +640,22 @@ namespace CSiNET8PluginExample1
         internal static List<FloorPlanRow> ApplyUngroupAll(IReadOnlyList<FloorPlanRow> rows) =>
             rows.Select(r => r with { SheetName = r.StoryName }).ToList();
 
-        internal static List<FloorPlanGroup> BuildFloorGroups(IReadOnlyList<FloorPlanRow> rows)
+        internal static List<FloorPlanGroup> BuildFloorGroups(IReadOnlyList<FloorPlanRow> rows, LoadLegendConfig? legend = null)
         {
             var included = rows.Where(r => r.Include).ToList();
             var groups = new List<FloorPlanGroup>();
+            var tagged = legend?.RoomAreas.SelectMany(r => r.PanelRefs).ToHashSet(StringComparer.Ordinal);
             foreach (var grp in included.GroupBy(r => string.IsNullOrWhiteSpace(r.SheetName) ? r.StoryName : r.SheetName.Trim(),
                 StringComparer.OrdinalIgnoreCase))
             {
                 var ordered = grp.OrderBy(r => r.LevelMm).ToList();
+                // A room tag belongs to an exact floor and panel. Never project it onto a typical storey.
+                if (ordered.Count > 1 && tagged is { Count: > 0 } &&
+                    ordered.Any(f => f.Sheet.Panels.Any(q => tagged.Contains(PanelRefKey(f.LevelMm, q.Name)))))
+                {
+                    foreach (var floor in ordered) groups.Add(new(floor.StoryName, [floor], true, null));
+                    continue;
+                }
                 bool match = ordered.Count == 1 ||
                              (ordered.All(r => r.SupportsAutoGrouping) &&
                               ordered.Select(r => r.Signature).Distinct(StringComparer.Ordinal).Count() == 1);
@@ -702,66 +710,21 @@ namespace CSiNET8PluginExample1
             return new DiagramBundle(capture, omitted, floorRows, walls, selected);
         }
 
-        internal static string BuildDxfFromBundle(
-            DiagramBundle bundle,
-            IReadOnlyList<FloorPlanRow> floorRows,
-            bool includeWalls = true,
-            IReadOnlyList<CadPreviewUnderlay>? cad = null,
-            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
+        internal sealed record SheetSet(
+            List<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)> Groups,
+            Dictionary<double, PlanUnderlay> Images, Dictionary<double, CadPreviewUnderlay> Cad,
+            CadUnderlay.Registration? Reviewed);
+
+        // Split typical floors when a calibrated overlay belongs to one storey only.
+        internal static SheetSet PrepareSheets(DiagramBundle bundle, IReadOnlyList<FloorPlanRow> floorRows,
+            bool includeWalls, IReadOnlyList<PlanUnderlay>? underlays, IReadOnlyList<CadPreviewUnderlay>? cad,
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review,
             LoadLegendConfig? legend = null)
         {
             if (review != null && cad?.Count > 0)
                 throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
 
-            var groups = BuildFloorGroups(floorRows);
-            var walls = includeWalls ? bundle.Walls : [];
-            if (groups.Count == 0 && walls.Count == 0)
-                throw new InvalidOperationException("Tick at least one floor or include wall elevations before exporting.");
-
-            var allSheets = floorRows.Select(r => r.Sheet).Concat(bundle.Walls).ToList();
-            var reviewed = Overlay(allSheets, review);
-            var overlays = (cad ?? []).ToDictionary(c => c.LevelMm);
-            if (overlays.Keys.Any(level => !allSheets.Any(s => s.LevelMm == level)))
-                throw new InvalidDataException("DXF underlay has no matching plan level.");
-
-            var renderGroups = new List<(string Title, List<Sheet> Sheets, bool LoadsMatch, string? Warning)>();
-            foreach (var g in groups)
-            {
-                bool hasOverlay = g.Floors.Any(f => overlays.ContainsKey(f.LevelMm) || (reviewed != null && f.LevelMm == reviewed.LevelMm));
-                if (hasOverlay && g.Floors.Count > 1)
-                {
-                    foreach (var f in g.Floors.OrderByDescending(x => x.LevelMm))
-                        renderGroups.Add(($"{f.StoryName} | EL {N(f.ElevationM)} m", [f.Sheet], true, null));
-                }
-                else
-                {
-                    string title = g.Floors.Count == 1
-                        ? $"{g.SheetName} | EL {N(g.Floors[0].ElevationM)} m"
-                        : $"{g.SheetName} | Storeys: {string.Join(", ", g.Floors.Select(f => $"{f.StoryName} ({N(f.ElevationM)} m)"))}";
-                    renderGroups.Add((title, g.Floors.Select(f => f.Sheet).ToList(), g.LoadsMatch, g.Warning));
-                }
-            }
-            foreach (var wall in walls)
-                renderGroups.Add((wall.Title, [wall], true, null));
-
-            return RenderDxfGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, overlays, cad, reviewed, legend);
-        }
-
-        internal static string BuildPrintSheetsFromBundle(
-            DiagramBundle bundle,
-            IReadOnlyList<FloorPlanRow> floorRows,
-            bool includeWalls = true,
-            PageLayout? page = null,
-            ReportHeader? titleBlock = null,
-            IReadOnlyList<PlanUnderlay>? underlays = null,
-            IReadOnlyList<CadPreviewUnderlay>? cad = null,
-            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
-            LoadLegendConfig? legend = null)
-        {
-            if (review != null && cad?.Count > 0)
-                throw new InvalidDataException("Choose reviewed CAD OR visual preview; do not combine duplicate underlays.");
-
-            var groups = BuildFloorGroups(floorRows);
+            var groups = BuildFloorGroups(floorRows, legend);
             var walls = includeWalls ? bundle.Walls : [];
             if (groups.Count == 0 && walls.Count == 0)
                 throw new InvalidOperationException("Tick at least one floor or include wall elevations before exporting.");
@@ -793,12 +756,40 @@ namespace CSiNET8PluginExample1
             foreach (var wall in walls)
                 renderGroups.Add((wall.Title, [wall], true, null));
 
-            return RenderPrintGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, renderGroups, page ?? new PageLayout(), titleBlock, overlays, cadOverlays, reviewed, legend);
+            return new SheetSet(renderGroups, overlays, cadOverlays, reviewed);
+        }
+
+        internal static string BuildDxfFromBundle(
+            DiagramBundle bundle,
+            IReadOnlyList<FloorPlanRow> floorRows,
+            bool includeWalls = true,
+            IReadOnlyList<CadPreviewUnderlay>? cad = null,
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
+            LoadLegendConfig? legend = null)
+        {
+            var set = PrepareSheets(bundle, floorRows, includeWalls, null, cad, review, legend);
+            return RenderDxfGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, set.Groups, set.Cad, cad, set.Reviewed, legend);
+        }
+
+        internal static string BuildPrintSheetsFromBundle(
+            DiagramBundle bundle,
+            IReadOnlyList<FloorPlanRow> floorRows,
+            bool includeWalls = true,
+            PageLayout? page = null,
+            ReportHeader? titleBlock = null,
+            IReadOnlyList<PlanUnderlay>? underlays = null,
+            IReadOnlyList<CadPreviewUnderlay>? cad = null,
+            Func<IReadOnlyDictionary<double, IReadOnlyCollection<CadUnderlay.Point>>, CadUnderlay.Registration>? review = null,
+            LoadLegendConfig? legend = null)
+        {
+            var set = PrepareSheets(bundle, floorRows, includeWalls, underlays, cad, review, legend);
+            return RenderPrintGroups(bundle.Capture, bundle.Omitted, bundle.SelectedPatterns, set.Groups, page ?? new PageLayout(),
+                titleBlock, set.Images, set.Cad, set.Reviewed, legend);
         }
 
         private static string GroupTitle(List<Sheet> group)=>group.Count==1?group[0].Title:
             "TYPICAL PLAN | Levels (m) "+string.Join(", ",group.Select(s=>N(s.LevelMm!.Value/1000)));
-        private static string ObjectNames(List<Sheet> group, Func<Sheet, string?> name, bool loadsMatch = true)
+        internal static string ObjectNames(List<Sheet> group, Func<Sheet, string?> name, bool loadsMatch = true)
         {
             if (group.Count == 1 || !loadsMatch) return name(group[0]) ?? "";
             return string.Join(" / ", group.Select(s => N(s.LevelMm!.Value / 1000) + " m: " + (name(s) ?? "")));

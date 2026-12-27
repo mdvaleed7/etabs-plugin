@@ -5,12 +5,11 @@ internal static class TallAuditMath
     internal record MassReview(bool Valid,bool PossibleDoubleCount,string Message);
     internal static MassReview ReviewMass(bool elements,bool added,bool loads,IReadOnlyList<MassTerm> terms)
     {
-        if(terms is null||terms.Any(t=>string.IsNullOrWhiteSpace(t.Pattern)||!double.IsFinite(t.Factor)||t.Factor<0||
-            !double.IsFinite(t.SelfWeightMultiplier))||terms.Select(t=>t.Pattern).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=terms.Count||
-            (!loads&&terms.Count!=0)||(loads&&(terms.Count==0||terms.All(t=>t.Factor==0)))||(!elements&&!added&&!loads))
-            return new(false,false,"Missing/ambiguous mass flags or load-pattern terms.");
-        bool overlap=elements&&loads&&terms.Any(t=>t.Factor>0&&t.SelfWeightMultiplier!=0);
-        return new(true,overlap,overlap?"Possible duplicated self-mass: element mass and a positive mass-source load pattern with nonzero self-weight. Review CSI definition and adopted basis."
+        var (valid, overlap) = SetupReviewMath.InspectMass(elements, added, loads,
+            terms?.Select(t => t is null ? default : (t.Pattern, t.Factor, t.SelfWeightMultiplier)));
+        if (!valid) return new(false, false,
+            "Invalid mass-source flags or pattern terms. Use unique patterns and finite nonnegative factors and self-weight multipliers.");
+        return new(true,overlap,overlap?"Possible duplicated self-mass: element mass and a positive mass-source load pattern with positive self-weight. Review CSI definition and adopted basis."
             :"Supplied flags/terms structurally readable; active named source and independent total/story mass are still required.");
     }
 
@@ -50,10 +49,11 @@ internal static class TallAuditMath
     {
         if(string.IsNullOrWhiteSpace(name))throw new InvalidDataException("Exact modal name required.");
         bool Identity(string c)=>string.Equals(name,c,StringComparison.OrdinalIgnoreCase);
-        bool Step(string type,double n)=>type.Equals("Mode",StringComparison.OrdinalIgnoreCase)&&double.IsFinite(n)&&n>=1&&n<=int.MaxValue&&n==Math.Truncate(n);
+        bool Step(string type,double n)=>string.Equals(type,"Mode",StringComparison.OrdinalIgnoreCase)&&double.IsFinite(n)&&n>=1&&n<=int.MaxValue&&n==Math.Truncate(n);
         bool Frac(double x)=>double.IsFinite(x)&&x>=0&&x<=1.000001;
-        var a=ratios.Where(r=>Identity(r.Case)).OrderBy(r=>r.Step).ToArray();
-        var b=factors.Where(r=>Identity(r.Case)).OrderBy(r=>r.Step).ToArray();
+        if(ratios==null||factors==null)throw new InvalidDataException("Missing modal records.");
+        var a=ratios.Where(r=>r==null ? throw new InvalidDataException("Missing modal ratio row.") : Identity(r.Case)).OrderBy(r=>r.Step).ToArray();
+        var b=factors.Where(r=>r==null ? throw new InvalidDataException("Missing signed modal row.") : Identity(r.Case)).OrderBy(r=>r.Step).ToArray();
         if(a.Length==0||a.Length!=b.Length||a.Length>5000)throw new InvalidDataException("Missing or incomplete typed modal ratio/factor roster.");
         double sx=0,sy=0,sr=0;
         var result=new List<ModalRecord>();

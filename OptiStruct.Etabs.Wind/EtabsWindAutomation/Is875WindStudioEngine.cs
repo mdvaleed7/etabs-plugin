@@ -576,8 +576,13 @@ public static class Is875WindStudioEngine
             warnings.Add($"Wind {dir}: Across-wind base shear ({vAcross:F0} kN) > 1.5 × Along-wind ({vAlong:F0} kN) — wind tunnel testing advisable.");
 
         // Cl. 10.2.1 & 10.3.1 Peak Accelerations vs IS 16700 Table 3
-        double totalMassKg = ex.Sum(e => Math.Max(0.0, e.Story.MassTonnes)) * 1000.0;
-        bool hasMass = totalMassKg > 1.0;
+        // Keep force calculations available, but never pass a partial or ambiguous mass roster.
+        double totalMassKg = ex.Sum(e => e.Story.MassTonnes) * 1000.0;
+        bool hasMass = double.IsFinite(totalMassKg) && totalMassKg > 1.0 &&
+            ex.All(e => !string.IsNullOrWhiteSpace(e.Story.Name) && e.Story.MassTonnes > 0) &&
+            ex.Select(e => e.Story.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == n;
+        if (!hasMass)
+            warnings.Add("Peak acceleration NOT CHECKED. Each exposed storey needs a unique name and a verified positive mass in tonnes.");
         double m0 = hasMass ? totalMassKg / h : 0.0;
         double mStar = 0.0, genForce = 0.0;
         double xMean = 0.0, aAlong = 0.0, aAcross = 0.0, aComb = 0.0;
@@ -597,7 +602,11 @@ public static class Is875WindStudioEngine
             aAcross = 1.5 * gh * ph * bt / m0 * (0.76 + 0.24 * input.ModeShapeExponentK) * Math.Sqrt(Math.PI * cfsUsed / betaAcc);
             aComb = Math.Sqrt(aAlong * aAlong + aAcross * aAcross);
         }
-        bool accelOk = !hasMass || aComb <= input.AccelLimitMps2 + 1e-9;
+        if (hasMass && (!(m0 > 0 && mStar > 0) || !double.IsFinite(m0) || !double.IsFinite(mStar) ||
+            !double.IsFinite(aComb) || !double.IsFinite(input.AccelLimitMps2) || input.AccelLimitMps2 <= 0 ||
+            !double.IsFinite(input.AccelDampingBeta) || input.AccelDampingBeta <= 0))
+            throw new ArgumentException("Cannot evaluate acceleration. Check mass, acceleration limit, damping and wind inputs.");
+        bool accelOk = hasMass && aComb <= input.AccelLimitMps2 + 1e-9;
 
         var rows = new List<WindStudioStoryResult>(n);
         for (int i = n - 1; i >= 0; i--) // Top storey first for standard engineering presentation
@@ -649,7 +658,8 @@ public static class Is875WindStudioEngine
             AccelAlongMps2 = Math.Max(modal.AccelAlongMps2, approx.AccelAlongMps2),
             AccelAcrossMps2 = Math.Max(modal.AccelAcrossMps2, approx.AccelAcrossMps2),
             AccelCombinedMps2 = Math.Max(modal.AccelCombinedMps2, approx.AccelCombinedMps2),
-            AccelPassed = modal.AccelPassed && approx.AccelPassed,
+            HasMassData = modal.HasMassData && approx.HasMassData,
+            AccelPassed = modal.HasMassData && approx.HasMassData && modal.AccelPassed && approx.AccelPassed,
             Stories = merged,
             Warnings = warns
         };
@@ -752,13 +762,14 @@ public static class Is875WindStudioEngine
             sb.AppendLine($"<h2>Return Period: {rp.ReturnPeriod.Years} Years — {E(rp.ReturnPeriod.Purpose)}</h2>");
             foreach (var d in new[] { rp.X, rp.Y })
             {
-                string accStatus = !d.HasMassData ? "Mass not entered"
+                string accStatus = !d.HasMassData ? "NOT CHECKED — incomplete or invalid storey mass data"
                     : d.AccelPassed ? $"<span class='pass'>PASS ({d.AccelCombinedMps2:F3} &lt;= {d.AccelLimitMps2:F2} m/s²)</span>"
                     : $"<span class='fail'>FAIL ({d.AccelCombinedMps2:F3} &gt; {d.AccelLimitMps2:F2} m/s²)</span>";
+                if (d.HasMassData) accStatus = $"Along={d.AccelAlongMps2:F3}, Across={d.AccelAcrossMps2:F3}, Combined={accStatus}";
                 sb.AppendLine($"<div class='box'><b>Wind {d.Direction}</b> ({(d.UsedStaticMethod ? "Static Cl. 7.4.2" : "Dynamic Gust Cl. 10.2/10.3")}) | " +
                     $"k1={d.K1:F3} ({E(d.K1Source)}), Ta={d.PeriodAlongSec:F3}s, Tc={d.PeriodAcrossSec:F3}s, Vh={d.TopHourlyVhMps:F2} m/s, G0={d.GustBaseG0:F3}, Gtop={d.GustTopG:F3}<br/>" +
                     $"<b>Base Shear Along:</b> {d.BaseShearAlongKN:F1} kN (M={d.OverturningAlongKNm:F0} kNm) | <b>Across:</b> {d.BaseShearAcrossKN:F1} kN (Mc={d.CrossBaseMomentMcKNm:F0} kNm, Check={d.OverturningAcrossCheckKNm:F0} kNm, Vr={d.ReducedVelocityVr:F2}, Cfs={d.CfsUsed:G4})<br/>" +
-                    $"<b>Peak Acceleration:</b> Along={d.AccelAlongMps2:F3}, Across={d.AccelAcrossMps2:F3}, Combined={accStatus}</div>");
+                    $"<b>Peak Acceleration:</b> {accStatus}</div>");
                 foreach (string w in d.Warnings) sb.AppendLine($"<div class='warn'>{E(w)}</div>");
 
                 var dt = ToStoreyDataTable(d);

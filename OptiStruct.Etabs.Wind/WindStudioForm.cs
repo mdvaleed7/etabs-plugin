@@ -512,7 +512,7 @@ internal sealed class WindStudioForm : Form
                 ToDouble(r["Height (m)"], 3.2),
                 Math.Max(1.0, ToDouble(r["Width X (m)"], 30)),
                 Math.Max(1.0, ToDouble(r["Width Y (m)"], 24)),
-                Math.Max(0.0, ToDouble(r["Mass (t)"], 0)),
+                ToDouble(r["Mass (t)"], 0),
                 ToBool(r["Apply"], true),
                 ToNullableDouble(r["Cf X Ovr"]),
                 ToNullableDouble(r["Cf Y Ovr"]),
@@ -618,7 +618,7 @@ internal sealed class WindStudioForm : Form
         _resGrid.DataSource = _lastActiveTable;
         SessionReportStore.RecordModuleRun("12  Wind loads", _lastActiveTable);
 
-        string accTxt = !d.HasMassData ? "Mass=0 (enter storey mass for accel)"
+        string accTxt = !d.HasMassData ? "NOT CHECKED (review each exposed storey mass)"
             : $"{d.AccelCombinedMps2:F3} m/s² (Al={d.AccelAlongMps2:F3}, Ac={d.AccelAcrossMps2:F3}) vs {d.AccelLimitMps2:F2} -> {(d.AccelPassed ? "PASS" : "FAIL")}";
 
         _kpiBanner.Text =
@@ -698,6 +698,75 @@ internal sealed class WindStudioForm : Form
     // -------------------------------------------------------------------------
     // Read-Only ETABS 24 Extractor (Storeys, Widths, Modal Periods, Masses)
     // -------------------------------------------------------------------------
+    internal static (Dictionary<string, double> Mass, string Basis) ReadStoreyMasses(
+        Func<string, DataTable> read, eUnits display, string[] floors)
+    {
+        var expected = new HashSet<string>(floors, StringComparer.OrdinalIgnoreCase);
+        if (expected.Count != floors.Length || expected.Count == 0 || floors.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidDataException("The wind storey list is missing or ambiguous.");
+        var units = GravityUnits.From(display);
+        var labels = display.ToString().Split('_');
+        double Scale(DataColumn column)
+        {
+            string u = (column.ExtendedProperties["unit"]?.ToString() ?? "").ToLowerInvariant()
+                .Replace(" ", "").Replace("sec", "s").Replace("²", "2").Replace("^", "")
+                .Replace("·", "").Replace("*", "").Replace("-", "");
+            if (u is "kg") return .001;
+            if (u is "t" or "tonne" or "tonnes" or "metricton") return 1;
+            if (u == $"{labels[0]}s2/{labels[1]}".ToLowerInvariant()) return units.Kilonewtons / units.Metres;
+            throw new InvalidDataException($"Unverified mass units for {column.ColumnName}.");
+        }
+
+        foreach (var table in new[] { "Mass Summary by Story", "Centers Of Mass And Rigidity", "Mass Summary by Diaphragm" })
+        {
+            DataTable data;
+            try { data = read(table); }
+            catch (InvalidOperationException) { continue; } // Table unavailable in this ETABS version or analysis state.
+            if (data.Rows.Count == 0) continue;
+            string? Field(params string[] names) => data.Columns.Cast<DataColumn>().Select(c => c.ColumnName)
+                .SingleOrDefault(key => names.Contains(key.Replace(" ", ""), StringComparer.OrdinalIgnoreCase));
+            string? level = Field("Story"), x = Field("UX", "MassX"), y = Field("UY", "MassY");
+            bool byStory = table == "Mass Summary by Story";
+            string? diaphragm = byStory ? null : Field("Diaphragm", "Diaph");
+            if (level == null || x == null || !byStory && diaphragm == null) continue;
+            var source = Field("MassSource", "MassSourceName");
+            double fx = Scale(data.Columns[x]!), fy = y == null ? 0 : Scale(data.Columns[y]!);
+            var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<(string, string)>();
+            string? basis = null;
+            foreach (DataRow row in data.Rows)
+            {
+                string story = AnalysisTables.Required(row, level);
+                if (!expected.Contains(story)) continue;
+                string part = diaphragm == null ? "" : AnalysisTables.Required(row, diaphragm).ToUpperInvariant();
+                if (part is "ALL" or "TOTAL" or "NONE" || !seen.Add((story.ToUpperInvariant(), part)))
+                    throw new InvalidDataException($"Ambiguous mass entries at {story} in {table}.");
+                if (source != null)
+                {
+                    string name = AnalysisTables.Required(row, source);
+                    basis ??= name;
+                    if (!string.Equals(basis, name, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Multiple mass sources in one wind storey table.");
+                }
+                double mass = AnalysisTables.Value(row, x) * fx;
+                if (!double.IsFinite(mass) || mass <= 0)
+                    throw new InvalidDataException($"Invalid mass at {story} in {table}.");
+                if (y != null)
+                {
+                    double other = AnalysisTables.Value(row, y) * fy;
+                    if (!double.IsFinite(other) || Math.Abs(mass - other) > 1e-8 * mass)
+                        throw new InvalidDataException($"Different X and Y masses at {story}. Review the scalar wind mass.");
+                }
+                double total = result.GetValueOrDefault(story) + mass;
+                if (!double.IsFinite(total)) throw new InvalidDataException($"Mass overflow at {story}.");
+                result[story] = total;
+            }
+            if (result.Count > 0)
+                return (result, $"{table}{(basis == null ? "" : $" ({basis})")}, {result.Count}/{expected.Count} storeys.");
+        }
+        throw new InvalidDataException("No usable storey mass table was available.");
+    }
+
     private void ReadFromEtabs()
     {
         if (_model == null) return;
@@ -732,25 +801,18 @@ internal sealed class WindStudioForm : Form
                 pts.Add((px[i] * toM, py[i] * toM, pz[i] * toM));
             }
 
-            // Optional story masses from "Mass Summary by Story" (read-only)
-            var storyMassTonnes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, double> storyMassTonnes;
+            string massNote;
             try
             {
-                var massTbl = AnalysisTables.Read(_model, "Mass Summary by Story");
-                if (massTbl.Columns.Contains("Story") && massTbl.Columns.Contains("UX"))
-                {
-                    foreach (DataRow mr in massTbl.Rows)
-                    {
-                        string st = AnalysisTables.Required(mr, "Story");
-                        double ux = Math.Abs(AnalysisTables.Value(mr, "UX"));
-                        // In kN-m-s², UX mass = kN·s²/m = metric tonnes! Scale via Kilonewtons / Metres.
-                        double tonnes = ux * (units.Kilonewtons / Math.Max(1e-9, units.Metres));
-                        if (double.IsFinite(tonnes) && tonnes > 0)
-                            storyMassTonnes[st] = Math.Max(storyMassTonnes.GetValueOrDefault(st), tonnes);
-                    }
-                }
+                (storyMassTonnes, massNote) = ReadStoreyMasses(key => AnalysisTables.Read(_model, key),
+                    display, floors.Select(f => f.Name).ToArray());
             }
-            catch { }
+            catch (Exception ex)
+            {
+                storyMassTonnes = [];
+                massNote = $"Acceleration NOT CHECKED. {ex.Message} Enter reviewed masses in tonnes.";
+            }
 
             _storyTable.Rows.Clear();
             for (int i = 0; i < floors.Length; i++)
@@ -767,7 +829,7 @@ internal sealed class WindStudioForm : Form
                     throw new InvalidDataException($"Cannot infer a width of at least 1 m in both directions at {floors[i].Name}.");
                 double massT = storyMassTonnes.GetValueOrDefault(floors[i].Name, 0.0);
                 _storyTable.Rows.Add(floors[i].Name, Math.Round(floors[i].ElevationM, 3), Math.Round(heightM, 3),
-                    Math.Round(lx, 2), Math.Round(ly, 2), Math.Round(massT, 1), true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+                    Math.Round(lx, 2), Math.Round(ly, 2), massT > 0 ? massT : DBNull.Value, true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
             }
 
             _numBaseElev.Value = (decimal)Math.Clamp(Math.Round(baseZ, 2), -100, 500);
@@ -810,7 +872,7 @@ internal sealed class WindStudioForm : Form
             _sourceFile = file;
             Recalculate(switchToResults: true);
             if (_lastReport == null) return;
-            _status.Text = $"Read {floors.Length} storeys from {Path.GetFileName(file)} ({display}). {modalNote}";
+            _status.Text = $"Read {floors.Length} storeys from {Path.GetFileName(file)} ({display}). {massNote} {modalNote}";
         }
         catch (Exception ex)
         {

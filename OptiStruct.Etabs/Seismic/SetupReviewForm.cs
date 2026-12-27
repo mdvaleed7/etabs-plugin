@@ -81,15 +81,14 @@ internal sealed partial class SetupReviewForm : Form
         _modelBar = new ToolModelPickerBar(_model, "Independent of Hub — switch between ULS / SLS or another open ETABS model.");
         _modelBar.ModelChanged += (newModel, _, name) =>
         {
-            if (newModel == null)
-            {
-                _status.Text = "Setup review requires a live ETABS model; select a running ETABS instance.";
-                return;
-            }
-            _model = newModel;
+            _model = newModel!;
             _grid.DataSource = null;
+            _file = "";
             InvalidatePreview();
-            _status.Text = $"Switched to {name}. Read or preview again on this model before applying.";
+            header.Enabled = _inputs.Enabled = _commandBar.Enabled = newModel != null;
+            _status.Text = newModel == null
+                ? "Offline. Select a running ETABS model before reading or applying changes."
+                : $"Switched to {name}. Read or preview again on this model before applying.";
         };
         Controls.AddRange([resultView, _commandBar, _inputs, _note, header, _modelBar, _status, actions]);
         _apply.Click += (_, _) => Run(Commit);
@@ -132,7 +131,16 @@ internal sealed partial class SetupReviewForm : Form
                 View("Static earthquake", StaticSeismic);
                 View("Vertical acceleration", Vertical);
                 break;
-            case 2: View("Modifiers", Modifiers); header.Visible = false; break;
+            case 2:
+                View("Modifiers", Modifiers);
+                Command("Save working copy…", SaveModifierCopy);
+                Command("Reset stiffness to 1.0…", () =>
+                {
+                    _modifierBasis.SelectedItem = "Reset";
+                    _status.Text = "Reset basis selected. Choose object or section scope, preview, then review before applying. Mass and weight are retained.";
+                });
+                header.Visible = false;
+                break;
             case 3:
                 View("Eigen and Ritz", ModalSetup);
                 View("Analysis", Analysis);
@@ -145,6 +153,34 @@ internal sealed partial class SetupReviewForm : Form
                 break;
         }
         UiTheme.Apply(this);
+    }
+
+    private void SaveModifierCopy()
+    {
+        Require(_model != null, "Select an ETABS model first.");
+        var before = ReportSource.Read(_model);
+        ModelWriteGuard.Model(_model, before);
+        using var dialog = new SaveFileDialog
+        {
+            Title = "Select a new working model for stiffness review",
+            Filter = "ETABS model (*.EDB)|*.EDB", DefaultExt = "EDB",
+            InitialDirectory = Path.GetDirectoryName(before.Path),
+            FileName = StiffnessWorkingCopy.SuggestedName(before.Path, _modifierBasis.Text)
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        if (MessageBox.Show(this, $"Save the active ETABS working model as a new copy?\r\n\r\n{before.Path}\r\n→ {dialog.FileName}\r\n\r\n" +
+            "The new file will become active. No modifiers will be applied. Use a disposable working model only.",
+            "Confirm ETABS Save As", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        try
+        {
+            StiffnessWorkingCopy.SaveAs(before, dialog.FileName, () => ReportSource.Read(_model), path => _model.File.Save(path));
+        }
+        finally
+        {
+            // An API error can occur after ETABS has changed the active path.
+            _modelBar.RefreshBinding();
+        }
+        _status.Text = $"Active copy verified: {dialog.FileName}. Read and preview the modifiers again.";
     }
 
     private void Run(Action action)
@@ -238,13 +274,14 @@ internal sealed partial class SetupReviewForm : Form
 
     private void Snapshot()
     {
+        Require(_model != null, "Select a running ETABS model first.");
         _file = _model.GetModelFilename();
         _units = _model.GetPresentUnits();
     }
 
     private void CheckSnapshot()
     {
-        if (_file != _model.GetModelFilename() || _units != _model.GetPresentUnits())
+        if (_model == null || _file != _model.GetModelFilename() || _units != _model.GetPresentUnits())
             throw new InvalidOperationException("The model or display units changed. Read again.");
     }
 

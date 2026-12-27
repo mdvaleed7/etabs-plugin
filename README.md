@@ -1,15 +1,24 @@
 # OptiStruct ETABS Helper
 
+**Local development source only.** All existing approval and release holds remain in force. See the [22-tool comparison and local checks](docs/engineering/STRUCTDESK_MENU_COMPARISON.md) for the evidence and outstanding live checks.
+
+## Where to find the changes
+
+- **Seismic → 01 Mass source & loads** and **Named mass sources** share pattern and self-weight checks. **03 Modal case** also checks the selected definition before assignment and compares its evidence on readback.
+- **Loads → 14 Loading diagrams → Export Print / PDF Sheets…** writes a single PDF directly for selected sheets. Select printable HTML for browser printing. The separate combined report composer still needs desktop Word for PDF conversion.
+- **Seismic → 02 Stiffness modifiers** offers a separate working-copy operation and a reset preview. **03 Modal case** has a separate vector editor. **Native seismic patterns** can preview a change from supported automatic periods to user-defined values.
+- **Home** shows the first numbered seismic step without a captured result for the selected model. Captures follow the model when switching. They carry no engineering approval.
+
 ## Local feature folders
 
-Open [csietabsplugin.csproj](csietabsplugin.csproj) in Visual Studio. This local source copy follows StructDesk's module layout using OptiStruct names. It retains the existing .NET 8 assembly, namespaces and workflows. The [comparison of all 22 visible tools](docs/engineering/STRUCTDESK_MENU_COMPARISON.md) records where behavior differs and which checks were run.
+Open [csietabsplugin.csproj](csietabsplugin.csproj) in Visual Studio. This local source copy follows StructDesk's module layout using OptiStruct names. It retains the existing .NET 8 assembly, namespaces and workflows. The source ZIP contains the development projects and carries no installer or installed plugin.
 
 | Folder | Contents |
 | --- | --- |
 | [OptiStruct.Etabs](OptiStruct.Etabs/) | Plugin entry, WPF hub, classic workspace, model switching, seismic and loads |
-| [OptiStruct.Etabs.Stiffness](OptiStruct.Etabs.Stiffness/) | Modifier preview, application and stiffness review |
+| [OptiStruct.Etabs.Stiffness](OptiStruct.Etabs.Stiffness/) | Working copies, modifier preview, application and stiffness review |
 | [OptiStruct.Etabs.Wind](OptiStruct.Etabs.Wind/) | Wind studio, assignment and standalone wind engine |
-| [OptiStruct.Etabs.LoadDiagram](OptiStruct.Etabs.LoadDiagram/) | Loading sheets, drawing underlays and export |
+| [OptiStruct.Etabs.LoadDiagram](OptiStruct.Etabs.LoadDiagram/) | Loading sheets, drawing underlays, direct PDF, HTML and DXF |
 | [OptiStruct.Etabs.Members](OptiStruct.Etabs.Members/) | Member selection, topology and end releases |
 | [OptiStruct.Etabs.BeamDetailing](OptiStruct.Etabs.BeamDetailing/) | Beam plans, bars, joints, drawings and bending schedules |
 | [OptiStruct.Confine](OptiStruct.Confine/) | Columns, confinement, common cages and connected joints |
@@ -23,7 +32,7 @@ Open [csietabsplugin.csproj](csietabsplugin.csproj) in Visual Studio. This local
 | [installer](installer/) | Desktop and plugin installer projects |
 | [src](src/) | Standalone launcher and existing offline check projects at their original command paths |
 
-**Local development source only.** All 12 direct offline suites passed. The pinned AutoVerify runner stopped for review of the relocated installer payload path. Its other protected files also need owner review before publishing. Existing engineering and release holds remain in place. Earlier validation records refer to the layout in their tested revision.
+All 12 direct offline suites passed. The pinned AutoVerify runner stopped for review of the relocated installer payload path. Its other protected files also need owner review before publishing. Existing engineering and release holds remain in place. Earlier validation records refer to the layout in their tested revision.
 
 **Independent structural engineering automation plugin for CSI ETABS 24 (.NET 8 / Windows WPF + WinForms).**
 
@@ -35,7 +44,7 @@ Open [csietabsplugin.csproj](csietabsplugin.csproj) in Visual Studio. This local
 |---|---:|---|
 | **Home** | — | Live model identity, units, lock status, analysis case roster, dark/light theme toggle, Classic Workspace launcher |
 | **Seismic** | 16 | Mass source & named mass source editor, multi-code stiffness modifiers (IS/ACI/EC + reviewed custom DOF), Eigen/Ritz modal setup, modal participation & period checks, principal axes CQC/SRSS sweep, response spectrum & base shear scaling, torsional irregularity, drift & displacement, base shear share, wall density, diaphragm CM/CR, automatic seismic loads, native IS 1893 patterns, floor-wise eccentricity overwrites |
-| **Loads** | 4 | IS 875 Part 3:2015 Wind Design Studio (static, gust factor, across-wind Figs. 10–11, IS 16700 accelerations, charts & readback-verified ETABS apply) + static storey wind + JSON batch runner; numbered load combinations; floor/wall loading diagrams (manual and automatic grouping, DXF and printable HTML sheets for PDF with calibrated CAD/PDF underlays); equivalent gravity loads & thickness review |
+| **Loads** | 4 | IS 875 Part 3:2015 Wind Design Studio (static, gust factor, across-wind Figs. 10–11, IS 16700 accelerations, charts & readback-verified ETABS apply) + static storey wind + JSON batch runner; numbered load combinations; floor/wall loading diagrams (manual and automatic grouping, direct multi-sheet PDF, DXF, printable HTML, and calibrated underlays); equivalent gravity loads & thickness review |
 | **Model Tools** | 4 | Read-only Mesh Designer / QA studio (floor & wall openings, local U/V, schedule export); Member Selection & End Releases (secondary-beam detector + guarded preview & apply); Model Evidence Review (mass overlap, effective modifiers, modal & scaling audit); native Model Tables explorer |
 | **Detailing** | 8 | RC beam plans, numbering, continuous multilayer reinforcement & DXF/SVG; column & wall boundary schedules; IS 13920 confinement & wall boundary studio; plan & joint detailing (3D joint cage DXF); grouped column & wall cages (Share/Split/Regroup + JSON save/open + action import); grouped full wall assemblies; slab detailing & strips (mat/openings, cantilever, flat-slab punching, native strips); Bar Bending Schedule (BBS) |
 | **Foundations** | 1 | **Foundation Demands & SAFE Handoff**: read-only ETABS 24 `Results.JointReact` extraction (uplift-safe, global-axis verified), strictly isolated IS 456:2000 / ACI 318-19 rigid isolated footing screening (exact IS 456 Table 19 & ACI 318-19 Table 22.5.5.1(c)/22.6.5.2 size effect), and JSON/CSV handoff to **Foundation Designer** & **CSI SAFE 22** (flexible raft/pile cap explicitly `NOT CHECKED`) |

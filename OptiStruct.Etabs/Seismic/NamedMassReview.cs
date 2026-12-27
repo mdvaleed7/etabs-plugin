@@ -11,12 +11,28 @@ internal static class NamedMassReview
     private static double Number(string s)=>double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out double n)&&double.IsFinite(n)
         ?n:throw new InvalidDataException("Invalid mass-source number: "+s);
 
-    internal static DataTable Review(string[] fields,string[][] rows,IReadOnlyDictionary<string,double> selfWeights)
+    internal static (string Pattern, double SelfWeight)[] AssignmentWitness(string[] fields, string[][] rows,
+        IReadOnlyDictionary<string, double> selfWeights, string selected)
     {
+        if (string.IsNullOrWhiteSpace(selected)) throw new InvalidDataException("Select a named mass source.");
+        var data = Review(fields, rows, selfWeights, selected);
+        var matches = data.Rows.Cast<DataRow>().Where(row => (string)row["Source"] == selected).ToArray();
+        if (matches.Length == 0) throw new InvalidDataException("Select the exact mass source name.");
+        return matches.Select(row => (string)row["Pattern"]).Where(p => p.Length > 0)
+            .Select(p => (p, selfWeights[p])).OrderBy(t => t.p, StringComparer.Ordinal).ToArray();
+    }
+
+    internal static DataTable Review(string[] fields,string[][] rows,IReadOnlyDictionary<string,double> selfWeights,
+        string? assignment = null)
+    {
+        if (fields == null || rows == null || selfWeights == null || fields.Any(string.IsNullOrWhiteSpace) ||
+            fields.Distinct(StringComparer.OrdinalIgnoreCase).Count() != fields.Length ||
+            rows.Any(r => r == null || r.Length != fields.Length || r.Any(value => value == null)))
+            throw new InvalidDataException("NOT CHECKED: incomplete or ambiguous mass-source table.");
         int Col(string key){int i=Array.IndexOf(fields,key);return i>=0?i:throw new InvalidDataException("Missing mass-source field "+key);}
         int name=Col("Name"),pattern=Col("LoadPattern"),factor=Col("Multiplier"),def=Col("IsDefault"),rx=Col("RatioX"),ry=Col("RatioY");
         var flags=Flags.Select(Col).ToArray();
-        if(rows.Any(r=>r.Length!=fields.Length||string.IsNullOrWhiteSpace(r[name])))throw new InvalidDataException("Incomplete named mass-source rows.");
+        if(rows.Any(r=>string.IsNullOrWhiteSpace(r[name])))throw new InvalidDataException("Incomplete named mass-source rows.");
         var table=new DataTable("Named mass-source review");
         foreach(string c in new[]{"Source","Default","Flags","X ratio","Y ratio","Pattern","Factor","Self weight","Weighted self weight","Total self weight","Review"})table.Columns.Add(c);
         var groups=rows.GroupBy(r=>r[name],StringComparer.OrdinalIgnoreCase).ToArray();
@@ -25,18 +41,29 @@ internal static class NamedMassReview
         {
             var first=g.First();bool[] f=flags.Select(i=>Yes(first[i])).ToArray();bool isDefault=Yes(first[def]);
             double x=Number(first[rx]),y=Number(first[ry]);
-            if(x<0||y<0||g.Any(r=>flags.Any(i=>Yes(r[i])!=Yes(first[i]))||Yes(r[def])!=isDefault||Number(r[rx])!=x||Number(r[ry])!=y))
+            if(x<0||y<0||g.Any(r=>r[name]!=g.Key||flags.Any(i=>Yes(r[i])!=Yes(first[i]))||Yes(r[def])!=isDefault||Number(r[rx])!=x||Number(r[ry])!=y))
                 throw new InvalidDataException("Inconsistent source options for "+g.Key);
-            var seen=new HashSet<string>(StringComparer.OrdinalIgnoreCase);int firstRow=table.Rows.Count;double total=0;
-            foreach(var r in g)
+            var terms = new List<(string Pattern, double Factor, double SelfWeight)>();
+            foreach (var row in g)
             {
-                string p=r[pattern];double multiplier=0,self=0;
-                if(p.Length>0&&(!seen.Add(p)||!selfWeights.TryGetValue(p,out self)||!double.IsFinite(self)))
-                    throw new InvalidDataException("Duplicate or unknown mass pattern "+p);
-                if(p.Length>0)multiplier=Number(r[factor]);
+                string key = row[pattern];
+                if (key.Length == 0 && (row[factor].Length == 0 || Number(row[factor]) == 0) && !f[5] && g.Count() == 1)
+                    continue;
+                if (!selfWeights.TryGetValue(key, out double weight))
+                    throw new InvalidDataException("NOT CHECKED: unknown mass pattern " + key);
+                terms.Add((key, Number(row[factor]), weight));
+            }
+            var (valid, overlap) = SetupReviewMath.InspectMass(f[3], f[4], f[5], terms);
+            if (!valid)
+                throw new InvalidDataException("NOT CHECKED: invalid flags, duplicate pattern or invalid mass or self-weight multiplier in " + g.Key);
+            if (g.Key == assignment && (overlap || !f[0] && !f[1]))
+                throw new InvalidDataException("Review the selected source before assignment. Check mass directions and self-weight overlap.");
+            int firstRow=table.Rows.Count;double total=0;
+            foreach (var (p, multiplier, self) in terms.DefaultIfEmpty(("", 0d, 0d)))
+            {
                 double weighted=f[5]?multiplier*self:0;
                 total+=weighted;if(!double.IsFinite(total))throw new InvalidDataException("Mass self-weight sum overflow.");
-                string note=multiplier<0?"Negative factor requires review":f[3]&&weighted!=0?"REVIEW: element mass overlaps load self weight":
+                string note=f[3]&&multiplier>0&&self>0?"REVIEW: element mass overlaps load self weight":
                     !f[0]&&!f[1]?"REVIEW: no mass direction":"Observed only";
                 table.Rows.Add(g.Key,isDefault,string.Join("; ",Flags.Zip(f,(k,v)=>k+"="+v)),x,y,p,multiplier,self,weighted,0,note);
             }

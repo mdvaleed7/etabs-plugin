@@ -14,6 +14,7 @@ internal sealed class NativeSeismicForm : Form
     private readonly TextBox fields=new(){Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Both};
     private readonly Button apply=new(){Text="Apply Native Seismic Patterns to ETABS…",AutoSize=true,MinimumSize=new Size(235,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=45,TextAlign=ContentAlignment.MiddleLeft};
+    private readonly CheckBox convertPeriods=new(){AutoSize=true,Text="Convert selected automatic periods to user defined"};
     private Table? native,definitions;
     private ReportSource? source;
     private Request[] requests=[];
@@ -27,7 +28,7 @@ internal sealed class NativeSeismicForm : Form
         var inspect=new Button{Text="Read template fields",AutoSize=true};var preview=new Button{Text="Preview patterns",AutoSize=true};
         var periods=new Button{Text="Apply Existing Period Edits to ETABS…",AutoSize=true,MinimumSize=new Size(220,32)};
         periods.Click+=(_,_)=>Run(()=>{grid.EndEdit();Reset();EditPeriods();});
-        bar.Controls.AddRange([inspect,preview]);
+        bar.Controls.AddRange([inspect,preview,convertPeriods]);
         var bottom=new FlowLayoutPanel{Dock=DockStyle.Bottom,AutoSize=true,Padding=new(8,6,8,6)};
         var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
         bottom.Controls.AddRange([apply,periods,closeBtn]);
@@ -35,7 +36,7 @@ internal sealed class NativeSeismicForm : Form
         foreach(string c in new[]{"Existing template pattern","New pattern and case","Overrides (field=value) or existing period (s)"})grid.Columns.Add(c,c);
         void Reset(){native=null;definitions=null;source=null;requests=[];apply.Enabled=false;}
         grid.CellBeginEdit+=(_,_)=>Reset();grid.CellValueChanged+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();
-        tables.SelectedIndexChanged+=(_,_)=>Reset();
+        tables.SelectedIndexChanged+=(_,_)=>{convertPeriods.Checked=false;Reset();};
         Shown+=(_,_)=>Run(()=>
         {
             var keys=Keys();definitionKey=keys.Single(k=>k.Equals("Load Pattern Definitions",StringComparison.OrdinalIgnoreCase));
@@ -125,20 +126,33 @@ internal sealed class NativeSeismicForm : Form
         }
         return result.ToArray();
     }
-    internal static Table PeriodChanges(Table t,(string Name,double Seconds)[] edits)
+    internal static Table PeriodChanges(Table t,(string Name,double Seconds)[] edits,bool convertAutomatic=false)
     {
         int name=NameField(t),kind=Array.IndexOf(t.Fields,"PeriodType"),period=Array.IndexOf(t.Fields,"UserT");
-        if(name<0||kind<0||period<0||!t.Importable[period]||t.Units[period].ToLowerInvariant() is not ("sec" or "s" or "seconds")||
+        if(name<0||kind<0||period<0||t.Importable.Length!=t.Fields.Length||t.Units.Length!=t.Fields.Length||
+           t.Fields.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=t.Fields.Length||
+           t.Fields.Count(f=>Normal(f) is "name" or "loadpattern")!=1||t.Rows.Any(r=>r.Length!=t.Fields.Length)||
+           !t.Importable[period]||t.Units[period]?.Trim().ToLowerInvariant() is not ("sec" or "s" or "seconds")||
            edits.Length==0||edits.Select(e=>e.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=edits.Length)
-            throw new InvalidDataException("Need an editable UserT in seconds and one unique row per selected pattern.");
+            throw new InvalidDataException("Need an editable UserT in seconds and one exact name per selected pattern.");
+        static bool UserMode(string value)=>Normal(value??"") is "user" or "userdefined" or "userperiod" or "userspecified";
+        var userModes=t.Rows.Select(r=>r[kind]).Where(UserMode).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var rows=t.Rows.Select(r=>(string[])r.Clone()).ToArray();
         foreach(var e in edits)
         {
             var template=TemplateRow(t,name,e.Name);
-            if(string.IsNullOrWhiteSpace(e.Name)||template[name]!=e.Name||!double.IsFinite(e.Seconds)||e.Seconds<=0||
-                Normal(template[kind]) is not ("user" or "userdefined" or "userperiod" or "userspecified"))
-                throw new InvalidDataException("Use an exact existing user-period pattern and positive finite seconds.");
-            foreach(var r in rows.Where(r=>r[name]==e.Name))r[period]=e.Seconds.ToString("R",CultureInfo.InvariantCulture);
+            if(string.IsNullOrWhiteSpace(e.Name)||rows.Any(r=>Equal(r[name],e.Name)&&r[name]!=e.Name)||
+                !double.IsFinite(e.Seconds)||e.Seconds<=0)
+                throw new InvalidDataException("Use an exact existing pattern and positive finite seconds.");
+            bool convert=!UserMode(template[kind]);
+            if(convert&&(!convertAutomatic||!t.Importable[kind]||userModes.Length>1||
+                Normal(template[kind]??"") is not ("approximate" or "approximateperiod" or "programcalculated" or "calculated" or "automatic")))
+                throw new InvalidDataException("Automatic periods require explicit conversion, known period modes and an editable PeriodType.");
+            foreach(var r in rows.Where(r=>r[name]==e.Name))
+            {
+                if(convert)r[kind]=userModes.FirstOrDefault()??"User Defined";
+                r[period]=e.Seconds.ToString("R",CultureInfo.InvariantCulture);
+            }
         }
         return t with{Rows=rows};
     }
@@ -154,10 +168,16 @@ internal sealed class NativeSeismicForm : Form
                 throw new InvalidDataException("Enter existing pattern in column one, leave column two empty and enter period in seconds in column three.");
             return (Name:Cell(0),Seconds:seconds);
         }).ToArray();
-        var after=PeriodChanges(before,changes);
-        int p=Array.IndexOf(before.Fields,"UserT");
-        fields.Text=string.Join(Environment.NewLine,changes.Select(e=>$"{e.Name}   {TemplateRow(before,NameField(before),e.Name)[p]} → {e.Seconds:R} s"));
-        if(MessageBox.Show(this,fields.Text+"\n\nUpdate these existing user periods? Other pending table edits may apply. Partial changes can remain on failure.",
+        var after=PeriodChanges(before,changes,convertPeriods.Checked);
+        convertPeriods.Checked=false;
+        int p=Array.IndexOf(before.Fields,"UserT"),k=Array.IndexOf(before.Fields,"PeriodType");
+        fields.Text=string.Join(Environment.NewLine,changes.Select(e=>
+        {
+            var from=TemplateRow(before,NameField(before),e.Name);
+            var to=TemplateRow(after,NameField(after),e.Name);
+            return $"{e.Name}   {from[k]} {from[p]} → {to[k]} {to[p]} s";
+        }));
+        if(MessageBox.Show(this,fields.Text+"\n\nApply these period modes and values? Other pending table edits may apply. Partial changes can remain on failure.",
             "Confirm period changes",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         ModelWriteGuard.Model(model,saved);
         ModelWriteGuard.Require(saved==ReportSource.Read(model)&&EccentricityWriteForm.Same(before,EccentricityWriteForm.ReadTable(model,key)),"Source or table changed.");

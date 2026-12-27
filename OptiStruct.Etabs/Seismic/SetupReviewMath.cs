@@ -4,6 +4,37 @@ namespace CSiNET8PluginExample1;
 
 internal static class SetupReviewMath
 {
+    internal static void NormalizeMassRoster(int count, ref string[] names, ref double[] factors)
+    {
+        // ETABS 24 may return a single empty name and zero factor for NumberLoads = 0.
+        if (count == 0 && names is [null or ""] && factors is [0])
+        {
+            names = [];
+            factors = [];
+        }
+        if (count is < 0 or > 10000 || names?.Length != count || factors?.Length != count ||
+            names.Any(string.IsNullOrWhiteSpace) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != count)
+            throw new InvalidDataException("NOT CHECKED: incomplete or ambiguous mass-source roster.");
+    }
+
+    // The unnamed API and the named source tables must classify the same evidence identically.
+    internal static (bool Valid, bool Overlap) InspectMass(bool elements, bool added, bool loads,
+        IEnumerable<(string Pattern, double Factor, double SelfWeight)>? terms)
+    {
+        if (terms is null || !(elements || added || loads)) return (false, false);
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool positive = false, overlap = false;
+        foreach (var (pattern, factor, weight) in terms)
+        {
+            if (!loads || string.IsNullOrWhiteSpace(pattern) || !names.Add(pattern)
+                || !double.IsFinite(factor) || factor < 0 || !double.IsFinite(weight) || weight < 0)
+                return (false, false);
+            positive |= factor > 0;
+            overlap |= elements && factor > 0 && weight > 0;
+        }
+        return loads && !positive ? (false, false) : (true, overlap);
+    }
+
     // ETABS 24, Functions - Response Spectrum - User Defined, table version 1.
     internal static (double[] Periods, double[] Values) NormalizeSpectrum(int count, double[] periods, double[] values)
     {

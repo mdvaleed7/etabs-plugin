@@ -14,7 +14,7 @@ namespace CSiNET8PluginExample1;
 /// - Tab 2: Load types &amp; rooms — auto-classified slab (S1..Sn) &amp; beam/wall (W1..Wn) types with color+hatch swatches,
 ///          editable descriptions persisted locally, and interactive "Pick panels on preview" room-wise areas
 /// - Tab 3: Sheet layout (A4–A1, Portrait/Landscape), Title Block, and architectural/DXF underlays
-/// - Right pane: Live hatched vector preview with click-to-pick room tagging, on-canvas legend, DXF &amp; Print/PDF export.
+/// - Right pane: Live hatched vector preview with click-to-pick room tagging, on-canvas legend, DXF, native PDF and printable HTML export.
 /// </summary>
 internal sealed class LoadingDiagramStudioForm : Form
 {
@@ -26,7 +26,12 @@ internal sealed class LoadingDiagramStudioForm : Form
     private readonly List<FloorLoadDiagramExporter.RoomAreaOverride> _roomAreas = [];
     private Dictionary<string, string> _savedDescriptions = LoadSavedDescriptions();
     private string[] _allPatterns = [];
-    private bool _loading;
+    private bool _loading, _patternsChanged, _dragged;
+    private float _zoom = 1;
+    private PointF _pan, _panAtStart, _planCenter;
+    private Point? _dragStart;
+    private RectangleF _planBounds;
+    private readonly List<(PointF A, PointF B, string Key)> _hitBeams = [];
     private string? _highlightKey;
     private int _roomCounter;
     private FloorLoadDiagramExporter.RoomAreaOverride? _lastPickedRoom;
@@ -170,6 +175,8 @@ internal sealed class LoadingDiagramStudioForm : Form
         _modelBar.ModelChanged += (newModel, _, name) =>
         {
             _model = newModel;
+            ClearLoadedSheets();
+            _patterns.Items.Clear();
             _allPatterns = [];
             _roomAreas.Clear();
             _roomCounter = 0;
@@ -183,13 +190,6 @@ internal sealed class LoadingDiagramStudioForm : Form
             }
             else
             {
-                _bundle = null;
-                _floors = [];
-                _legend = null;
-                PopulateFloorGrid();
-                PopulateLoadTypeGrids();
-                RefreshPreviewList();
-                _btnExportDxf.Enabled = _btnExportPrint.Enabled = false;
                 AppendLog("Switched to Offline Mode.");
             }
         };
@@ -267,6 +267,13 @@ internal sealed class LoadingDiagramStudioForm : Form
             FBtn("Apply pattern filter", () => ReloadFromEtabs(preserveGrouping: true))
         ]);
 
+        _patterns.ItemCheck += (_, e) =>
+        {
+            if (_loading || _bundle == null || e.NewValue == e.CurrentValue) return;
+            _patternsChanged = true;
+            _btnExportDxf.Enabled = _btnExportPrint.Enabled = false;
+            UpdatePreviewBannerAndCanvas();
+        };
         tabFloors.Controls.Add(_patterns);
         tabFloors.Controls.Add(patHeader);
         tabFloors.Controls.Add(floorButtons);
@@ -316,6 +323,7 @@ internal sealed class LoadingDiagramStudioForm : Form
             _roomCounter = 0;
             _lastPickedRoom = null;
             RebuildLegend();
+            RefreshPreviewList();
             AppendLog("Cleared all custom room-wise areas.");
         });
         _chkPickPanels.CheckedChanged += (_, _) =>
@@ -436,15 +444,34 @@ internal sealed class LoadingDiagramStudioForm : Form
         var previewBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6, 6, 6, 4) };
         previewBar.Controls.AddRange([
             new Label { Text = "Preview sheet:", AutoSize = true, Margin = new Padding(0, 6, 6, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) },
-            _previewCombo
+            _previewCombo, FBtn("Fit", FitPreview),
+            new Label { Text = "Wheel to zoom • Drag to pan • Click to locate a load • Double-click to fit", AutoSize = true }
         ]);
-        _previewCombo.SelectedIndexChanged += (_, _) => UpdatePreviewBannerAndCanvas();
+        _previewCombo.SelectedIndexChanged += (_, _) => { FitPreview(); UpdatePreviewBannerAndCanvas(); };
         _includeWalls.CheckedChanged += (_, _) => RefreshPreviewList();
 
         typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             ?.SetValue(_canvas, true);
         _canvas.Paint += (_, e) => PaintPreview(e.Graphics, _canvas.ClientSize);
         _canvas.Resize += (_, _) => _canvas.Invalidate();
+        _canvas.MouseWheel += Canvas_MouseWheel;
+        _canvas.MouseDown += (_, e) =>
+        {
+            _dragged = false;
+            if (e.Button is not (MouseButtons.Left or MouseButtons.Middle) || !_planBounds.Contains(e.Location)) return;
+            _dragStart = e.Location;
+            _panAtStart = _pan;
+            _canvas.Capture = true;
+        };
+        _canvas.MouseMove += Canvas_MouseMove;
+        _canvas.MouseCaptureChanged += (_, _) =>
+        {
+            if (_canvas.Capture) return;
+            _dragStart = null;
+            _canvas.Cursor = _chkPickPanels.Checked ? Cursors.Cross : Cursors.Default;
+        };
+        _canvas.MouseUp += (_, _) => _canvas.Capture = false;
+        _canvas.MouseDoubleClick += (_, _) => { if (!_chkPickPanels.Checked) FitPreview(); };
         _canvas.MouseClick += Canvas_MouseClick;
 
         split.Panel2.Controls.Add(_canvas);
@@ -472,6 +499,7 @@ internal sealed class LoadingDiagramStudioForm : Form
 
     internal void LoadOfflineBundle(FloorLoadDiagramExporter.DiagramBundle bundle)
     {
+        _patternsChanged = false;
         _bundle = bundle;
         _floors = bundle.Floors.ToList();
         RebuildLegend();
@@ -507,6 +535,18 @@ internal sealed class LoadingDiagramStudioForm : Form
 
     private void RebuildLegend()
     {
+        if (_roomAreas.Count > 0 && _bundle != null)
+        {
+            var panels = _floors.SelectMany(f => f.Sheet.Panels.Where(p => !p.Opening).Select(p =>
+                (Ref: FloorLoadDiagramExporter.PanelRefKey(f.LevelMm, p.Name), Panel: p)))
+                .ToLookup(p => p.Ref, p => p.Panel);
+            int removed = 0;
+            foreach (var room in _roomAreas)
+                removed += room.PanelRefs.RemoveWhere(key => panels[key].Count() != 1 ||
+                    FloorLoadDiagramExporter.PanelLoadSignature(panels[key].Single()) != room.LoadSignature);
+            _roomAreas.RemoveAll(r => r.PanelRefs.Count == 0);
+            if (removed > 0) AppendLog($"Removed {removed} room tag(s) after panel identities or loads changed. Review the legend.");
+        }
         _legend = FloorLoadDiagramExporter.ClassifyLoadTypes(
             _floors,
             _savedDescriptions,
@@ -563,6 +603,7 @@ internal sealed class LoadingDiagramStudioForm : Form
             if (idx >= 0 && text.Length > 0)
             {
                 _roomAreas[idx] = rm with { Name = text };
+                if (_lastPickedRoom == rm) _lastPickedRoom = _roomAreas[idx];
                 RebuildLegend();
             }
         }
@@ -626,17 +667,79 @@ internal sealed class LoadingDiagramStudioForm : Form
         e.Handled = true;
     }
 
+    private void FitPreview()
+    {
+        _zoom = 1;
+        _pan = PointF.Empty;
+        _canvas.Invalidate();
+    }
+
+    private void Canvas_MouseWheel(object? sender, MouseEventArgs e)
+    {
+        if (!_planBounds.Contains(e.Location) || _dragStart.HasValue) return;
+        float next = Math.Clamp(_zoom * MathF.Pow(1.2f, e.Delta / 120f), 0.25f, 64f);
+        float factor = next / _zoom;
+        _pan = new(_pan.X * factor + (e.X - _planCenter.X) * (1 - factor),
+                   _pan.Y * factor + (e.Y - _planCenter.Y) * (1 - factor));
+        _zoom = next;
+        _canvas.Invalidate();
+    }
+
+    private void Canvas_MouseMove(object? sender, MouseEventArgs e)
+    {
+        if (_dragStart is not Point start) return;
+        int dx = e.X - start.X, dy = e.Y - start.Y;
+        if (!_dragged && Math.Abs(dx) + Math.Abs(dy) < 4) return;
+        _dragged = true;
+        _canvas.Cursor = Cursors.SizeAll;
+        _pan = new(_panAtStart.X + dx, _panAtStart.Y + dy);
+        _canvas.Invalidate();
+    }
+
+    private void LocateLoad(DataGridView grid, string key)
+    {
+        foreach (DataGridViewRow row in grid.Rows)
+        {
+            if (!string.Equals(row.Cells[1].Value?.ToString(), key, StringComparison.OrdinalIgnoreCase)) continue;
+            for (Control? parent = grid.Parent; parent != null; parent = parent.Parent)
+                if (parent is TabPage page && page.Parent is TabControl tabs) tabs.SelectedTab = page;
+            grid.ClearSelection();
+            grid.CurrentCell = row.Cells[1];
+            row.Selected = true;
+            _highlightKey = key;
+            _canvas.Invalidate();
+            return;
+        }
+    }
+
     private void Canvas_MouseClick(object? sender, MouseEventArgs e)
     {
-        if (!_chkPickPanels.Checked) return;
+        if (_dragged || e.Button != MouseButtons.Left || !_planBounds.Contains(e.Location)) return;
         int i = _previewCombo.SelectedIndex;
         if (i < 0 || i >= _previewEntries.Count) return;
         var sheet = _previewEntries[i].Sheet;
-        if (!sheet.LevelMm.HasValue) return;
-
+        if (!_chkPickPanels.Checked)
+        {
+            foreach (var (a, b, key) in _hitBeams)
+            {
+                float dx = b.X - a.X, dy = b.Y - a.Y;
+                float t = Math.Clamp(((e.X - a.X) * dx + (e.Y - a.Y) * dy) / Math.Max(dx * dx + dy * dy, 0.001f), 0, 1);
+                float x = e.X - a.X - t * dx, y = e.Y - a.Y - t * dy;
+                if (x * x + y * y > 36) continue;
+                LocateLoad(_gridBeamTypes, key);
+                return;
+            }
+        }
+        if (!sheet.LevelMm.HasValue || _hitPolygons.Any(p => p.Panel.Opening && PointInPolygon(e.Location, p.Poly))) return;
         foreach (var (panel, poly) in _hitPolygons)
         {
             if (panel.Opening || !PointInPolygon(e.Location, poly)) continue;
+            if (!_chkPickPanels.Checked)
+            {
+                var style = FloorLoadDiagramExporter.ResolvePanelStyle(_legend, sheet.LevelMm, panel);
+                if (style != null) LocateLoad(_gridSlabTypes, style.Value.Key);
+                return;
+            }
             string pref = FloorLoadDiagramExporter.PanelRefKey(sheet.LevelMm, panel.Name);
 
             // Clicking an already-tagged panel removes it from its room area
@@ -646,6 +749,7 @@ internal sealed class LoadingDiagramStudioForm : Form
                 existing.PanelRefs.Remove(pref);
                 if (existing.PanelRefs.Count == 0) _roomAreas.Remove(existing);
                 RebuildLegend();
+                RefreshPreviewList();
                 AppendLog($"Removed panel {panel.Name} from room '{existing.Name}'.");
                 return;
             }
@@ -653,8 +757,14 @@ internal sealed class LoadingDiagramStudioForm : Form
             bool appendToLast = (ModifierKeys & Keys.Shift) == Keys.Shift || !_chkSeparateRoom.Checked;
             if (appendToLast && _lastPickedRoom != null && _roomAreas.Contains(_lastPickedRoom))
             {
+                if (_lastPickedRoom.LoadSignature != FloorLoadDiagramExporter.PanelLoadSignature(panel))
+                {
+                    AppendLog("Loads differ from the previous room. Use a separate tag so both load values stay visible.");
+                    return;
+                }
                 _lastPickedRoom.PanelRefs.Add(pref);
                 RebuildLegend();
+                RefreshPreviewList();
                 AppendLog($"Added panel {panel.Name} to room '{_lastPickedRoom.Name}' ({_lastPickedRoom.Key}).");
                 return;
             }
@@ -677,6 +787,7 @@ internal sealed class LoadingDiagramStudioForm : Form
             _roomAreas.Add(created);
             _lastPickedRoom = created;
             RebuildLegend();
+            RefreshPreviewList();
             AppendLog($"Tagged panel {panel.Name} as room '{roomName}' ({key}).");
             return;
         }
@@ -712,6 +823,18 @@ internal sealed class LoadingDiagramStudioForm : Form
         return _patterns.CheckedItems.Cast<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
+    private void ClearLoadedSheets()
+    {
+        _btnExportDxf.Enabled = _btnExportPrint.Enabled = false;
+        _patternsChanged = false;
+        _bundle = null;
+        _floors = [];
+        _legend = null;
+        PopulateFloorGrid();
+        PopulateLoadTypeGrids();
+        RefreshPreviewList();
+    }
+
     private void ReloadFromEtabs(bool preserveGrouping)
     {
         if (_model == null) return;
@@ -740,6 +863,7 @@ internal sealed class LoadingDiagramStudioForm : Form
 
             var selected = SelectedPatternSet();
             _bundle = FloorLoadDiagramExporter.ReadBundle(_model, selected);
+            _patternsChanged = false;
             _floors = _bundle.Floors.Select(f =>
                 priorSheetByLevel.TryGetValue(f.LevelMm, out var prev)
                     ? f with { Include = prev.Include, SheetName = prev.SheetName }
@@ -754,6 +878,7 @@ internal sealed class LoadingDiagramStudioForm : Form
         }
         catch (Exception ex)
         {
+            ClearLoadedSheets();
             AppendLog("Error reading ETABS model: " + ex.Message);
             MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -862,7 +987,7 @@ internal sealed class LoadingDiagramStudioForm : Form
     {
         string? prior = _previewCombo.SelectedItem as string;
         _previewEntries = [];
-        var floorGroups = FloorLoadDiagramExporter.BuildFloorGroups(_floors);
+        var floorGroups = FloorLoadDiagramExporter.BuildFloorGroups(_floors, _legend);
         foreach (var g in floorGroups)
         {
             string label = g.Floors.Count == 1
@@ -886,7 +1011,12 @@ internal sealed class LoadingDiagramStudioForm : Form
     private void UpdatePreviewBannerAndCanvas()
     {
         int i = _previewCombo.SelectedIndex;
-        if (i >= 0 && i < _previewEntries.Count && !string.IsNullOrWhiteSpace(_previewEntries[i].Warning))
+        if (_patternsChanged)
+        {
+            _previewWarning.Text = "The preview uses the previous selection. Apply the pattern filter before exporting.";
+            _previewWarning.Visible = true;
+        }
+        else if (i >= 0 && i < _previewEntries.Count && !string.IsNullOrWhiteSpace(_previewEntries[i].Warning))
         {
             _previewWarning.Text = _previewEntries[i].Warning;
             _previewWarning.Visible = true;
@@ -899,7 +1029,9 @@ internal sealed class LoadingDiagramStudioForm : Form
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Color.White);
-        _hitPolygons = [];
+        _hitPolygons.Clear();
+        _hitBeams.Clear();
+        _planBounds = RectangleF.Empty;
 
         int i = _previewCombo.SelectedIndex;
         if (i < 0 || i >= _previewEntries.Count)
@@ -926,9 +1058,13 @@ internal sealed class LoadingDiagramStudioForm : Form
         const float legendFooterH = 54f;
         float availW = Math.Max(40f, size.Width - 2 * pad);
         float availH = Math.Max(40f, size.Height - 2 * pad - legendFooterH - 18f);
-        float scale = (float)Math.Min(availW / spanX, availH / spanY);
-        float cx = size.Width / 2f;
-        float cy = (size.Height - legendFooterH + 14f) / 2f;
+        float scale = (float)Math.Min(availW / spanX, availH / spanY) * _zoom;
+        _planBounds = new(0, 28, size.Width, Math.Max(0, size.Height - legendFooterH - 28));
+        _planCenter = new(size.Width / 2f, (size.Height - legendFooterH + 14f) / 2f);
+        float cx = _planCenter.X + _pan.X, cy = _planCenter.Y + _pan.Y;
+        var state = g.Save();
+        g.SetClip(_planBounds, CombineMode.Intersect);
+        const TextFormatFlags planText = TextFormatFlags.PreserveGraphicsClipping | TextFormatFlags.NoPrefix;
         float midX = (float)((minX + maxX) / 2.0);
         float midY = (float)((minY + maxY) / 2.0);
 
@@ -944,7 +1080,7 @@ internal sealed class LoadingDiagramStudioForm : Form
         using var valFont = new Font("Segoe UI", 7.2f);
         using var titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
 
-        foreach (var panel in sheet.Panels)
+        foreach (var panel in sheet.Panels.OrderBy(q => q.Opening))
         {
             if (panel.Points.Length < 3) continue;
             var poly = panel.Points.Select(p => new PointF(SX(p.X), SY(p.Y))).ToArray();
@@ -976,9 +1112,9 @@ internal sealed class LoadingDiagramStudioForm : Form
             float px = poly.Average(p => p.X);
             float py = poly.Average(p => p.Y);
             string tag = pStyle != null && (_legend?.ShowPanelKey ?? true) ? pStyle.Value.Key : panel.Name;
-            TextRenderer.DrawText(g, tag, labelFont, new Point((int)px - 14, (int)py - 8), Color.FromArgb(18, 57, 82));
+            TextRenderer.DrawText(g, tag, labelFont, new Point((int)px - 14, (int)py - 8), Color.FromArgb(18, 57, 82), planText);
             if (pStyle != null && (_legend?.ShowLoadValuesInPanel ?? false))
-                TextRenderer.DrawText(g, FloorLoadDiagramExporter.PanelLoadsSummary(panel), valFont, new Point((int)px - 36, (int)py + 6), UiTheme.Muted);
+                TextRenderer.DrawText(g, FloorLoadDiagramExporter.PanelLoadsSummary(panel), valFont, new Point((int)px - 36, (int)py + 6), UiTheme.Muted, planText);
         }
 
         foreach (var line in sheet.Lines.OrderBy(l => l.Label.Length))
@@ -995,18 +1131,22 @@ internal sealed class LoadingDiagramStudioForm : Form
                 ? ColorTranslator.FromHtml(bStyle.StrokeHex)
                 : Color.FromArgb(217, 119, 6);
             using var lp = new Pen(stroke, highlighted ? 4.5f : 3.0f);
-            g.DrawLine(lp, SX(line.X1), SY(line.Y1), SX(line.X2), SY(line.Y2));
+            var a = new PointF(SX(line.X1), SY(line.Y1));
+            var b = new PointF(SX(line.X2), SY(line.Y2));
+            g.DrawLine(lp, a, b);
+            if (bStyle != null) _hitBeams.Add((a, b, bStyle.Key));
             if (bStyle != null && (_legend?.ShowPanelKey ?? true))
             {
                 float mx = (SX(line.X1) + SX(line.X2)) / 2f;
                 float my = (SY(line.Y1) + SY(line.Y2)) / 2f;
-                TextRenderer.DrawText(g, bStyle.Key, valFont, new Point((int)mx - 10, (int)my - 14), stroke);
+                TextRenderer.DrawText(g, bStyle.Key, valFont, new Point((int)mx - 10, (int)my - 14), stroke, planText);
             }
         }
 
         foreach (var m in sheet.Marks.Select(x => (x.X, x.Y)).Distinct())
             g.FillEllipse(markBrush, SX(m.X) - 4, SY(m.Y) - 4, 8, 8);
 
+        g.Restore(state);
         TextRenderer.DrawText(g, entry.Label + (_chkPickPanels.Checked ? "   [PICK MODE: CLICK SLAB PANELS TO TAG ROOMS]" : ""),
             titleFont, new Rectangle(10, 6, size.Width - 20, 22),
             _chkPickPanels.Checked ? UiTheme.AmberAccent : UiTheme.NavyDark, TextFormatFlags.EndEllipsis);
@@ -1120,7 +1260,7 @@ internal sealed class LoadingDiagramStudioForm : Form
 
     private void ExportDxf()
     {
-        if (_bundle == null) return;
+        if (_bundle == null || _patternsChanged) return;
         SyncRowsFromGrid();
         using var dlg = new SaveFileDialog
         {
@@ -1138,7 +1278,8 @@ internal sealed class LoadingDiagramStudioForm : Form
                 _reviewedCad != null ? _ => _reviewedCad : null,
                 _legend);
             File.WriteAllText(dlg.FileName, dxf, new System.Text.UTF8Encoding(false));
-            int sheetCount = FloorLoadDiagramExporter.BuildFloorGroups(_floors).Count + (_includeWalls.Checked ? _bundle.Walls.Count : 0);
+            int sheetCount = FloorLoadDiagramExporter.PrepareSheets(_bundle, _floors, _includeWalls.Checked, null,
+                _cadPreviewUnderlays.Values.ToArray(), _reviewedCad != null ? _ => _reviewedCad : null, _legend).Groups.Count;
             AppendLog($"Saved DXF ({sheetCount} sheet(s) with colour/legend layers): {dlg.FileName}");
             MessageBox.Show(this, $"DXF saved ({sheetCount} sheet(s)).\r\nOmitted {_bundle.Omitted} unsupported area(s).", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -1151,29 +1292,42 @@ internal sealed class LoadingDiagramStudioForm : Form
 
     private void ExportPrintSheets()
     {
-        if (_bundle == null) return;
+        if (_bundle == null || _patternsChanged) return;
         SyncRowsFromGrid();
         using var dlg = new SaveFileDialog
         {
-            Title = "Export grouped floor & wall loading sheets (Print / Save as PDF)",
-            Filter = "Printable HTML sheets for Save as PDF (*.html)|*.html",
+            FilterIndex = 1,
+            Title = "Save floor and wall loading sheets",
+            Filter = "PDF document, all sheets (*.pdf)|*.pdf|Printable HTML sheets (*.html)|*.html",
             AddExtension = true,
-            FileName = "ETABS-Floor-Wall-Loads.html"
+            FileName = "ETABS-Floor-Wall-Loads"
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         try
         {
             var page = new FloorLoadDiagramExporter.PageLayout(_paper.SelectedItem?.ToString() ?? "A4", _orientation.SelectedIndex == 0);
             var titleBlock = _useTitleBlock.Checked ? ReportBranding.Load().ToReportHeader(page.Paper, page.Landscape) : null;
-            string html = FloorLoadDiagramExporter.BuildPrintSheetsFromBundle(
-                _bundle, _floors, _includeWalls.Checked, page, titleBlock,
-                _planUnderlays.Values.ToArray(), _cadPreviewUnderlays.Values.ToArray(),
-                _reviewedCad != null ? _ => _reviewedCad : null,
-                _legend);
-            File.WriteAllText(dlg.FileName, html, new System.Text.UTF8Encoding(false));
-            int sheetCount = FloorLoadDiagramExporter.BuildFloorGroups(_floors).Count + (_includeWalls.Checked ? _bundle.Walls.Count : 0);
-            AppendLog($"Saved printable HTML ({sheetCount} sheet(s), {page.Paper} {(page.Landscape ? "Landscape" : "Portrait")} with hatch legend): {dlg.FileName}");
-            MessageBox.Show(this, $"Saved {sheetCount} sheet(s) ({page.Paper} {(page.Landscape ? "Landscape" : "Portrait")}).\r\nOpen in your browser and choose Print / Save as PDF.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            var images = _planUnderlays.Values.ToArray();
+            var cad = _cadPreviewUnderlays.Values.ToArray();
+            var ext = Path.GetExtension(dlg.FileName);
+            if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                int pages = LoadingDiagramPdf.Save(dlg.FileName, _bundle, _floors, _includeWalls.Checked, page,
+                    titleBlock, images, cad, _reviewedCad != null ? _ => _reviewedCad : null, _legend);
+                AppendLog($"Saved PDF ({pages} pages, {page.Paper}): {dlg.FileName}");
+                MessageBox.Show(this, $"PDF saved ({pages} pages).\r\nOmitted {_bundle.Omitted} unsupported area(s).",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else if (ext.Equals(".html", StringComparison.OrdinalIgnoreCase))
+            {
+                string html = FloorLoadDiagramExporter.BuildPrintSheetsFromBundle(
+                    _bundle, _floors, _includeWalls.Checked, page, titleBlock, images, cad,
+                    _reviewedCad != null ? _ => _reviewedCad : null, _legend);
+                File.WriteAllText(dlg.FileName, html, new System.Text.UTF8Encoding(false));
+                AppendLog($"Saved printable HTML ({page.Paper}): {dlg.FileName}");
+                MessageBox.Show(this, "Printable HTML saved.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else throw new InvalidDataException("Choose a .pdf or .html filename.");
         }
         catch (Exception ex)
         {

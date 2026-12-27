@@ -68,12 +68,10 @@ internal static class NamedMassPlanning
     }
     public static string Review(Definition d,bool prohibitOverlap)
     {
-        if(string.IsNullOrWhiteSpace(d.Name)||string.IsNullOrWhiteSpace(d.Evidence)||
-            d.Terms.Any(t=>string.IsNullOrWhiteSpace(t.Pattern)||!double.IsFinite(t.Factor)||t.Factor<0||!double.IsFinite(t.SelfWeight))||
-            d.Terms.Select(t=>t.Pattern).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=d.Terms.Length||
-            (!d.Loads&&d.Terms.Length!=0)||(d.Loads&&!d.Terms.Any(t=>t.Factor>0))||(!d.Elements&&!d.Added&&!d.Loads))
-            throw Bad("invalid/missing source flags or duplicated/unknown pattern terms in "+d.Name);
-        bool overlap=d.Elements&&d.Loads&&d.Terms.Any(t=>t.Factor>0&&t.SelfWeight!=0);
+        var (valid, overlap) = SetupReviewMath.InspectMass(d.Elements, d.Added, d.Loads,
+            d.Terms?.Select(t => t is null ? default : (t.Pattern, t.Factor, t.SelfWeight)));
+        if (string.IsNullOrWhiteSpace(d.Name) || string.IsNullOrWhiteSpace(d.Evidence) || !valid)
+            throw Bad("invalid source flags, load factors or self-weight multipliers in " + d.Name);
         if(overlap&&prohibitOverlap)throw Bad("possible element self-mass and load self-weight duplication in "+d.Name);
         return overlap?"NOT CHECKED: possible duplicated element self-mass and pattern self-weight.":"Definition review only; assembled mass and code suitability NOT CHECKED.";
     }
@@ -103,8 +101,9 @@ internal static class NamedMassPlanning
         foreach(var line in input.Split(new[]{';','\n','\r'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries))
         {
             int i=line.LastIndexOf('=');
-            if(i<=0||!patterns.TryGetValue(line[..i].Trim(),out double sw)||!double.TryParse(line[(i+1)..].Trim(),NumberStyles.Float,CultureInfo.InvariantCulture,out var f))
-                throw Bad("use exact pattern=factor; all pattern names must exist.");
+            if(i<=0||!patterns.TryGetValue(line[..i].Trim(),out double sw)||!double.TryParse(line[(i+1)..].Trim(),NumberStyles.Float,CultureInfo.InvariantCulture,out var f)
+                || !double.IsFinite(f) || f < 0 || !double.IsFinite(sw) || sw < 0)
+                throw Bad("use existing pattern=factor with finite nonnegative factors and self-weight multipliers.");
             terms.Add(new(line[..i].Trim(),f,sw));
         }
         return terms.ToArray();

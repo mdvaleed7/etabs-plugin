@@ -96,17 +96,10 @@ internal sealed partial class SetupReviewForm
 
     private MassSettings ReadMass()
     {
-        bool own = false, extra = false, loads = false;
-        int n = 0;
-        string[] names = [];
-        double[] factors = [];
-        Check(_model.PropMaterial.GetMassSource_1(ref own, ref extra, ref loads, ref n, ref names, ref factors), "Read mass factors");
-        // ETABS 24 may return one null name and one zero factor when NumberLoads is zero.
-        if (n == 0) return new(own, extra, loads, [], []);
-        Require(n > 0 && names?.Length == n && factors?.Length == n &&
-            names.All(s => !string.IsNullOrWhiteSpace(s)) && names.Distinct().Count() == n && factors.All(double.IsFinite),
-            "Incomplete or duplicate mass factors.");
-        return new(own, extra, loads, names ?? [], factors ?? []);
+        var (own, extra, loads, terms) = ModelAssignmentReview.ReadMassInputs(_model);
+        var review = TallAuditMath.ReviewMass(own, extra, loads, terms);
+        Require(review.Valid, "NOT CHECKED: " + review.Message);
+        return new(own, extra, loads, terms.Select(t => t.Pattern).ToArray(), terms.Select(t => t.Factor).ToArray());
     }
 
     private void Mass()
@@ -150,7 +143,7 @@ internal sealed partial class SetupReviewForm
             {
                 int index = Array.IndexOf(initial.Patterns, name);
                 eLoadPatternType type = default;
-                double self = 0;
+                double self = double.NaN;
                 Check(_model.LoadPatterns.GetLoadType(name, ref type), $"Pattern type of {name}");
                 Check(_model.LoadPatterns.GetSelfWTMultiplier(name, ref self), $"Self weight of {name}");
                 Require(double.IsFinite(self), "Invalid self-weight multiplier.");
@@ -175,12 +168,13 @@ internal sealed partial class SetupReviewForm
             {
                 string name = (string)row["Pattern"];
                 double factor = AnalysisTables.Value(row, "Factor");
-                Require(factor >= 0, "Only nonnegative mass factors are supported.");
+                Require(double.IsFinite(factor) && factor >= 0, "Only finite nonnegative mass factors are supported.");
                 if (factor > 0)
                 {
-                    Require(!element.Checked || AnalysisTables.Value(row, "Self weight") == 0,
-                        $"Element mass and {name} both include self-weight.");
-                    selfWeight += AnalysisTables.Value(row, "Self weight") * factor;
+                    double weight = AnalysisTables.Value(row, "Self weight");
+                    Require(double.IsFinite(weight) && weight >= 0, $"NOT CHECKED: invalid self-weight multiplier on {name}.");
+                    Require(!element.Checked || weight == 0, $"Element mass and {name} both include self-weight.");
+                    selfWeight += weight * factor;
                     terms.Add(name, factor);
                 }
                 int i = Array.IndexOf(initial!.Patterns, name);
@@ -197,11 +191,11 @@ internal sealed partial class SetupReviewForm
                 {
                     string name = (string)row["Pattern"];
                     if (!terms.ContainsKey(name)) continue;
-                    double current = 0;
+                    double current = double.NaN;
                     eLoadPatternType type = default;
                     Check(_model.LoadPatterns.GetLoadType(name, ref type), $"Check type of {name}");
                     Check(_model.LoadPatterns.GetSelfWTMultiplier(name, ref current), $"Check self weight of {name}");
-                    Require(type.ToString() == (string)row["Type"] && Near(current, AnalysisTables.Value(row, "Self weight")),
+                    Require(type.ToString() == (string)row["Type"] && current >= 0 && current == AnalysisTables.Value(row, "Self weight"),
                         $"Pattern {name} changed after reading.");
                 }
                 bool own = target.Element, extra = target.Added, loads = target.Loads;

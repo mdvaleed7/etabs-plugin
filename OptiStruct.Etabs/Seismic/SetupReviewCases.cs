@@ -47,6 +47,14 @@ internal sealed partial class SetupReviewForm
             string key="Modal Case Definitions - "+(IsRitz(c)?"Ritz":"Eigen");
             NativeTable Read(string k)=>EccentricityWriteForm.ReadTable(_model,k);
             var available=Read(sources);
+            var massEvidence = NamedMassReview.AssignmentWitness(available.Fields, available.Rows, ReadMassPatterns(), selected);
+            void VerifySource()
+            {
+                var current = Read(sources);
+                Require(EccentricityWriteForm.Same(available, current) &&
+                    NamedMassReview.AssignmentWitness(current.Fields, current.Rows, ReadMassPatterns(), selected).SequenceEqual(massEvidence),
+                    "Mass sources or self-weight multipliers changed. Review the assignment again.");
+            }
             int id=Array.IndexOf(available.Fields,"Name");
             Require(id>=0,"No source name field.");
             var before=Read(key);
@@ -55,10 +63,11 @@ internal sealed partial class SetupReviewForm
             var t=Table("Modal mass assignment","Case","Current","Proposed");
             t.Rows.Add(c,before.Rows.First(r=>r[index]==c)[col],selected);
             Present(t,$"Set mass source of {c} to {selected}. Other pending table edits may apply. Review stiffness dependencies.",()=>{
-                Require(saved==ReportSource.Read(_model)&&EccentricityWriteForm.Same(available,Read(sources))&&
-                    EccentricityWriteForm.Same(before,Read(key)),"Sources or modal cases changed.");
+                Require(saved==ReportSource.Read(_model) && EccentricityWriteForm.Same(before,Read(key)), "Model or modal cases changed.");
+                VerifySource();
                 EccentricityWriteForm.Import(_model,key,before,after.Rows);
                 Require(EccentricityWriteForm.Same(after,Read(key)),"Modal table readback differs.");
+                VerifySource();
             });
         });
         var initial=Choice("Initial case",[""],editable:true);
@@ -195,6 +204,7 @@ internal sealed partial class SetupReviewForm
             maximum.Value = SetupReviewMath.SuggestModes(n);
             _status.Text = $"Suggested maximum for {n} storeys. Check participation after analysis.";
         });
+        Command("Edit existing vectors and Eigen parameters…", () => EditModalVectors(NameOf(name)));
         Command("Preview modal case", () =>
         {
             Snapshot();
@@ -205,12 +215,15 @@ internal sealed partial class SetupReviewForm
             if (!update) UnusedName(c);
             else Require(IsRitz(c) == ritz, "Use the existing method or choose a new case name.");
             var previous = update ? ReadModes(c, ritz) : (0, 0);
+            var oldVectors = update ? ReadModalVectors(c, ritz) : [];
+            var oldSettings = update ? ReadEigenOptions(c, ritz) : null;
             bool setVectors = !update && (ritz || correctionLoad.Checked);
             string[] starts = vectors.Where(v => v.Checked).Select(v => v.Text).ToArray();
             SetupReviewMath.CheckModes(min, max, ritz && !update, starts);
             Require(!setVectors || starts.Length > 0, "Select correction vectors or disable static correction.");
             int loop = (int)cycles.Value;
             double goal = (double)target.Value;
+            var proposed = setVectors ? starts.Select(axis => new ModalVector("Accel", axis, goal, !ritz, ritz ? loop : 0)).ToArray() : oldVectors;
             var t = Table("Modal case changes", "Case", "Method", "Current min / max", "New min / max", "Starting loads");
             t.Rows.Add(c, kind.Text, update ? $"{previous.Item1} / {previous.Item2}" : "New", $"{min} / {max}",
                 update ? "Unchanged" : setVectors ? $"{string.Join(", ", starts)} at {goal}% • " +
@@ -219,29 +232,17 @@ internal sealed partial class SetupReviewForm
             {
                 var cases = _model.LoadCases;
                 if (update)
-                    Require(IsRitz(c) == ritz && ReadModes(c, ritz) == previous, "Case changed after preview.");
+                    Require(IsRitz(c) == ritz && ReadModes(c, ritz) == previous && ReadModalVectors(c, ritz).SequenceEqual(oldVectors)
+                        && ReadEigenOptions(c, ritz) == oldSettings, "Case changed after preview.");
                 else
                 {
                     UnusedName(c);
                     Check(ritz ? cases.ModalRitz.SetCase(c) : cases.ModalEigen.SetCase(c), $"Create {c}");
                 }
                 Check(ritz ? cases.ModalRitz.SetNumberModes(c, max, min) : cases.ModalEigen.SetNumberModes(c, max, min), "Set mode counts");
-                if (setVectors)
-                {
-                    int n = starts.Length;
-                    string[] types = Enumerable.Repeat("Accel", n).ToArray(), loads = starts.ToArray();
-                    int[] repeats = Enumerable.Repeat(loop, n).ToArray();
-                    double[] goals = Enumerable.Repeat(goal, n).ToArray();
-                    bool[] correction = Enumerable.Repeat(true, n).ToArray();
-                    Check(ritz ? cases.ModalRitz.SetLoads(c, n, ref types, ref loads, ref repeats, ref goals)
-                        : cases.ModalEigen.SetLoads(c, n, ref types, ref loads, ref goals, ref correction), "Set modal vectors");
-                    types = []; loads = []; repeats = []; goals = []; correction = []; n = 0;
-                    Check(ritz ? cases.ModalRitz.GetLoads(c, ref n, ref types, ref loads, ref repeats, ref goals)
-                        : cases.ModalEigen.GetLoads(c, ref n, ref types, ref loads, ref goals, ref correction), "Read modal vectors");
-                    Require(n == starts.Length && loads.SequenceEqual(starts) && types.Length == n && types.All(x => x == "Accel")
-                        && (ritz ? repeats.Length == n && repeats.All(x => x == loop) : correction.Length == n && correction.All(x => x))
-                        && goals.Length == n && goals.All(x => Near(x, goal)), "Modal vectors differ on readback.");
-                }
+                if (setVectors) WriteVectors(c, ritz, proposed);
+                Require(ReadModalVectors(c, ritz).SequenceEqual(proposed), "Modal vectors differ on readback.");
+                if (update) Require(ReadEigenOptions(c, ritz) == oldSettings, "Eigen parameters changed. Inspect ETABS.");
                 Require(IsRitz(c) == ritz && ReadModes(c, ritz) == (min, max), "Modal case differs on readback.");
             });
         });

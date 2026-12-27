@@ -20,6 +20,7 @@ internal sealed class NamedMassSourceForm : Form
     private Table? snapshot;
     private ReportSource? source;
     private string[][]? proposed;
+    private (string Pattern, double Factor, double SelfWeight)[]? previewTerms;
     internal NamedMassSourceForm(cSapModel model)
     {
         this.model=model;Text="Named mass sources";Size=new(1150,670);MinimumSize=new(860,520);StartPosition=FormStartPosition.CenterParent;
@@ -31,7 +32,7 @@ internal sealed class NamedMassSourceForm : Form
         var closeBtn=new Button{Text="Close",AutoSize=true,MinimumSize=new Size(80,32)};closeBtn.Click+=(_,_)=>Close();
         bottom.Controls.AddRange([apply,closeBtn]);
         Controls.AddRange([grid,note,bar,bottom]);
-        void Reset(){source=null;snapshot=null;proposed=null;apply.Enabled=false;}
+        void Reset(){source=null;snapshot=null;proposed=null;previewTerms=null;apply.Enabled=false;}
         original.SelectedIndexChanged+=(_,_)=>Reset();destination.TextChanged+=(_,_)=>Reset();makeDefault.CheckedChanged+=(_,_)=>Reset();
         grid.CellBeginEdit+=(_,_)=>Reset();grid.CellValueChanged+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();
         read.Click+=(_,_)=>Run(()=>
@@ -62,13 +63,7 @@ internal sealed class NamedMassSourceForm : Form
             int n=0;string[] patterns=[];ModelWriteGuard.Check(model.LoadPatterns.GetNameList(ref n,ref patterns),"List patterns");
             ModelWriteGuard.Require(n==patterns.Length,"Incomplete pattern list.");
             proposed=Merge(t,original.Text,destination.Text.Trim(),values,patterns,makeDefault.Checked);
-            bool SelectedFlag(string key)=>IsYes(values[0][Array.IndexOf(Options,key)+1]);
-            if(SelectedFlag("SourceSelf")&&SelectedFlag("SourceLoads"))
-                foreach(var r in values.Where(r=>r[^2].Length>0&&double.Parse(r[^1],CultureInfo.InvariantCulture)>0))
-                {
-                    double self=0;ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(r[^2],ref self),"Read self-weight multiplier");
-                    ModelWriteGuard.Require(double.IsFinite(self)&&self==0,"Element mass and a selected load pattern both include self-weight.");
-                }
+            previewTerms=ReadTerms(t, proposed, destination.Text.Trim());
             snapshot=t;note.Text=$"Source {original.Text} → {destination.Text.Trim()}. {values.Length} row(s). "+
                 $"Set default: {makeDefault.Checked}. Review mass components and load factors in ETABS.";
             apply.Enabled=true;
@@ -80,17 +75,13 @@ internal sealed class NamedMassSourceForm : Form
             {
                 ModelWriteGuard.Model(model,s);ModelWriteGuard.Require(s==ReportSource.Read(model)&&
                     EccentricityWriteForm.Same(t,EccentricityWriteForm.ReadTable(model,Key)),"Source changed. Preview again.");
-                int name=Index(t,"Name"),pattern=Index(t,"LoadPattern"),factor=Index(t,"Multiplier");
+                int name=Index(t,"Name"),pattern=Index(t,"LoadPattern");
                 var selected=rows.Where(r=>Equal(r[name],destination.Text.Trim())).ToArray();
                 int count=0;string[] available=[];ModelWriteGuard.Check(model.LoadPatterns.GetNameList(ref count,ref available),"List patterns");
                 ModelWriteGuard.Require(count==available.Length&&selected.All(r=>r[pattern].Length==0||available.Contains(r[pattern],StringComparer.OrdinalIgnoreCase)),
                     "Load patterns changed. Preview again.");
-                if(selected.Length>0&&IsYes(selected[0][Index(t,"SourceSelf")])&&IsYes(selected[0][Index(t,"SourceLoads")]))
-                    foreach(var r in selected.Where(r=>r[pattern].Length>0&&double.Parse(r[factor],CultureInfo.InvariantCulture)>0))
-                    {
-                        double self=0;ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(r[pattern],ref self),"Read self-weight multiplier");
-                        ModelWriteGuard.Require(double.IsFinite(self)&&self==0,"Element mass and a selected load pattern both include self-weight.");
-                    }
+                ModelWriteGuard.Require(previewTerms != null && previewTerms.SequenceEqual(ReadTerms(t, rows, destination.Text.Trim())),
+                    "Mass pattern self-weight changed. Preview again.");
             }
             Guard();
             if(MessageBox.Show(this,"Apply the reviewed mass source? Other pending ETABS table edits may also be applied. Keep a backup.",
@@ -113,6 +104,8 @@ internal sealed class NamedMassSourceForm : Form
                 double.TryParse(a[i],NumberStyles.Float,CultureInfo.InvariantCulture,out var x)&&
                 double.TryParse(b[i],NumberStyles.Float,CultureInfo.InvariantCulture,out var y)&&ModelWriteGuard.Near(x,y));
             ModelWriteGuard.Require(expected.Length==got.Length&&expected.All(r=>got.Any(g=>SameRow(r,g))),"Mass readback mismatch. Inspect ETABS.");
+            ModelWriteGuard.Require(previewTerms!.SequenceEqual(ReadTerms(actual, actual.Rows, destination.Text.Trim())),
+                "Mass-source factors or self-weight changed on readback. Inspect ETABS.");
             if(makeDefault.Checked)
             {
                 int def=Index(actual,"IsDefault");
@@ -122,6 +115,23 @@ internal sealed class NamedMassSourceForm : Form
         });
         Shown+=(_,_)=>{try{read.PerformClick();}catch{}};
         UiTheme.Apply(this);
+    }
+    private (string Pattern, double Factor, double SelfWeight)[] ReadTerms(Table table, string[][] rows, string target)
+    {
+        int name = Index(table, "Name"), pattern = Index(table, "LoadPattern"), factor = Index(table, "Multiplier");
+        var selected = rows.Where(r => Equal(r[name], target)).ToArray();
+        if (selected.Length == 0) throw new InvalidDataException("Missing named mass source.");
+        bool On(string key) => IsYes(selected[0][Index(table, key)]);
+        var terms = selected.Where(r => r[pattern].Length != 0).Select(r =>
+        {
+            double sw = double.NaN;
+            ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(r[pattern], ref sw), "Read self-weight for " + r[pattern]);
+            return (Pattern: r[pattern], Factor: double.Parse(r[factor], NumberStyles.Float, CultureInfo.InvariantCulture), SelfWeight: sw);
+        }).OrderBy(t => t.Pattern, StringComparer.Ordinal).ToArray();
+        var (valid, overlap) = SetupReviewMath.InspectMass(On("SourceSelf"), On("SourceAdded"), On("SourceLoads"), terms);
+        ModelWriteGuard.Require(valid, "NOT CHECKED: invalid mass-source terms or self-weight multipliers.");
+        ModelWriteGuard.Require(!overlap, "Element mass and a selected load pattern both include self-weight.");
+        return terms;
     }
     private static bool Equal(string a,string b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
     private static bool IsYes(string s)=>Equal(s,"Yes")||Equal(s,"True")||s=="1";
@@ -151,13 +161,21 @@ internal sealed class NamedMassSourceForm : Form
         if(!On("IncLateral")&&!On("IncVertical")||!On("SourceSelf")&&!On("SourceAdded")&&
             !(On("SourceLoads")&&values.Any(v=>v[^2].Length>0)))
             throw new InvalidDataException("Select a mass direction and at least one mass component.");
+        bool positive = false;
         foreach(var v in values)
         {
             if(Enumerable.Range(1,Options.Length).Any(i=>!Equal(v[i],values[0][i])))
                 throw new InvalidDataException("Repeat the same source options on every row.");
-            string p=v[^2];if(p.Length>0&&(!patterns.Contains(p,StringComparer.OrdinalIgnoreCase)||!seen.Add(p)||
-                !double.TryParse(v[^1],NumberStyles.Float,CultureInfo.InvariantCulture,out var f)||!double.IsFinite(f)||f<0))
-                throw new InvalidDataException("Use unique existing patterns and nonnegative finite factors.");
+            string p=v[^2];
+            if (p.Length > 0)
+            {
+                if (!On("SourceLoads") || !patterns.Contains(p, StringComparer.OrdinalIgnoreCase) || !seen.Add(p) ||
+                    !double.TryParse(v[^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var f) || !double.IsFinite(f) || f < 0)
+                    throw new InvalidDataException("Enable load mass and use unique existing patterns with nonnegative finite factors.");
+                positive |= f > 0;
+            }
+            else if (v[^1].Length > 0 && (!double.TryParse(v[^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var orphan) || orphan != 0))
+                throw new InvalidDataException("A mass factor requires a corresponding load pattern.");
             var previous=t.Rows.FirstOrDefault(r=>Equal(r[name],original)&&Equal(r[pattern],p));
             var row=(string[])(previous??template).Clone();row[name]=destination;
             int guid=Array.IndexOf(t.Fields,"GUID");if((copy||previous==null)&&guid>=0)row[guid]="";
@@ -165,6 +183,7 @@ internal sealed class NamedMassSourceForm : Form
             for(int i=1;i<fields.Length;i++)row[fields[i]]=v[i];
             rows.Add(row);
         }
+        if (On("SourceLoads") && !positive) throw new InvalidDataException("Load mass needs a positive pattern factor.");
         if(makeDefault)
         {
             int def=Index(t,"IsDefault");

@@ -112,6 +112,9 @@
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
                         <StackPanel x:Name="HomeDashboard" Visibility="Collapsed">
+                            <Button x:Name="NextSeismic" HorizontalAlignment="Left" Margin="0,0,0,12" Padding="14,7"
+                                    Click="NextSeismic_Click" ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="Opens the first numbered seismic step without a report capture for this model. Captures do not indicate approval."/>
                             <Border Background="{DynamicResource PluginSurface}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" Padding="18" Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Text="Analysis and results" FontSize="18" FontWeight="SemiBold"/>

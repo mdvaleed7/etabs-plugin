@@ -12,7 +12,7 @@ internal static class ModelAssignmentReview
         var weights=new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase);
         foreach(string name in t.Rows.Select(r=>r[p]).Where(s=>s.Length>0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            double self=0;ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(name,ref self),"Read self weight "+name);
+            double self=double.NaN;ModelWriteGuard.Check(model.LoadPatterns.GetSelfWTMultiplier(name,ref self),"Read self weight "+name);
             weights.Add(name,self);
         }
         return NamedMassReview.Review(t.Fields,t.Rows,weights);
@@ -36,32 +36,39 @@ internal static class ModelAssignmentReview
         return result;
     }
 
-    internal static DataTable MassEvidence(cSapModel model)
+    internal static (bool Elements, bool Added, bool Loads, List<TallAuditMath.MassTerm> Terms) ReadMassInputs(cSapModel model)
     {
-        var table = Review(model, "Mass-source self-weight review");
-        foreach (string c in new[] { "Pattern", "Mass factor", "Self-weight multiplier", "Evidence" }) table.Columns.Add(c);
         bool elements = false, added = false, loads = false;
         int count = 0;
         string[] names = [];
         double[] factors = [];
-        if (model.PropMaterial.GetMassSource_1(ref elements, ref added, ref loads, ref count, ref names, ref factors) != 0 ||
-            count < 0 || count > 10000 || count > 0 && (names?.Length != count || factors?.Length != count))
-            throw new InvalidDataException("Mass-source flags or terms unavailable.");
+        if (model.PropMaterial.GetMassSource_1(ref elements, ref added, ref loads, ref count, ref names, ref factors) != 0)
+            throw new InvalidDataException("NOT CHECKED: mass-source flags or terms unavailable.");
+        SetupReviewMath.NormalizeMassRoster(count, ref names, ref factors);
         List<TallAuditMath.MassTerm> terms = [];
         for (int i = 0; i < count; i++)
         {
             double selfWeight = double.NaN;
-            if (string.IsNullOrWhiteSpace(names[i]) || model.LoadPatterns.GetSelfWTMultiplier(names[i], ref selfWeight) != 0)
-                throw new InvalidDataException("Cannot read self-weight for a mass-source pattern.");
+            if (model.LoadPatterns.GetSelfWTMultiplier(names[i], ref selfWeight) != 0)
+                throw new InvalidDataException($"NOT CHECKED: cannot read self-weight of {names[i]}.");
             terms.Add(new(names[i], factors[i], selfWeight));
         }
+        return (elements, added, loads, terms);
+    }
+
+    internal static DataTable MassEvidence(cSapModel model)
+    {
+        var table = Review(model, "Mass-source self-weight review");
+        foreach (string c in new[] { "Pattern", "Mass factor", "Self-weight multiplier", "Evidence" }) table.Columns.Add(c);
+        var (elements, added, loads, terms) = ReadMassInputs(model);
         var review = TallAuditMath.ReviewMass(elements, added, loads, terms);
         table.Rows.Add("(unnamed API source)", "", "", review.Valid
             ? $"Elements={elements}; added={added}; loads={loads}. {review.Message}"
             : "NOT CHECKED: " + review.Message);
         foreach (var term in terms)
             table.Rows.Add(term.Pattern, term.Factor, term.SelfWeightMultiplier,
-                review.Valid && review.PossibleDoubleCount && term.Factor > 0 && term.SelfWeightMultiplier != 0
+                !review.Valid ? "NOT CHECKED: invalid source" :
+                review.PossibleDoubleCount && term.Factor > 0 && term.SelfWeightMultiplier > 0
                     ? "REVIEW: possible overlap" : "Observed term only");
         table.Rows.Add("(scope)", "", "", "Named source and case association, total mass and joint mass distribution require separate verification.");
         return table;
@@ -104,26 +111,17 @@ internal static class ModelAssignmentReview
         }
         if (data.Rows.Count > 0) return data;
 
-        bool elements = false, added = false, loads = false;
-        string[] patterns = [];
-        double[] factors = [];
-        count = 0;
-        code = model.PropMaterial.GetMassSource_1(ref elements, ref added, ref loads, ref count,
-            ref patterns, ref factors);
-        if (code != 0 || count < 0 || (count > 0 && (patterns?.Length != count || factors?.Length != count)))
-            throw new InvalidOperationException($"Cannot read mass source terms (ETABS code {code}).");
+        var (elements, added, loads, terms) = ReadMassInputs(model);
+        var review = TallAuditMath.ReviewMass(elements, added, loads, terms);
+        if (!review.Valid) throw new InvalidDataException("NOT CHECKED: " + review.Message);
         data = Review(model, "Mass source (single API result, name unavailable)");
         foreach (string column in new[] { "Scope", "Elements", "Added mass", "Include loads", "Pattern" })
             data.Columns.Add(column);
         data.Columns.Add("Factor", typeof(double));
         const string scope = "Single unnamed API result";
-        if (count == 0) data.Rows.Add(scope, elements, added, loads, "");
-        for (int i = 0; i < count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(patterns[i]) || !double.IsFinite(factors[i]))
-                throw new InvalidOperationException($"Invalid mass source term {i + 1}.");
-            data.Rows.Add(scope, elements, added, loads, patterns[i], factors[i]);
-        }
+        if (terms.Count == 0) data.Rows.Add(scope, elements, added, loads, "");
+        foreach (var term in terms)
+            data.Rows.Add(scope, elements, added, loads, term.Pattern, term.Factor);
         return data;
     }
 

@@ -305,6 +305,30 @@ internal static class EtabsInstanceDiscovery
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void VerifySelection(RunningEtabsTarget target, int processId, string modelPath)
+    {
+        if (!target.IsAvailable || target.Pid != processId ||
+            (!string.IsNullOrWhiteSpace(target.ModelPath) &&
+             !string.Equals(target.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("The selected ETABS instance or model changed. Refresh the list and select it again.");
+    }
+
+    internal static AttachedEtabsConnection AttachToSelection(RunningEtabsTarget target)
+    {
+        if (!target.IsAvailable) throw new InvalidOperationException("Choose an available ETABS instance.");
+        var connection = AttachToPid(target.Pid, target.Started);
+        try
+        {
+            VerifySelection(target, connection.Pid, connection.ModelPath);
+            return connection;
+        }
+        catch
+        {
+            if (connection.App != null && Marshal.IsComObject(connection.App)) Marshal.ReleaseComObject(connection.App);
+            throw;
+        }
+    }
+
     internal static AttachedEtabsConnection AttachToPid(int pid, DateTime? expectedStartTime = null)
     {
         if (pid <= 0)
@@ -321,10 +345,11 @@ internal static class EtabsInstanceDiscovery
                     throw new InvalidOperationException($"ETABS process PID {pid} was restarted. Refresh and pick again.");
             }
             catch (InvalidOperationException) { throw; }
-            catch { }
+            catch (Exception e) { throw new InvalidOperationException("Cannot verify ETABS process start time. Refresh the instance list.", e); }
         }
+        if (!process.ProcessName.Equals("ETABS", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("The selected process is no longer ETABS.");
 
-        int etabsCount = Process.GetProcessesByName("ETABS").Length;
         cHelper helper = new Helper();
         cOAPI? app = null;
         string? attachErr = null;
@@ -338,10 +363,16 @@ internal static class EtabsInstanceDiscovery
         }
 
         // Only fall back to GetObject when this is the sole running ETABS process (never attach to a different model!).
-        if (app == null && etabsCount <= 1)
+        if (app == null)
         {
-            try { app = helper.GetObject(EtabsProgId); }
+            var running = Process.GetProcessesByName("ETABS");
+            try
+            {
+                if (running.Length == 1 && running[0].Id == pid && !process.HasExited)
+                    app = helper.GetObject(EtabsProgId);
+            }
             catch (Exception ex) { attachErr ??= (ex.InnerException ?? ex).Message; }
+            finally { foreach (var entry in running) entry.Dispose(); }
         }
 
         if (app == null)

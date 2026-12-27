@@ -5,6 +5,7 @@ namespace CSiNET8PluginExample1;
 
 internal sealed partial class SetupReviewForm
 {
+    private ComboBox _modifierBasis = null!;
     private void Modifiers()
     {
         _note.Text = "Multi-code concrete stiffness modifiers — IS 16700:2023 (Table 5/6), ACI 318-19 (Table 6.6.3.1.1(a)/(b) + TBI), " +
@@ -15,7 +16,7 @@ internal sealed partial class SetupReviewForm
         if (initialBasisIdx < 0) initialBasisIdx = 0;
         var category = Choice("1  Member type", ["All Concrete", "Beam", "Column", "Wall", "Slab"],
             !string.IsNullOrWhiteSpace(_initialModifierBasis) ? 0 : 1);
-        var basis = Choice("Code / stiffness basis", SetupReviewMath.ModifierBases, initialBasisIdx);
+        var basis = _modifierBasis = Choice("Code / stiffness basis", SetupReviewMath.ModifierBases, initialBasisIdx);
         basis.Width = 225;
         NextLine();
         var target = Choice("2  Assignment level", ["Object assignments", "Section properties"], 0);

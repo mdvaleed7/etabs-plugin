@@ -20,12 +20,7 @@ internal static class TallSetupNativeAudit
         string Num(double v)=>v.ToString("G10",CultureInfo.InvariantCulture);
         Row("Model","Identity","OBSERVED",$"{path} | {units} | locked={locked}. No design compliance asserted.");
         Guard("Mass","Unnamed API source",()=>{
-            bool elements=false,added=false,loads=false;int n=0;string[] names=[];double[] factors=[];
-            Check(m.PropMaterial.GetMassSource_1(ref elements,ref added,ref loads,ref n,ref names,ref factors),"GetMassSource_1");
-            if(!Roster(n,names,factors))throw new InvalidDataException("Incomplete mass source terms.");
-            var terms=new List<TallAuditMath.MassTerm>();
-            foreach(var (name,i) in names.Select((v,i)=>(v,i)))
-            { double sw=double.NaN;Check(m.LoadPatterns.GetSelfWTMultiplier(name,ref sw),"Read self-weight multiplier: "+name);terms.Add(new(name,factors[i],sw)); }
+            var (elements, added, loads, terms) = ModelAssignmentReview.ReadMassInputs(m);
             var review=TallAuditMath.ReviewMass(elements,added,loads,terms);
             if(!review.Valid)throw new InvalidDataException(review.Message);
             Row("Mass","Unnamed source flags",review.PossibleDoubleCount?"REVIEW_POSSIBLE_DOUBLE_MASS":"REVIEW_ONLY",

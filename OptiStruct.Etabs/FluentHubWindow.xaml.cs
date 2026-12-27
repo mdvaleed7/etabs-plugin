@@ -112,8 +112,28 @@ public partial class FluentHubWindow : Window
             Dispatcher.BeginInvoke(RefreshReportAndBrandingSummary);
     }
 
+    private Button? NextSeismicTool() => _toolCards
+        .Where(t => t.Category == "Seismic" && t.Open.Tag is string name && char.IsDigit(name[0]) &&
+                    SessionReportStore.TryGetModuleRun(name) == null)
+        .Select(t => t.Open).FirstOrDefault();
+
+    private void RefreshNextSeismic()
+    {
+        var next = NextSeismicTool();
+        NextSeismic.Content = next == null ? "All numbered seismic steps have captures" : $"Next seismic step   ›   {next.Tag}";
+        NextSeismic.IsEnabled = _sapModel != null && next?.IsEnabled == true;
+    }
+
+    private void NextSeismic_Click(object sender, RoutedEventArgs e)
+    {
+        if (_modalOpen || _sapModel == null) return;
+        var next = NextSeismicTool();
+        if (next?.IsEnabled == true) next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
     private void RefreshReportAndBrandingSummary()
     {
+        RefreshNextSeismic();
         SessionReportSummary.Text = SessionReportStore.SummaryText();
         var brand = ReportBranding.Load();
         TitleBlockSummary.Text = brand.HasAny
@@ -145,6 +165,7 @@ public partial class FluentHubWindow : Window
         if (_sapModel == null)
         {
             _lastKnownModelPath = "";
+            SessionReportStore.SelectWorkspace("");
             _attachedPid = 0;
             _attachedVersion = "";
             KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(148, 163, 184));
@@ -163,6 +184,7 @@ public partial class FluentHubWindow : Window
         {
             string fullPath = _sapModel.GetModelFilename(true) ?? "";
             _lastKnownModelPath = fullPath;
+            SessionReportStore.SelectWorkspace(SessionReportStore.ModelKey(_attachedPid, fullPath, _sapModel));
             string file = string.IsNullOrWhiteSpace(fullPath) ? "(Unsaved Model)" : Path.GetFileName(fullPath);
             string units = _sapModel.GetPresentUnits().ToString();
             bool locked = _sapModel.GetModelIsLocked();
@@ -264,7 +286,7 @@ public partial class FluentHubWindow : Window
         S("01  Mass source & loads", "Inspect source definition, seismic weight and load setup.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 1)), "Setup review");
         S("Named mass sources", "Inspect, preview and write named ETABS mass sources with self-weight and pattern multipliers.", () => OpenLiveForm(sap => new NamedMassSourceForm(sap)), "Setup review");
         S("02  Stiffness modifiers", "ULS/SLS profiles and region-specific upper/lower bound studies in one studio.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 2)), "Setup review");
-        S("03  Modal case", "Inspect Eigen/Ritz settings, vectors and counts.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 3)), "Setup review");
+        S("03  Modal case", "Inspect and preview Eigen or Ritz load vectors, mode counts and Eigen parameters.", () => OpenLiveForm(sap => new SetupReviewForm(sap, 3)), "Setup review");
         S("04  Modal check", "Participation, period and exact-mode evidence; classified directions require reviewed evidence.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 4)), "Results required");
         S("05  Fundamental period", "Compare observed modal periods with reviewed empirical estimates.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 5)), "Results required");
         S("06  Principal axes", "Directional modal sweep and sensitivity; not automatic compliance.", () => OpenLiveForm(sap => new PrincipalAxesForm(sap)), "Results required");
@@ -275,26 +297,26 @@ public partial class FluentHubWindow : Window
         S("11  Wall density", "Audit wall geometry and reviewed directional area reference.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 11)));
         S("Diaphragm CM / CR", "Compare actual signed centre offsets and verified physical diaphragm geometry.", () => OpenLiveForm(sap => new SeismicReviewForm(sap, 0)));
         S("Automatic seismic loads", "Preview and write reviewed IS 1893 equivalent-static forces with signed eccentricity.", () => OpenLiveForm(sap => new SeismicWriteForm(sap)), "Setup review");
-        S("Native seismic patterns", "Create IS 1893:2016 automatic patterns from reviewed ETABS templates.", () => OpenLiveForm(sap => new NativeSeismicForm(sap)), "Setup review");
+        S("Native seismic patterns", "Create IS 1893:2016 patterns from reviewed templates or preview period mode and value edits.", () => OpenLiveForm(sap => new NativeSeismicForm(sap)), "Setup review");
         S("Eccentricity overwrites", "Preview and write floor-wise eccentricity lengths to an exposed ETABS table.", () => OpenLiveForm(sap => new EccentricityWriteForm(sap)), "Setup review");
         AddTool("12  Wind loads", "Loads", loads, "Design studio, static storey forces or legacy JSON runner from one workflow.", OpenWindWorkflow, needsModel: false, scope: "Setup review");
         AddTool("13  Load combinations", "Loads", loads, "Review factors, directional cases, envelopes and scoped confirmation.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 13)), scope: "Setup review");
-        AddTool("14  Loading diagrams", "Loads", loads, "Interactive floor grouping (typical floors, manual grouping, sheet preview), CAD underlays, DXF and print PDF sheets.", OpenLoadingDiagrams, scope: "Export");
+        AddTool("14  Loading diagrams", "Loads", loads, "Interactive floor grouping (typical floors, manual grouping, sheet preview), CAD underlays, direct multi-sheet PDF, DXF and printable HTML.", OpenLoadingDiagrams, scope: "Export");
         AddTool("Equivalent loads & thickness", "Loads", loads, "Inspect gravity cases, floor areas and equivalent storey loads.", () => OpenLiveForm(sap => new EquivalentLoadsForm(sap)), scope: "Results required");
-        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Preview manual rectangles or read local floor/wall meshes and native elements; no apply.", () => OpenWinForm(new MeshDesignerStudioForm(_sapModel)), false, "Preview");
+        AddTool("Mesh Designer / QA (Read-only)", "Model Tools", model, "Preview manual rectangles or read local floor/wall meshes and native elements; no apply.", () => OpenModelStudio(sap => new MeshDesignerStudioForm(sap)), false, "Preview");
         AddTool("Member selection & releases", "Model Tools", model, "Filter exact members and review releases before any confirmed action.", () => OpenLiveForm(sap => new MemberSelectionReleasesForm(sap)), scope: "Setup review");
-        AddTool("Model evidence review", "Model Tools", model, "Review mass overlap, effective modifiers, modal ratios and advisory base-shear scaling.", () => OpenWinForm(new ModelEvidenceReviewForm(_sapModel)), false, "Review only");
+        AddTool("Model evidence review", "Model Tools", model, "Review mass overlap, effective modifiers, modal ratios and advisory base-shear scaling.", () => OpenModelStudio(sap => new ModelEvidenceReviewForm(sap)), false, "Review only");
         AddTool("Model tables", "Model Tools", model, "Inspect available database tables with current model context.", () => OpenClassicWorkspace("Model Tables"));
         AddTool("15  RC beam detailing", "Detailing", detail, "Read demands and prepare review drawings and schedules.", () => OpenLiveForm(sap => new BeamPlanForm(sap)), scope: "Drafting aid");
-        AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenWinForm(new ColumnScheduleForm(_sapModel)), false, "Drafting aid");
-        AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenWinForm(new ConfinementWallStudioForm(_sapModel)), false, "Review only");
+        AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenModelStudio(sap => new ColumnScheduleForm(sap)), false, "Drafting aid");
+        AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenModelStudio(sap => new ConfinementWallStudioForm(sap)), false, "Review only");
         AddTool("Plan & joint detailing", "Detailing", detail, "View beam, column and wall plans and joint elevations; export schematic drawings.", () => OpenLiveForm(sap => new DetailPlanForm(sap)), scope: "Drafting aid");
-        AddTool("Grouped column & wall cages", "Detailing", detail, "Share, split or regroup common column and wall confinement cages with JSON save/open and action import.", () => OpenWinForm(new GroupedConfinementForm(_sapModel)), false, "Drafting aid");
-        AddTool("Grouped full wall assemblies", "Detailing", detail, "Inspect multi-pier full wall assemblies, boundary zones and web reinforcement.", () => OpenWinForm(new WallAssemblyGroupForm(_sapModel)), false, "Drafting aid");
+        AddTool("Grouped column & wall cages", "Detailing", detail, "Share, split or regroup common column and wall confinement cages with JSON save/open and action import.", () => OpenModelStudio(sap => new GroupedConfinementForm(sap)), false, "Drafting aid");
+        AddTool("Grouped full wall assemblies", "Detailing", detail, "Inspect multi-pier full wall assemblies, boundary zones and web reinforcement.", () => OpenModelStudio(sap => new WallAssemblyGroupForm(sap)), false, "Drafting aid");
         AddTool("Slab detailing & strips", "Detailing", detail, "Review slab mats/openings, cantilever slabs, flat-slab punching and native ETABS strips.", OpenSlabDetailingWorkflow, false, "Review only");
         AddTool("Bar bending schedule", "Detailing", detail, "Calculate reviewed bar lengths, quantities and mass.", () => OpenWinForm(new BarScheduleForm()), false, "Drafting aid");
-        AddTool("Foundation demands & SAFE handoff", "Foundations", foundation, "Extract live ETABS support reactions, screen isolated footings (IS 456 / ACI 318), and export SAFE 22 / Foundation Designer JSON/CSV handoff packages.", () => OpenWinForm(new FoundationHandoffForm(_sapModel)), false, "Review & handoff");
-        AddTool("Tall-building code review", "Advanced", advanced, "Select Indian, US or Eurocode basis inside the studio; results remain scope-limited.", () => OpenWinForm(new TallBuildingStudioForm(_sapModel)), false, "Review only");
+        AddTool("Foundation demands & SAFE handoff", "Foundations", foundation, "Extract live ETABS support reactions, screen isolated footings (IS 456 / ACI 318), and export SAFE 22 / Foundation Designer JSON/CSV handoff packages.", () => OpenModelStudio(sap => new FoundationHandoffForm(sap)), false, "Review & handoff");
+        AddTool("Tall-building code review", "Advanced", advanced, "Select Indian, US or Eurocode basis inside the studio; results remain scope-limited.", () => OpenModelStudio(sap => new TallBuildingStudioForm(sap)), false, "Review only");
         AddTool("IS 16700 stability & backstay", "Advanced", advanced, "Review IS 16700 overall stability, overturning/sliding and backstay upper/lower-bound transfer plans.", OpenIsTallWorkflow, false, "Review only");
         AddTool("Construction sequence", "Advanced", advanced, "Build and inspect pours, finishes and occupancy calendar.", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 18)));
         AddTool("Staged setup writes (native NOT CHECKED)", "Advanced", advanced, "Existing reviewed staged setup creation; native assignments not qualified.", () => OpenLiveForm(sap => new StagedConstructionForm(sap)), scope: "Setup review");
@@ -319,7 +341,7 @@ public partial class FluentHubWindow : Window
             button.Click += (_, _) => { selected = route; picker.DialogResult = System.Windows.Forms.DialogResult.OK; };
             list.Controls.Add(button);
         }
-        Choice("Wind design studio", () => OpenWinForm(new WindStudioForm(_sapModel)));
+        Choice("Wind design studio", () => OpenModelStudio(sap => new WindStudioForm(sap)));
         Choice("Static storey forces", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 12)), true);
         Choice("Legacy JSON batch runner", () => OpenClassicWorkspace("Wind Automation"), true);
         picker.Controls.Add(list);
@@ -364,47 +386,54 @@ public partial class FluentHubWindow : Window
 
     private void OpenLoadingDiagrams() => OpenLiveForm(sap => new LoadingDiagramStudioForm(sap));
 
-    private void OpenReportComposer() => OpenWinForm(new ReportComposerForm(_sapModel, KpiModelName.Text));
+    private void OpenReportComposer() => OpenModelStudio(sap => new ReportComposerForm(sap, KpiModelName.Text));
+
+    private bool PickModel(IntPtr owner, bool reopening, out EtabsInstanceDiscovery.AttachedEtabsConnection? next)
+    {
+        next = null;
+        using var picker = new ModelSwitcherDialog(_attachedPid, EtabsInstanceDiscovery.IsHostedInsideEtabsProcess());
+        if (LegacyDialogPresentation.Show(picker, owner, ThemeToggle.IsChecked == true) != System.Windows.Forms.DialogResult.OK)
+            return false;
+        if (!picker.SwitchToOffline && picker.SelectedTarget == null) return false;
+        if (reopening)
+        {
+            string destination = picker.SwitchToOffline ? "return to the offline hub" :
+                $"reopen this tool on {picker.SelectedTarget!.DisplayModel} (PID {picker.SelectedTarget.Pid})";
+            var answer = MessageBox.Show($"Switch the hub and {destination}? Unsaved entries in this tool will close. " +
+                "Report captures stay with their original model. No ETABS file will be closed.",
+                "Switch model", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return false;
+        }
+        if (!picker.SwitchToOffline) next = EtabsInstanceDiscovery.AttachToSelection(picker.SelectedTarget!);
+        return true;
+    }
+
+    private void UseConnection(EtabsInstanceDiscovery.AttachedEtabsConnection? next)
+    {
+        ReleaseOwnedEtabsApp();
+        _ownedEtabsApp = next?.App;
+        _sapModel = next?.Model;
+        _attachedPid = next?.Pid ?? 0;
+        _attachedVersion = next?.VersionText ?? "";
+        _aliveTimer.IsEnabled = next != null;
+        RefreshModelTelemetry();
+    }
 
     private void SwitchModel()
     {
         _modalOpen = true;
         try
         {
-            using var dlg = new ModelSwitcherDialog(_attachedPid, EtabsInstanceDiscovery.IsHostedInsideEtabsProcess());
-            if (LegacyDialogPresentation.Show(dlg, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true) != System.Windows.Forms.DialogResult.OK)
-                return;
-
-            if (dlg.SwitchToOffline)
-            {
-                ReleaseOwnedEtabsApp();
-                _sapModel = null;
-                _aliveTimer.Stop();
-                RefreshModelTelemetry();
-                return;
-            }
-
-            if (dlg.SelectedTarget is { } target)
-            {
-                var conn = EtabsInstanceDiscovery.AttachToPid(target.Pid, target.Started);
-                ReleaseOwnedEtabsApp();
-                _ownedEtabsApp = conn.App;
-                _sapModel = conn.Model;
-                _attachedPid = conn.Pid;
-                _attachedVersion = conn.VersionText;
-                RefreshModelTelemetry();
-                if (!_aliveTimer.IsEnabled) _aliveTimer.Start();
-            }
+            if (PickModel(new System.Windows.Interop.WindowInteropHelper(this).Handle, false, out var next))
+                UseConnection(next);
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, $"Could not switch ETABS model:\r\n{ex.Message}", "Change model", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        finally
-        {
-            _modalOpen = false;
-        }
+        finally { _modalOpen = false; }
     }
+
     private void AddTool(string title, string category, Color accent, string description, Action launch, bool needsModel = true, string scope = "Native review")
     {
         var borderStrip = new Border
@@ -444,6 +473,7 @@ public partial class FluentHubWindow : Window
 
         var openBtn = new Button
         {
+            Tag = title,
             Content = "Open",
             HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
             Margin = new Thickness(0, 10, 0, 0),
@@ -498,6 +528,7 @@ public partial class FluentHubWindow : Window
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(open, true);
             open.ToolTip = open.IsEnabled ? "Open workflow; result validity is checked in the studio" : "Connect to an ETABS model first";
         }
+        RefreshNextSeismic();
         SectionTitle.Text = home ? "Model dashboard" : _activeCategory;
         HomeDashboard.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         SearchPanel.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
@@ -518,15 +549,70 @@ public partial class FluentHubWindow : Window
     {
         if (_sapModel == null)
             throw new InvalidOperationException("Connect EtabsHelper to a live ETABS model first to use this studio.");
+        OpenModelStudio(model => factory(model!));
+    }
+
+    // The hub displays one modal studio at a time. Rebuild that studio on a confirmed switch.
+    private void OpenModelStudio(Func<cSapModel?, System.Windows.Forms.Form> factory)
+    {
         _modalOpen = true;
         try
         {
-            using var form = factory(_sapModel);
-            LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+            while (true)
+            {
+                EtabsInstanceDiscovery.AttachedEtabsConnection? next = null;
+                bool requested = false;
+                using (var form = factory(_sapModel))
+                {
+                    form.Controls.OfType<ToolModelPickerBar>().FirstOrDefault()?.UseHubPid(_attachedPid);
+                    AddModelSwitch(form, () =>
+                    {
+                        try
+                        {
+                            if (!PickModel(form.Handle, true, out next)) return;
+                            requested = true;
+                            form.DialogResult = System.Windows.Forms.DialogResult.Retry;
+                        }
+                        catch (Exception e)
+                        {
+                            System.Windows.Forms.MessageBox.Show(form, e.Message, "Change model",
+                                System.Windows.Forms.MessageBoxButtons.OK, System.Windows.Forms.MessageBoxIcon.Warning);
+                        }
+                    });
+                    var result = LegacyDialogPresentation.Show(form, new System.Windows.Interop.WindowInteropHelper(this).Handle, ThemeToggle.IsChecked == true);
+                    if (!requested || result != System.Windows.Forms.DialogResult.Retry)
+                    {
+                        if (next?.App != null && Marshal.IsComObject(next.App)) Marshal.ReleaseComObject(next.App);
+                        break;
+                    }
+                }
+                UseConnection(next);
+                if (_sapModel == null) break;
+            }
         }
-        finally { _modalOpen = false; }
-        RefreshModelTelemetry();
-        RefreshReportAndBrandingSummary();
+        finally
+        {
+            _modalOpen = false;
+            RefreshModelTelemetry();
+            RefreshReportAndBrandingSummary();
+        }
+    }
+
+    internal static void AddModelSwitch(System.Windows.Forms.Form form, Action change)
+    {
+        var button = new System.Windows.Forms.Button { Text = "Switch hub model and reopen…", AutoSize = true, Name = "ReopenOnModel" };
+        button.Click += (_, _) => change();
+        UiTheme.StyleSecondaryButton(button);
+        var picker = form.Controls.OfType<ToolModelPickerBar>().FirstOrDefault();
+        if (picker?.Controls.OfType<System.Windows.Forms.FlowLayoutPanel>().FirstOrDefault() is { } row)
+            row.Controls.Add(button);
+        else
+        {
+            var bar = new System.Windows.Forms.FlowLayoutPanel { AutoSize = true, Dock = System.Windows.Forms.DockStyle.Top };
+            bar.Controls.Add(button);
+            form.Controls.Add(bar);
+            bar.SendToBack();
+        }
     }
 
     private void OpenWinForm(System.Windows.Forms.Form form)

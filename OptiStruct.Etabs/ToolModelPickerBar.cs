@@ -45,6 +45,8 @@ internal sealed class ToolModelPickerBar : Panel
         Margin = new Padding(0, 6, 0, 0)
     };
 
+    private readonly string originalWorkspace = SessionReportStore.ActiveKey;
+
     internal cSapModel? CurrentModel => _model;
     internal int CurrentPid => _pid;
     internal string CurrentModelName => _modelDisplay;
@@ -86,6 +88,7 @@ internal sealed class ToolModelPickerBar : Panel
         _model = model;
         _ownedApp = ownedApp;
         _pid = pid;
+        string path = "";
 
         if (_model == null)
         {
@@ -96,9 +99,8 @@ internal sealed class ToolModelPickerBar : Panel
         }
         else
         {
-            string file = "";
-            try { file = _model.GetModelFilename(true) ?? ""; } catch { }
-            _modelDisplay = string.IsNullOrWhiteSpace(file) ? "(Unsaved / Connected Model)" : Path.GetFileName(file);
+            try { path = _model.GetModelFilename(true) ?? ""; } catch { }
+            _modelDisplay = string.IsNullOrWhiteSpace(path) ? "(Unsaved / Connected Model)" : Path.GetFileName(path);
             _dot.ForeColor = Color.FromArgb(22, 163, 74);
             string pidText = _pid > 0 ? $" (PID {_pid})" : "";
             _lblModel.Text = $"ETABS Model: {_modelDisplay}{pidText}";
@@ -106,7 +108,18 @@ internal sealed class ToolModelPickerBar : Panel
         }
 
         if (raiseEvent)
+        {
+            var context = SessionReportStore.ModelKey(_pid, path, _model);
+            SessionReportStore.SelectWorkspace(context);
             ModelChanged?.Invoke(_model, _pid, _modelDisplay);
+        }
+    }
+
+    internal void RefreshBinding() => SetModel(_model, _pid, _ownedApp, raiseEvent: true);
+
+    internal void UseHubPid(int pid)
+    {
+        if (_model != null && _pid == 0 && pid > 0) SetModel(_model, pid, _ownedApp, raiseEvent: false);
     }
 
     private void OpenSwitcher()
@@ -123,7 +136,7 @@ internal sealed class ToolModelPickerBar : Panel
             }
             if (dlg.SelectedTarget is { } target)
             {
-                var conn = EtabsInstanceDiscovery.AttachToPid(target.Pid, target.Started);
+                var conn = EtabsInstanceDiscovery.AttachToSelection(target);
                 SetModel(conn.Model, conn.Pid, conn.App, raiseEvent: true);
             }
         }
@@ -145,7 +158,11 @@ internal sealed class ToolModelPickerBar : Panel
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) ReleaseOwnedApp();
+        if (disposing && !IsDisposed)
+        {
+            ReleaseOwnedApp();
+            SessionReportStore.SelectWorkspace(originalWorkspace);
+        }
         base.Dispose(disposing);
     }
 }

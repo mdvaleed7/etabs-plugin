@@ -102,6 +102,8 @@ internal sealed class ConfinementWallStudioForm : Form
         _modelBar.ModelChanged += (newModel, _, name) =>
         {
             _model = newModel;
+            _source = "Model changed. Previous inputs are unverified. Read this model or review the inputs again.";
+            ClearResults();
             if (_btnEtabs != null) _btnEtabs.Enabled = _model != null;
             if (_btnConnected != null) _btnConnected.Enabled = _model != null;
             _banner.Text = _model == null
