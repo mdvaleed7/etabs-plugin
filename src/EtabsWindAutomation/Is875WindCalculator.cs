@@ -51,7 +51,13 @@ public static class Is875WindCalculator
         var topTurbulence = TurbulenceIntensity(topHeight, topTerrain);
         var roughnessFactor = 2.0 * topTurbulence;
         var effectiveTurbulenceLength = EffectiveTurbulenceLength(topHeight, topTerrain);
-        var averageNormalWidth = stories.Average(s => GetNormalWidth(s, direction));
+        var totalStoryH = stories.Sum(s => s.StoryHeightM);
+        var heightWeightedNormalWidth = totalStoryH > 0.0
+            ? stories.Sum(s => GetNormalWidth(s, direction) * s.StoryHeightM) / totalStoryH
+            : stories.Average(s => GetNormalWidth(s, direction));
+        var averageNormalWidth = settings.GustFactorLevel == GustFactorLevelMode.BaseLevelZero
+            ? heightWeightedNormalWidth
+            : stories.Average(s => GetNormalWidth(s, direction));
         var freqHz = directionSettings.FirstModeFrequencyHz ?? settings.FirstModeFrequencyHz;
         var cfs = directionSettings.CrossWindForceSpectrumCoefficientCfs ?? settings.CrossWindForceSpectrumCoefficientCfs;
         if (!double.IsFinite(freqHz) || freqHz <= 0 || !double.IsFinite(settings.DampingRatioBeta) || settings.DampingRatioBeta <= 0)
@@ -62,6 +68,17 @@ public static class Is875WindCalculator
         var reducedFrequency = freqHz * effectiveTurbulenceLength / topDesignWindSpeed;
         var turbulenceSpectrum = Math.PI * reducedFrequency / Math.Pow(1.0 + 70.8 * reducedFrequency * reducedFrequency, 5.0 / 6.0);
         var resonantPeakFactor = Math.Sqrt(2.0 * Math.Log(3600.0 * freqHz));
+
+        // Exact IS 875 (Part 3):2015 Cl. 10.2 s = 0 Gust Factor G0 (base bending moment & top deflection)
+        var topPeakFactorUpwind = topTerrain < 3 ? 3.0 : 4.0;
+        var backgroundFactorBase = 1.0 / (1.0
+            + Math.Sqrt(0.26 * topHeight * topHeight + 0.46 * heightWeightedNormalWidth * heightWeightedNormalWidth)
+            / effectiveTurbulenceLength);
+        var secondOrderBase = topPeakFactorUpwind * topTurbulence * Math.Sqrt(backgroundFactorBase) / 2.0;
+        var gustFactorBaseG0 = 1.0 + roughnessFactor * Math.Sqrt(
+            topPeakFactorUpwind * topPeakFactorUpwind * backgroundFactorBase * Math.Pow(1.0 + secondOrderBase, 2.0)
+            + (1.0 * resonantPeakFactor * resonantPeakFactor * sizeReductionFactor * turbulenceSpectrum
+               / settings.DampingRatioBeta));
 
         // IS 875 (Part 3):2015 Cl. 10.3.2 — building-level cross-wind base bending moment Mc at roof height h
         var crossBaseMomentBuilding = 0.5
@@ -90,17 +107,25 @@ public static class Is875WindCalculator
                 * settings.CyclonicFactorK4;
             var pd = 0.6 * vd * vd / 1000.0;
             var turbulence = TurbulenceIntensity(z, terrain);
-            var peakFactorUpwind = terrain < 3 ? 3.0 : 4.0;
-            var averageBreadthToStory = stories.Take(i + 1).Average(s => GetNormalWidth(s, direction));
-            var heightFactor = 1.0 + Math.Pow(z / topHeight, 2.0);
-            var backgroundFactor = 1.0 / (1.0
-                + Math.Sqrt(0.26 * Math.Pow(topHeight - z, 2.0) + 0.46 * averageBreadthToStory * averageBreadthToStory)
-                / effectiveTurbulenceLength);
-            var secondOrderTurbulence = peakFactorUpwind * topTurbulence * Math.Sqrt(backgroundFactor) / 2.0;
-            var gustFactor = 1.0 + roughnessFactor * Math.Sqrt(
-                peakFactorUpwind * peakFactorUpwind * backgroundFactor * Math.Pow(1.0 + secondOrderTurbulence, 2.0)
-                + (heightFactor * resonantPeakFactor * resonantPeakFactor * sizeReductionFactor * turbulenceSpectrum
-                   / settings.DampingRatioBeta));
+            double gustFactor;
+            if (settings.GustFactorLevel == GustFactorLevelMode.BaseLevelZero)
+            {
+                gustFactor = gustFactorBaseG0;
+            }
+            else
+            {
+                var peakFactorUpwind = terrain < 3 ? 3.0 : 4.0;
+                var averageBreadthToStory = stories.Take(i + 1).Average(s => GetNormalWidth(s, direction));
+                var heightFactor = 1.0 + Math.Pow(z / topHeight, 2.0);
+                var backgroundFactor = 1.0 / (1.0
+                    + Math.Sqrt(0.26 * Math.Pow(topHeight - z, 2.0) + 0.46 * averageBreadthToStory * averageBreadthToStory)
+                    / effectiveTurbulenceLength);
+                var secondOrderTurbulence = peakFactorUpwind * topTurbulence * Math.Sqrt(backgroundFactor) / 2.0;
+                gustFactor = 1.0 + roughnessFactor * Math.Sqrt(
+                    peakFactorUpwind * peakFactorUpwind * backgroundFactor * Math.Pow(1.0 + secondOrderTurbulence, 2.0)
+                    + (heightFactor * resonantPeakFactor * resonantPeakFactor * sizeReductionFactor * turbulenceSpectrum
+                       / settings.DampingRatioBeta));
+            }
 
             var effectiveAreaHeight = i == 0
                 ? story.StoryHeightM / 2.0
@@ -168,7 +193,7 @@ public static class Is875WindCalculator
         return coefficient * Math.Pow(topHeightM / 10.0, 0.25);
     }
 
-    // IS 875 (Part 3):2015 Table 33 lower height clamp: 10 m for Cat 1-3, 30 m for Cat 4
+    // IS 875 (Part 3):2015 Cl. 6.3.2.1 / lower-zone height clamp: 10 m for Cat 1-3, 30 m for Cat 4
     // Prevents non-physical / negative ln(z/z0) values when z <= z0 (e.g., z <= 2 m in Terrain Cat 4).
     private static double EffectiveHeight(double heightM, int terrainCategory)
     {

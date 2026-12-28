@@ -48,6 +48,9 @@ internal sealed class WindStudioForm : Form
 
     // Tab 2: Storeys & Wind Base
     private readonly NumericUpDown _numBaseElev = Num(0, -100, 500, 2);
+    private readonly ComboBox _cmbDepthMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 235 };
+    private readonly ComboBox _cmbAcrossSection = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 215 };
+    private readonly CheckBox _chkAutoZones = new() { Text = "Auto-detect podium/tower setback zones (<75% area drop)", Checked = true, AutoSize = true };
     private readonly DataTable _storyTable = CreateStorySchema();
     private readonly DataGridView _storyGrid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = true, AllowUserToDeleteRows = true, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
 
@@ -57,8 +60,9 @@ internal sealed class WindStudioForm : Form
     private readonly NumericUpDown _numDesTx = Num(2.65m, 0.05m, 20m, 3), _numDesTy = Num(2.25m, 0.05m, 20m, 3);
     private readonly NumericUpDown _numSvcTx = Num(2.25m, 0.05m, 20m, 3), _numSvcTy = Num(1.90m, 0.05m, 20m, 3);
     private readonly ComboBox _cmbKMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
-    private readonly ComboBox _cmbGustMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290 };
+    private readonly ComboBox _cmbGustMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 310 };
     private readonly CheckBox _chkAlwaysGust = new() { Text = "Always evaluate Gust Factor (even if H/b_min <= 5 & fa >= 1 Hz)", Checked = true, AutoSize = true };
+    private readonly CheckBox _chkTopZoneMass = new() { Text = "Use top setback zone m0 for across-wind acceleration (excludes podium mass)", Checked = true, AutoSize = true };
     private readonly NumericUpDown _numCfsOvrX = Num(0, 0, 1, 5), _numCfsOvrY = Num(0, 0, 1, 5);
     private readonly ComboBox _cmbAccelUse = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 270 };
     private readonly NumericUpDown _numAccelLim = Num(0.18m, 0.05m, 1.0m, 3), _numBetaAcc = Num(0.011m, 0.002m, 0.1m, 4);
@@ -74,9 +78,14 @@ internal sealed class WindStudioForm : Form
     private readonly WindProfileChartControl _chart = new() { Dock = DockStyle.Fill };
 
     // Tab 5: Apply to ETABS
-    private readonly ComboBox _cmbPushRp = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
-    private readonly TextBox _txtPrefix = new() { Width = 90, PlaceholderText = "Auto" };
-    private readonly CheckBox _chkPushCombos = new() { Text = "Create IS 875 Cl. 10.4 along + across combinations (1.0 AL + 0.8 AC / 0.8 AL + 1.0 AC)", Checked = true, AutoSize = true };
+    private readonly ComboBox _cmbPushRp = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    private readonly TextBox _txtPrefix = new() { Width = 76, PlaceholderText = "Auto" };
+    private readonly ComboBox _cmbApplyMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230 };
+    private readonly ComboBox _cmbComboMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
+    private readonly CheckBox _chkPushCombos = new() { Text = "Create along + across wind combinations", Checked = true, AutoSize = true };
+    private readonly CheckBox _chkGravityCombos = new() { Text = "Add IS 456 ULS/SLS gravity+wind combos", Checked = false, AutoSize = true };
+    private readonly TextBox _txtDeadCases = new() { Width = 95, Text = "DEAD" };
+    private readonly TextBox _txtLiveCases = new() { Width = 95, Text = "LIVE" };
     private readonly DataGridView _pushPreviewGrid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
     private readonly TextBox _pushLog = new() { Dock = DockStyle.Bottom, Height = 110, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 8.5f), BackColor = Color.FromArgb(22, 27, 34), ForeColor = Color.FromArgb(205, 214, 224) };
     private readonly Button _btnApplyEtabs = MakeBtn("Apply Previewed Wind Loads to ETABS…", Color.FromArgb(165, 42, 42), Color.White);
@@ -199,12 +208,38 @@ internal sealed class WindStudioForm : Form
         _cmbKMode.SelectedIndex = 0;
 
         _cmbGustMode.Items.AddRange([
-            "Envelope max(G0*Fm, dVs) — Recommended",
-            "Base Gust Factor G0 (G0 * Fm)",
+            "Envelope max(G0*Fm, dVs) — Conservative",
+            "Base Gust Factor G0 (G0 * Fm, Cl. 10.2 s=0)",
             "Incremental Storey Shear (Vs_i - Vs_i+1)",
-            "Per-Storey G(s) * Fm"
+            "Per-Storey G(s) * Fm",
+            "Zoned Cut-Level G(s_zone) * Fm (Podium/Tower)"
         ]);
         _cmbGustMode.SelectedIndex = 0;
+
+        _cmbDepthMode.Items.AddRange([
+            "Bounding Box Depth d (Lx / Ly)",
+            "Equivalent Slab Depth min(d, Area/b)"
+        ]);
+        _cmbDepthMode.SelectedIndex = 0;
+
+        _cmbAcrossSection.Items.AddRange([
+            "Top Storey (b, d)",
+            "Top Setback Zone Average",
+            "Full Height Average (b0h, d0h)"
+        ]);
+        _cmbAcrossSection.SelectedIndex = 0;
+
+        _cmbApplyMode.Items.AddRange([
+            "Diaphragm User Loads (Recommended)",
+            "Equal Joint Loads (Legacy)"
+        ]);
+        _cmbApplyMode.SelectedIndex = 0;
+
+        _cmbComboMode.Items.AddRange([
+            "IS 875 Cl. 10.4 Full 100% (1.0 AL ± 1.0 AC, 4Q)",
+            "Companion 80% (1.0 AL + 0.8 AC / 0.8 + 1.0)"
+        ]);
+        _cmbComboMode.SelectedIndex = 0;
 
         _cmbAccelUse.Items.AddRange(["Residential (IS 16700 Table 3: 0.18 m/s²)", "Mercantile (IS 16700 Table 3: 0.25 m/s²)", "Custom Limit"]);
         _cmbAccelUse.SelectedIndex = 0;
@@ -327,9 +362,13 @@ internal sealed class WindStudioForm : Form
     {
         var tab = new TabPage("2. Storeys & Wind Base") { Padding = new Padding(10) };
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 8) };
-        bar.Controls.Add(new Label { Text = "Wind Base Elevation (m, storeys below are excluded as basements):", AutoSize = true, Margin = new Padding(2, 6, 4, 2) });
+        bar.Controls.Add(new Label { Text = "Wind Base Elev (m):", AutoSize = true, Margin = new Padding(2, 6, 4, 2) });
         bar.Controls.Add(_numBaseElev);
-        bar.Controls.Add(new Label { Text = "   Leave Cf X / Cf Y / TC X / TC Y blank (or 0) for automatic IS 875 Fig. 4 & terrain calculation.", AutoSize = true, Margin = new Padding(8, 6, 2, 2), ForeColor = Color.DimGray });
+        bar.Controls.Add(new Label { Text = "  Plan Depth:", AutoSize = true, Margin = new Padding(8, 6, 4, 2) });
+        bar.Controls.Add(_cmbDepthMode);
+        bar.Controls.Add(new Label { Text = "  Across Section:", AutoSize = true, Margin = new Padding(8, 6, 4, 2) });
+        bar.Controls.Add(_cmbAcrossSection);
+        bar.Controls.Add(_chkAutoZones);
 
         _storyGrid.DataSource = _storyTable;
         tab.Controls.Add(_storyGrid);
@@ -364,6 +403,7 @@ internal sealed class WindStudioForm : Form
         AddPair("Cl. 9.1 Sensitivity Option:", _chkAlwaysGust, "Comfort Class (IS 16700 Table 3):", _cmbAccelUse);
         AddPair("Peak Acceleration Limit (m/s²):", _numAccelLim, "Acceleration Damping beta (Cl. 10.2.1):", _numBetaAcc);
         AddPair("ETABS Mean Top Disp X (m, 0=est):", _numMeanDispX, "ETABS Mean Top Disp Y (m, 0=est):", _numMeanDispY);
+        AddPair("Podium/Tower Acceleration Mass m0:", _chkTopZoneMass, "", new Label { AutoSize = true });
 
         tab.Controls.Add(grid);
         return tab;
@@ -450,15 +490,28 @@ internal sealed class WindStudioForm : Form
 
         _cmbPushRp.SelectedIndexChanged += (_, _) => RefreshPushPreview();
         _txtPrefix.TextChanged += (_, _) => RefreshPushPreview();
+        _cmbApplyMode.SelectedIndexChanged += (_, _) => RefreshPushPreview();
+        _cmbComboMode.SelectedIndexChanged += (_, _) => RefreshPushPreview();
         _chkPushCombos.CheckedChanged += (_, _) => RefreshPushPreview();
+        _chkGravityCombos.CheckedChanged += (_, _) => RefreshPushPreview();
+        _txtDeadCases.TextChanged += (_, _) => RefreshPushPreview();
+        _txtLiveCases.TextChanged += (_, _) => RefreshPushPreview();
         btnPreview.Click += (_, _) => RefreshPushPreview();
         _btnApplyEtabs.Click += (_, _) => ApplyWindLoadsToEtabs();
 
-        bar.Controls.Add(new Label { Text = "Return period to push:", AutoSize = true, Margin = new Padding(2, 6, 4, 2) });
+        bar.Controls.Add(new Label { Text = "Return period:", AutoSize = true, Margin = new Padding(2, 6, 4, 2) });
         bar.Controls.Add(_cmbPushRp);
-        bar.Controls.Add(new Label { Text = "Pattern prefix:", AutoSize = true, Margin = new Padding(8, 6, 4, 2) });
+        bar.Controls.Add(new Label { Text = "Prefix:", AutoSize = true, Margin = new Padding(6, 6, 4, 2) });
         bar.Controls.Add(_txtPrefix);
+        bar.Controls.Add(new Label { Text = "Write mode:", AutoSize = true, Margin = new Padding(6, 6, 4, 2) });
+        bar.Controls.Add(_cmbApplyMode);
         bar.Controls.Add(_chkPushCombos);
+        bar.Controls.Add(_cmbComboMode);
+        bar.Controls.Add(_chkGravityCombos);
+        bar.Controls.Add(new Label { Text = "DL:", AutoSize = true, Margin = new Padding(6, 6, 2, 2) });
+        bar.Controls.Add(_txtDeadCases);
+        bar.Controls.Add(new Label { Text = "LL:", AutoSize = true, Margin = new Padding(4, 6, 2, 2) });
+        bar.Controls.Add(_txtLiveCases);
         bar.Controls.Add(btnPreview);
         bar.Controls.Add(_btnApplyEtabs);
 
@@ -517,7 +570,9 @@ internal sealed class WindStudioForm : Form
                 ToNullableDouble(r["Cf X Ovr"]),
                 ToNullableDouble(r["Cf Y Ovr"]),
                 ToNullableInt(r["TC X Ovr"]),
-                ToNullableInt(r["TC Y Ovr"])));
+                ToNullableInt(r["TC Y Ovr"]),
+                Math.Max(0.0, ToDouble(r["Slab Area (m²)"], 0)),
+                Convert.ToString(r["Diaphragm"])?.Trim()));
         }
 
         return new WindStudioInput
@@ -552,6 +607,10 @@ internal sealed class WindStudioForm : Form
             ModeShapeExponentK = Is875CodeTables.ModeExponentPresets[Math.Max(0, _cmbKMode.SelectedIndex)].Value,
             GustMode = (GustForceDistributionMode)Math.Max(0, _cmbGustMode.SelectedIndex),
             AlwaysUseGustFactor = _chkAlwaysGust.Checked,
+            DepthMode = (WindDepthMode)Math.Max(0, _cmbDepthMode.SelectedIndex),
+            AcrossSectionMode = (WindAcrossSectionMode)Math.Max(0, _cmbAcrossSection.SelectedIndex),
+            AutoDetectSetbackZones = _chkAutoZones.Checked,
+            UseTopZoneMassForAcceleration = _chkTopZoneMass.Checked,
             CfsOverrideX = _numCfsOvrX.Value > 0 ? (double)_numCfsOvrX.Value : null,
             CfsOverrideY = _numCfsOvrY.Value > 0 ? (double)_numCfsOvrY.Value : null,
             AccelLimitMps2 = (double)_numAccelLim.Value,
@@ -684,10 +743,12 @@ internal sealed class WindStudioForm : Form
                 sb.AppendLine($"    k1={d.K1:F4} ({d.K1Source}), k3={d.K3:F3}, k4={d.K4:F2}, IF={d.InterferenceIF:F2}");
                 sb.AppendLine($"    Vh={d.TopHourlyVhMps:F2} m/s, ph={d.TopHourlyPhPa:F1} Pa, Ih={d.TopTurbulenceIh:F4}, r={d.RoughnessFactorR:F4}, Lh={d.LengthScaleLhM:F1} m, b0h={d.AvgBreadthB0hM:F2} m");
                 sb.AppendLine($"    G0={d.GustBaseG0:F4}, Gtop={d.GustTopG:F4}, Along Base Shear={d.BaseShearAlongKN:F2} kN, Overturning M={d.OverturningAlongKNm:F1} kNm (Static V={d.BaseShearStaticKN:F2} kN, Friction={d.FrictionTotalKN:F2} kN)");
-                sb.AppendLine($"    Across-Wind: Vr={d.ReducedVelocityVr:F3}, I(2h/3)={d.Turbulence2hOver3:F4}, CfsAuto={d.CfsAuto:G5}, CfsUsed={d.CfsUsed:G5}, Mc={d.CrossBaseMomentMcKNm:F1} kNm, Sum(z*Fc)={d.OverturningAcrossCheckKNm:F1} kNm, Across Base Shear={d.BaseShearAcrossKN:F2} kN");
+                sb.AppendLine($"    Across-Wind: {d.AcrossSectionNote} | Vr={d.ReducedVelocityVr:F3}, I(2h/3)={d.Turbulence2hOver3:F4}, CfsAuto={d.CfsAuto:G5}, CfsUsed={d.CfsUsed:G5}, Mc={d.CrossBaseMomentMcKNm:F1} kNm, Sum(z*Fc)={d.OverturningAcrossCheckKNm:F1} kNm, Across Base Shear={d.BaseShearAcrossKN:F2} kN");
+                if (d.AppliedZones is { Count: > 0 })
+                    sb.AppendLine($"    Setback Zones ({d.AppliedZones.Count}): " + string.Join(", ", d.AppliedZones.Select((z, idx) => $"Z{idx + 1}[S{z.FromStorey1Based}..S{z.ToStorey1Based}, base={z.BaseStorey1Based}]")));
                 foreach (string step in d.CfsTrace) sb.AppendLine($"      Cfs step: {step}");
                 if (d.HasMassData)
-                    sb.AppendLine($"    Peak Accel (beta={_lastReport.Input.AccelDampingBeta:F4}): m0={d.LinearMassM0KgPerM:F0} kg/m, M*={d.ModalMassMStarKg:F0} kg, x_mean={d.MeanTopDispM * 1000:F2} mm -> a_along={d.AccelAlongMps2:F4}, a_across={d.AccelAcrossMps2:F4}, a_comb={d.AccelCombinedMps2:F4} vs {d.AccelLimitMps2:F3} m/s² [{(d.AccelPassed ? "PASS" : "FAIL")}]");
+                    sb.AppendLine($"    Peak Accel (beta={_lastReport.Input.AccelDampingBeta:F4}, {d.LinearMassM0Note}): m0={d.LinearMassM0KgPerM:F0} kg/m, M*={d.ModalMassMStarKg:F0} kg, x_mean={d.MeanTopDispM * 1000:F2} mm -> a_along={d.AccelAlongMps2:F4}, a_across={d.AccelAcrossMps2:F4}, a_comb={d.AccelCombinedMps2:F4} vs {d.AccelLimitMps2:F3} m/s² [{(d.AccelPassed ? "PASS" : "FAIL")}]");
                 foreach (string w in d.Warnings) sb.AppendLine("    WARNING: " + w);
             }
             sb.AppendLine();
@@ -766,8 +827,28 @@ internal sealed class WindStudioForm : Form
                 if (lx < 1 || ly < 1)
                     throw new InvalidDataException($"Cannot infer a width of at least 1 m in both directions at {floors[i].Name}.");
                 double massT = storyMassTonnes.GetValueOrDefault(floors[i].Name, 0.0);
+                // Best-effort read of primary floor diaphragm on this storey (read-only)
+                string diaph = "";
+                try
+                {
+                    int aCount = 0;
+                    string[] aNames = [];
+                    if (_model.AreaObj.GetNameListOnStory(floors[i].Name, ref aCount, ref aNames) == 0 && aNames != null)
+                    {
+                        var dCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string aid in aNames)
+                        {
+                            string dName = "";
+                            if (_model.AreaObj.GetDiaphragm(aid, ref dName) == 0 &&
+                                !string.IsNullOrWhiteSpace(dName) && !dName.Equals("None", StringComparison.OrdinalIgnoreCase))
+                                dCounts[dName] = dCounts.GetValueOrDefault(dName) + 1;
+                        }
+                        diaph = dCounts.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? "";
+                    }
+                }
+                catch { }
                 _storyTable.Rows.Add(floors[i].Name, Math.Round(floors[i].ElevationM, 3), Math.Round(heightM, 3),
-                    Math.Round(lx, 2), Math.Round(ly, 2), Math.Round(massT, 1), true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+                    Math.Round(lx, 2), Math.Round(ly, 2), Math.Round(lx * ly, 1), diaph, Math.Round(massT, 1), true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
             }
 
             _numBaseElev.Value = (decimal)Math.Clamp(Math.Round(baseZ, 2), -100, 500);
@@ -865,20 +946,27 @@ internal sealed class WindStudioForm : Form
             t.Columns.Add(column);
         try
         {
-            var plan = rp.Plan(prefix, _chkPushCombos.Checked);
+            var comboMode = _cmbComboMode.SelectedIndex == 0
+                ? WindCombinationRuleMode.Is875Clause10_4Full100
+                : WindCombinationRuleMode.Companion80Percent;
+            var dlCases = _txtDeadCases.Text.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var llCases = _txtLiveCases.Text.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var plan = rp.Plan(prefix, _chkPushCombos.Checked, comboMode, _chkGravityCombos.Checked, dlCases, llCases);
+            var applyMode = (WindLoadApplicationMode)Math.Max(0, _cmbApplyMode.SelectedIndex);
             foreach (var p in plan.Patterns)
                 t.Rows.Add(p.Name, "Wind + linear case", $"Global {(p.GlobalX ? "X" : "Y")}",
                     p.Source.Stories.Sum(p.Force).ToString("F2", CultureInfo.InvariantCulture),
-                    $"Wind {p.Source.Direction} {(p.Across ? "across" : "along")}");
+                    $"Wind {p.Source.Direction} {(p.Across ? "across" : "along")} ({(applyMode == WindLoadApplicationMode.DiaphragmUserLoads ? "Diaphragm User Loads" : "Equal Joints")})");
             foreach (var combo in plan.Combinations)
                 t.Rows.Add(combo.Name, "Linear combination",
-                    string.Join(" + ", combo.Terms.Select(term => $"{term.ScaleFactor} × {term.CaseName}")), "-", "Along and across");
+                    string.Join(" + ", combo.Terms.Select(term => $"{term.ScaleFactor} × {term.CaseName}")), "-",
+                    comboMode == WindCombinationRuleMode.Is875Clause10_4Full100 ? "IS 875 Cl. 10.4 (100%+100%)" : "Companion 80%");
             _preview = plan;
             _pushPreviewGrid.DataSource = t;
             _btnApplyEtabs.Enabled = _model != null && !string.IsNullOrWhiteSpace(_sourceFile) && Path.IsPathFullyQualified(_sourceFile);
             _pushLog.Text = _sourceFile == null
                 ? "Offline preview. Click 'Read Model & Periods from ETABS' in the top bar before applying wind loads."
-                : $"Target {_sourceFile}. New names only. Each storey force is shared equally by all its joints. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify.";
+                : $"Target {_sourceFile}. New names only. Mode: {(applyMode == WindLoadApplicationMode.DiaphragmUserLoads ? "Native ETABS Diaphragm User Loads (with centroidal fallback & readback)" : "Equal joint share (legacy)")}. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify.";
         }
         catch (ArgumentException ex) { _pushLog.Text = ex.Message; }
     }
@@ -894,17 +982,20 @@ internal sealed class WindStudioForm : Form
                 throw new InvalidOperationException("Calculate and review the requested wind patterns first.");
             if (JsonSerializer.Serialize(entered) != JsonSerializer.Serialize(_lastReport.Input))
                 throw new InvalidOperationException("Inputs changed. Calculate again.");
+            var applyMode = (WindLoadApplicationMode)Math.Max(0, _cmbApplyMode.SelectedIndex);
+            string modeNote = applyMode == WindLoadApplicationMode.DiaphragmUserLoads
+                ? "Storey forces will be written as native ETABS Diaphragm User Loads (or centroidal diaphragm joint loads if a floor lacks a diaphragm) and independently read back."
+                : "Every joint on a storey receives an equal share (legacy mode).";
             if (MessageBox.Show(this,
                 $"Create {plan.Patterns.Length} wind patterns and linear cases and {plan.Combinations.Length} combinations in {_sourceFile}?\r\n" +
-                "Every joint on a storey receives an equal share. Check diaphragm connectivity, eccentricities and input warnings. " +
-                "Use a backup. Partial changes can remain if ETABS rejects a write.",
+                $"{modeNote} Check diaphragm connectivity, eccentricities and input warnings. Use a backup.",
                 "Confirm ETABS Wind Load Write", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 
             UseWaitCursor = true;
             var log = new StringBuilder();
             var applier = new EtabsLoadApplier(_model, log);
-            applier.ApplyStudio(_sourceFile, _lastReport.Input.BaseElevationM, plan.Patterns, plan.Combinations);
+            applier.ApplyStudio(_sourceFile, _lastReport.Input.BaseElevationM, plan.Patterns, plan.Combinations, applyMode);
             _pushLog.Text = log.ToString();
             MessageBox.Show(this, "Wind loads applied. Verify in ETABS before rerunning analysis.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
@@ -981,7 +1072,9 @@ internal sealed class WindStudioForm : Form
             _numSvcTy.Value = (decimal)Math.Clamp(inp.ServiceTySec, 0.05, 20);
             _storyTable.Rows.Clear();
             foreach (var s in inp.Stories)
-                _storyTable.Rows.Add(s.Name, s.ElevationM, s.StoryHeightM, s.WidthXM, s.WidthYM, s.MassTonnes, s.ApplyLoad,
+                _storyTable.Rows.Add(s.Name, s.ElevationM, s.StoryHeightM, s.WidthXM, s.WidthYM,
+                    s.SlabAreaM2 > 0 ? s.SlabAreaM2 : Math.Round(s.WidthXM * s.WidthYM, 1), s.DiaphragmName ?? "",
+                    s.MassTonnes, s.ApplyLoad,
                     (object?)s.CfXOverride ?? DBNull.Value, (object?)s.CfYOverride ?? DBNull.Value,
                     (object?)s.TerrainXOverride ?? DBNull.Value, (object?)s.TerrainYOverride ?? DBNull.Value);
             Recalculate(switchToResults: true);
@@ -1012,6 +1105,8 @@ internal sealed class WindStudioForm : Form
         t.Columns.Add("Height (m)", typeof(double));
         t.Columns.Add("Width X (m)", typeof(double));
         t.Columns.Add("Width Y (m)", typeof(double));
+        t.Columns.Add("Slab Area (m²)", typeof(double));
+        t.Columns.Add("Diaphragm", typeof(string));
         t.Columns.Add("Mass (t)", typeof(double));
         t.Columns.Add("Apply", typeof(bool));
         t.Columns.Add("Cf X Ovr", typeof(double));
@@ -1038,7 +1133,7 @@ internal sealed class WindStudioForm : Form
             double wx = i <= 3 ? 36.0 : 28.0; // 3-storey podium + 27-storey tower setback
             double wy = i <= 3 ? 30.0 : 22.0;
             double mass = i <= 3 ? 1150.0 : 720.0;
-            _storyTable.Rows.Add($"L{i:00}", Math.Round(elev, 2), h, wx, wy, mass, true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
+            _storyTable.Rows.Add($"L{i:00}", Math.Round(elev, 2), h, wx, wy, Math.Round(wx * wy, 1), "D1", mass, true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
         }
         _numBaseElev.Value = 0;
     }

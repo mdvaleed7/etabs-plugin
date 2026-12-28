@@ -6,6 +6,18 @@ public enum WindDirection
     Y
 }
 
+/// <summary>
+/// IS 875 (Part 3):2015 Cl. 10.2 gust-factor cut-level mode:
+///   • StoryHeightZ: evaluates G(s = z) story-by-story (legacy default for existing fixture parity).
+///   • BaseLevelZero: exact Cl. 10.2 s = 0 mode ("For calculation of base bending moment and deflection
+///     at the top of the building/structure s should be taken as zero", so Hs = 1.0 and Bs uses s = 0..h).
+/// </summary>
+public enum GustFactorLevelMode
+{
+    StoryHeightZ,
+    BaseLevelZero
+}
+
 public sealed record DirectionSettings
 {
     public double DragForceCoefficientCf { get; init; } = 1.2;
@@ -94,6 +106,7 @@ public sealed record WindSettings
     public double DampingRatioBeta { get; init; } = 0.02;
     public double ModeShapeExponentK { get; init; } = 1.0;
     public double CrossWindForceSpectrumCoefficientCfs { get; init; } = 0.0008;
+    public GustFactorLevelMode GustFactorLevel { get; init; } = GustFactorLevelMode.StoryHeightZ;
     public DirectionSettings XDirection { get; init; } = new() { DragForceCoefficientCf = 1.2 };
     public DirectionSettings YDirection { get; init; } = new() { DragForceCoefficientCf = 1.4 };
     public ModelGeometrySettings ModelGeometry { get; init; } = new();

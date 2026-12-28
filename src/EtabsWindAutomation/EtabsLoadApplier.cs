@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using ETABSv1;
 
@@ -56,10 +57,31 @@ public sealed class EtabsLoadApplier
         _log.AppendLine($"Created {name} with zero self weight and case factor 1.");
     }
 
-    internal void ApplyStudio(string file, double windBase, WindReturnPeriodResult.Pattern[] patterns, LoadCombinationRule[] combinations)
+    internal void ApplyStudio(
+        string file,
+        double windBase,
+        WindReturnPeriodResult.Pattern[] patterns,
+        LoadCombinationRule[] combinations,
+        WindLoadApplicationMode mode = WindLoadApplicationMode.EqualJointLoads)
     {
         CheckTarget(file);
         ReserveNames(patterns.Select(p => p.Name).Concat(combinations.Select(c => c.Name)));
+
+        if (mode == WindLoadApplicationMode.DiaphragmUserLoads)
+        {
+            ApplyStudioDiaphragmUserLoads(file, windBase, patterns, combinations);
+            return;
+        }
+
+        ApplyStudioEqualJointLoads(file, windBase, patterns, combinations);
+    }
+
+    private void ApplyStudioEqualJointLoads(
+        string file,
+        double windBase,
+        WindReturnPeriodResult.Pattern[] patterns,
+        LoadCombinationRule[] combinations)
+    {
         var joints = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
         var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pattern in patterns)
@@ -95,23 +117,7 @@ public sealed class EtabsLoadApplier
                     var ids = joints[row.StoryName];
                     double force = pattern.Force(row) / ids.Length;
                     foreach (string id in ids)
-                    {
-                        double[] values = [pattern.GlobalX ? force : 0, pattern.GlobalX ? 0 : force, 0, 0, 0, 0];
-                        EtabsApi.Check(_sapModel.PointObj.SetLoadForce(id, pattern.Name, ref values, false, "Global", eItemType.Objects),
-                            $"Assign {pattern.Name} on {row.StoryName}, joint {id}");
-                        int nRead = 0;
-                        string[] pts = [], pats = [], csys = [];
-                        int[] steps = [];
-                        double[] f1 = [], f2 = [], f3 = [], m1 = [], m2 = [], m3 = [];
-                        EtabsApi.Check(_sapModel.PointObj.GetLoadForce(id, ref nRead, ref pts, ref pats, ref steps, ref csys,
-                            ref f1, ref f2, ref f3, ref m1, ref m2, ref m3, eItemType.Objects),
-                            $"Read back {pattern.Name} on {row.StoryName}, joint {id}");
-                        int idx = Array.FindIndex(pats ?? [], p => string.Equals(p, pattern.Name, StringComparison.OrdinalIgnoreCase));
-                        if (idx < 0 || idx >= nRead || !string.Equals(csys[idx], "Global", StringComparison.OrdinalIgnoreCase) ||
-                            Math.Abs(f1[idx] - values[0]) > 1e-6 * Math.Max(1.0, Math.Abs(values[0])) ||
-                            Math.Abs(f2[idx] - values[1]) > 1e-6 * Math.Max(1.0, Math.Abs(values[1])))
-                            throw new InvalidOperationException($"Wind force readback mismatch on {row.StoryName}, joint {id}, pattern {pattern.Name}.");
-                    }
+                        SetAndVerifyPointWindForce(id, pattern.Name, pattern.GlobalX ? force : 0.0, pattern.GlobalX ? 0.0 : force, row.StoryName);
                     _log.AppendLine($"Verified {ids.Length} joint force(s) for {pattern.Name} on {row.StoryName} (total {pattern.Force(row):F2} kN).");
                 }
             }
@@ -123,6 +129,405 @@ public sealed class EtabsLoadApplier
         {
             throw new InvalidOperationException($"Check partial wind writes before retrying. {ex.Message}", ex);
         }
+    }
+
+    private void ApplyStudioDiaphragmUserLoads(
+        string file,
+        double windBase,
+        WindReturnPeriodResult.Pattern[] patterns,
+        LoadCombinationRule[] combinations)
+    {
+        // Validate levels and discover storey diaphragm & centroidal point map
+        var storyDiaphragms = new Dictionary<string, (string Diaphragm, double Cx, double Cy, string CentroidJoint)>(StringComparer.OrdinalIgnoreCase);
+        var activeStories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pattern in patterns)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in pattern.Source.Stories)
+            {
+                if (!seen.Add(row.StoryName) || !double.IsFinite(pattern.Force(row)))
+                    throw new InvalidOperationException($"Check the force and storey name for {row.StoryName}.");
+                if (pattern.Force(row) == 0) continue;
+                activeStories.Add(row.StoryName);
+                if (storyDiaphragms.ContainsKey(row.StoryName)) continue;
+
+                double elevation = 0;
+                if (_sapModel.Story.GetElevation(row.StoryName, ref elevation) != 0 ||
+                    !double.IsFinite(elevation) || Math.Abs(elevation - windBase - row.ElevationAboveBaseM) > .001)
+                    throw new InvalidOperationException($"Story elevation mismatch on {row.StoryName}. Read ETABS again.");
+
+                storyDiaphragms[row.StoryName] = ResolveStoryDiaphragmAndCentroid(row.StoryName, row.DiaphragmName);
+            }
+        }
+        if (activeStories.Count == 0) throw new InvalidOperationException("No active wind loads.");
+
+        try
+        {
+            foreach (var pattern in patterns)
+            {
+                CheckTarget(file);
+                CreateWindCase(pattern.Name);
+            }
+
+            bool allHaveDiaphragm = storyDiaphragms.Values.All(v => !string.IsNullOrWhiteSpace(v.Diaphragm));
+            bool wroteUserLoads = false;
+            if (allHaveDiaphragm)
+            {
+                wroteUserLoads = TryWriteAndVerifyUserWindTable(patterns, storyDiaphragms);
+            }
+            else
+            {
+                var missing = storyDiaphragms.Where(kv => string.IsNullOrWhiteSpace(kv.Value.Diaphragm)).Select(kv => kv.Key).Take(6);
+                _log.AppendLine($"Diaphragm missing on storey(s): {string.Join(", ", missing)} — falling back to centroidal joint loads.");
+            }
+
+            if (!wroteUserLoads)
+            {
+                foreach (var pattern in patterns)
+                {
+                    CheckTarget(file);
+                    foreach (var row in pattern.Source.Stories)
+                    {
+                        double force = pattern.Force(row);
+                        if (force == 0) continue;
+                        var info = storyDiaphragms[row.StoryName];
+                        if (string.IsNullOrWhiteSpace(info.CentroidJoint))
+                            throw new InvalidOperationException($"No centroidal receiving joint found on {row.StoryName}.");
+                        SetAndVerifyPointWindForce(info.CentroidJoint, pattern.Name,
+                            pattern.GlobalX ? force : 0.0, pattern.GlobalX ? 0.0 : force, row.StoryName);
+                        _log.AppendLine($"Verified centroidal joint '{info.CentroidJoint}' for {pattern.Name} on {row.StoryName} ({force:F2} kN).");
+                    }
+                }
+            }
+
+            CheckTarget(file);
+            CreateConfiguredCombinations(new WindSettings { CombinationRules = combinations }, requireNew: true);
+            CheckTarget(file);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"Check partial wind writes before retrying. {ex.Message}", ex);
+        }
+    }
+
+    private (string Diaphragm, double Cx, double Cy, string CentroidJoint) ResolveStoryDiaphragmAndCentroid(string storyName, string? preferredDiaphragm)
+    {
+        int ptCount = 0;
+        string[] ptNames = [];
+        if (_sapModel.PointObj.GetNameListOnStory(storyName, ref ptCount, ref ptNames) != 0 || ptCount <= 0 || ptNames?.Length != ptCount)
+            throw new InvalidOperationException($"Cannot read joints on {storyName}.");
+
+        var coords = new List<(string Id, double X, double Y, string Diaph)>(ptCount);
+        var diaphCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string id in ptNames)
+        {
+            double x = 0, y = 0, z = 0;
+            if (_sapModel.PointObj.GetCoordCartesian(id, ref x, ref y, ref z, "Global") != 0 || !double.IsFinite(x) || !double.IsFinite(y))
+                continue;
+            eDiaphragmOption opt = default;
+            string dName = "";
+            if (_sapModel.PointObj.GetDiaphragm(id, ref opt, ref dName) == 0 &&
+                !string.IsNullOrWhiteSpace(dName) && !dName.Equals("None", StringComparison.OrdinalIgnoreCase))
+            {
+                diaphCounts[dName] = diaphCounts.GetValueOrDefault(dName) + 1;
+            }
+            else
+            {
+                dName = "";
+            }
+            coords.Add((id, x, y, dName));
+        }
+
+        // Also check area diaphragm assignments if points inherit diaphragm from slabs
+        if (diaphCounts.Count == 0 && string.IsNullOrWhiteSpace(preferredDiaphragm))
+        {
+            int aCount = 0;
+            string[] aNames = [];
+            if (_sapModel.AreaObj.GetNameListOnStory(storyName, ref aCount, ref aNames) == 0 && aNames != null)
+            {
+                foreach (string aid in aNames)
+                {
+                    string ad = "";
+                    if (_sapModel.AreaObj.GetDiaphragm(aid, ref ad) == 0 &&
+                        !string.IsNullOrWhiteSpace(ad) && !ad.Equals("None", StringComparison.OrdinalIgnoreCase))
+                        diaphCounts[ad] = diaphCounts.GetValueOrDefault(ad) + 1;
+                }
+            }
+        }
+
+        string resolvedDiaph = !string.IsNullOrWhiteSpace(preferredDiaphragm)
+            ? preferredDiaphragm.Trim()
+            : diaphCounts.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? "";
+
+        if (coords.Count == 0)
+            return (resolvedDiaph, 0.0, 0.0, "");
+
+        double cx = 0.5 * (coords.Min(c => c.X) + coords.Max(c => c.X));
+        double cy = 0.5 * (coords.Min(c => c.Y) + coords.Max(c => c.Y));
+
+        // Prefer a joint explicitly assigned to the diaphragm closest to the geometric plan centroid
+        var candidates = !string.IsNullOrWhiteSpace(resolvedDiaph) && coords.Any(c => c.Diaph.Equals(resolvedDiaph, StringComparison.OrdinalIgnoreCase))
+            ? coords.Where(c => c.Diaph.Equals(resolvedDiaph, StringComparison.OrdinalIgnoreCase))
+            : coords;
+        var nearest = candidates.OrderBy(c => (c.X - cx) * (c.X - cx) + (c.Y - cy) * (c.Y - cy)).First();
+        return (resolvedDiaph, cx, cy, nearest.Id);
+    }
+
+    private bool TryWriteAndVerifyUserWindTable(
+        WindReturnPeriodResult.Pattern[] patterns,
+        Dictionary<string, (string Diaphragm, double Cx, double Cy, string CentroidJoint)> storyDiaphragms)
+    {
+        try
+        {
+            var db = _sapModel.DatabaseTables;
+            int nTables = 0;
+            string[] keys = [], names = [];
+            int[] importTypes = [];
+            if (db.GetAvailableTables(ref nTables, ref keys, ref names, ref importTypes) != 0 || keys == null)
+                return false;
+
+            // Step 1: Set Auto Load = "User Loads" in "Load Pattern Definitions" for our new Wind patterns
+            string? patTableKey = keys.FirstOrDefault(k => k.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase));
+            if (patTableKey != null)
+            {
+                if (!TrySetPatternAutoLoad(db, patTableKey, patterns.Select(p => p.Name).ToArray()))
+                {
+                    _log.AppendLine("Could not set Auto Load = 'User Loads' on Load Pattern Definitions — falling back to centroidal joint loads.");
+                    return false;
+                }
+            }
+
+            // Step 2: Locate User Loads wind table
+            string tableKey = keys.FirstOrDefault(k => k.Equals("Load Pattern Definitions - Auto Wind - User Loads", StringComparison.OrdinalIgnoreCase))
+                ?? keys.FirstOrDefault(k => k.Contains("Wind", StringComparison.OrdinalIgnoreCase) && k.Contains("User", StringComparison.OrdinalIgnoreCase))
+                ?? "Load Pattern Definitions - Auto Wind - User Loads";
+
+            int version = 0, nRecs = 0;
+            string[] fields = [], data = [];
+            int rc = db.GetTableForEditingArray(tableKey, "", ref version, ref fields, ref nRecs, ref data);
+            if (rc != 0 || fields == null || fields.Length == 0)
+            {
+                int vAll = 0, nFields = 0;
+                string[] fKeys = [], fNames = [], fDesc = [], fUnits = [];
+                bool[] isImp = [];
+                if (db.GetAllFieldsInTable(tableKey, ref vAll, ref nFields, ref fKeys, ref fNames, ref fDesc, ref fUnits, ref isImp) != 0 || fKeys == null || fKeys.Length == 0)
+                    return false;
+                fields = isImp != null && isImp.Length == fKeys.Length
+                    ? fKeys.Where((_, idx) => isImp[idx]).ToArray()
+                    : fKeys;
+                if (fields.Length == 0) fields = fKeys;
+                version = vAll;
+                nRecs = 0;
+                data = [];
+            }
+
+            static string NormKey(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+            int FindCol(params string[] aliases)
+            {
+                foreach (string a in aliases)
+                    for (int i = 0; i < fields.Length; i++)
+                        if (NormKey(fields[i]) == a) return i;
+                return -1;
+            }
+
+            int cName = FindCol("name", "loadpattern", "pattern");
+            int cStory = FindCol("story", "storey");
+            int cDiaph = FindCol("diaphragm", "diaph");
+            int cFx = FindCol("fx", "forcex");
+            int cFy = FindCol("fy", "forcey");
+            int cMz = FindCol("mz", "momentz");
+            int cX = FindCol("x", "xordinate", "xcoord", "xord", "xapp", "pointx");
+            int cY = FindCol("y", "yordinate", "ycoord", "yord", "yapp", "pointy");
+            int cSet = FindCol("setnumber", "loadsetnumber", "loadset", "set");
+            int cNumSets = FindCol("numbersets", "numberofsets", "numsets", "nsets");
+            int cRev = FindCol("reversible", "isreversible", "loadsarereversible");
+            int cGuid = Array.FindIndex(fields, f => NormKey(f).Contains("guid"));
+
+            if (cName < 0 || cStory < 0 || cFx < 0 || cFy < 0)
+                return false;
+
+            var existingRows = new List<string[]>();
+            for (int r = 0; r < nRecs; r++)
+            {
+                var row = new string[fields.Length];
+                for (int c = 0; c < fields.Length; c++)
+                    row[c] = (r * fields.Length + c < data.Length) ? (data[r * fields.Length + c] ?? "") : "";
+                existingRows.Add(row);
+            }
+
+            string[]? templateRow = existingRows.FirstOrDefault();
+            int addedRows = 0;
+            foreach (var pattern in patterns)
+            {
+                foreach (var st in pattern.Source.Stories)
+                {
+                    double totalForce = pattern.Force(st);
+                    if (Math.Abs(totalForce) <= 1e-9) continue;
+
+                    var pieces = new List<(string Diaph, double Cx, double Cy, double Force)>();
+                    if (st.DiaphragmShares is { Count: >= 2 })
+                    {
+                        foreach (var sh in st.DiaphragmShares)
+                        {
+                            double share = pattern.Across ? sh.AcrossShare : sh.AlongShare;
+                            if (Math.Abs(share) > 1e-9)
+                                pieces.Add((sh.DiaphragmName, sh.CentroidXM, sh.CentroidYM, totalForce * share));
+                        }
+                    }
+                    else
+                    {
+                        var info = storyDiaphragms[st.StoryName];
+                        pieces.Add((info.Diaphragm, info.Cx, info.Cy, totalForce));
+                    }
+
+                    foreach (var pc in pieces)
+                    {
+                        var rw = templateRow != null ? (string[])templateRow.Clone() : Enumerable.Repeat("", fields.Length).ToArray();
+                        rw[cName] = pattern.Name;
+                        rw[cStory] = st.StoryName;
+                        if (cGuid >= 0) rw[cGuid] = "";
+                        if (cDiaph >= 0) rw[cDiaph] = pc.Diaph;
+                        if (cNumSets >= 0) rw[cNumSets] = "1";
+                        if (cSet >= 0) rw[cSet] = "1";
+                        if (cRev >= 0) rw[cRev] = "Yes";
+                        if (cX >= 0) rw[cX] = pc.Cx.ToString("0.###", CultureInfo.InvariantCulture);
+                        if (cY >= 0) rw[cY] = pc.Cy.ToString("0.###", CultureInfo.InvariantCulture);
+                        rw[cFx] = (pattern.GlobalX ? pc.Force : 0.0).ToString("0.###", CultureInfo.InvariantCulture);
+                        rw[cFy] = (pattern.GlobalX ? 0.0 : pc.Force).ToString("0.###", CultureInfo.InvariantCulture);
+                        if (cMz >= 0) rw[cMz] = "0";
+                        existingRows.Add(rw);
+                        addedRows++;
+                    }
+                }
+            }
+
+            string[] flat = existingRows.SelectMany(r => r).ToArray();
+            if (db.SetTableForEditingArray(tableKey, ref version, ref fields, existingRows.Count, ref flat) != 0)
+            {
+                db.CancelTableEditing();
+                return false;
+            }
+
+            int fatal = 0, errors = 0, warnings = 0, infoCount = 0;
+            string importLog = "";
+            int applyRc = db.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref infoCount, ref importLog);
+            if (applyRc != 0 || fatal != 0 || errors != 0)
+            {
+                db.CancelTableEditing();
+                _log.AppendLine($"ETABS User Loads table apply rejected (rc={applyRc}, fatal={fatal}, err={errors}): {importLog}");
+                return false;
+            }
+
+            // Independent readback verification of every written pattern's total FX/FY
+            int vRead = 0, nRead = 0;
+            string[] fRead = [], dRead = [];
+            if (db.GetTableForEditingArray(tableKey, "", ref vRead, ref fRead, ref nRead, ref dRead) != 0 || fRead == null || nRead <= 0)
+                throw new InvalidOperationException($"Written '{tableKey}' could not be read back for verification.");
+
+            int rName = Array.FindIndex(fRead, f => NormKey(f) is "name" or "loadpattern" or "pattern");
+            int rFx = Array.FindIndex(fRead, f => NormKey(f) is "fx" or "forcex");
+            int rFy = Array.FindIndex(fRead, f => NormKey(f) is "fy" or "forcey");
+            if (rName < 0 || rFx < 0 || rFy < 0)
+                throw new InvalidOperationException($"Unexpected readback schema in '{tableKey}'.");
+
+            foreach (var pattern in patterns)
+            {
+                double expected = pattern.Source.Stories.Sum(pattern.Force);
+                double actual = 0.0;
+                for (int r = 0; r < nRead; r++)
+                {
+                    string patVal = dRead[r * fRead.Length + rName] ?? "";
+                    if (!patVal.Equals(pattern.Name, StringComparison.OrdinalIgnoreCase)) continue;
+                    string numStr = dRead[r * fRead.Length + (pattern.GlobalX ? rFx : rFy)] ?? "0";
+                    if (double.TryParse(numStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                        actual += v;
+                }
+                if (Math.Abs(actual - expected) > Math.Max(0.5, 0.001 * Math.Abs(expected)))
+                    throw new InvalidOperationException($"Diaphragm User Loads readback mismatch for '{pattern.Name}': expected {expected:F2} kN, read back {actual:F2} kN.");
+            }
+
+            _log.AppendLine($"Verified native ETABS Diaphragm User Loads in '{tableKey}' ({addedRows} row(s) across {patterns.Length} pattern(s)).");
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _log.AppendLine($"Diaphragm User Loads table write skipped ({ex.Message}) — falling back to centroidal joint loads.");
+            return false;
+        }
+    }
+
+    private static bool TrySetPatternAutoLoad(cDatabaseTables db, string tableKey, string[] patternNames)
+    {
+        int version = 0, nRecs = 0;
+        string[] fields = [], data = [];
+        if (db.GetTableForEditingArray(tableKey, "", ref version, ref fields, ref nRecs, ref data) != 0 || fields == null || fields.Length == 0)
+            return false;
+
+        static string Norm(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+        int cName = Array.FindIndex(fields, f => Norm(f) is "name" or "loadpattern");
+        int cAuto = Array.FindIndex(fields, f => Norm(f) is "autoload" or "auto" or "autolateralload" || Norm(f).Contains("autoload"));
+        if (cName < 0 || cAuto < 0) return false;
+
+        var targetSet = new HashSet<string>(patternNames, StringComparer.OrdinalIgnoreCase);
+        var rows = new List<string[]>(nRecs);
+        for (int r = 0; r < nRecs; r++)
+        {
+            var rw = new string[fields.Length];
+            for (int c = 0; c < fields.Length; c++)
+                rw[c] = (r * fields.Length + c < data.Length) ? (data[r * fields.Length + c] ?? "") : "";
+            rows.Add(rw);
+        }
+
+        string autoLabel = rows.Select(r => r[cAuto]).FirstOrDefault(v => v.Contains("user", StringComparison.OrdinalIgnoreCase)) ?? "User Loads";
+        int changed = 0;
+        foreach (var rw in rows)
+        {
+            if (targetSet.Contains(rw[cName]) && !rw[cAuto].Equals(autoLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                rw[cAuto] = autoLabel;
+                changed++;
+            }
+        }
+        if (changed == 0) return true;
+
+        string[] flat = rows.SelectMany(r => r).ToArray();
+        if (db.SetTableForEditingArray(tableKey, ref version, ref fields, rows.Count, ref flat) != 0)
+        {
+            db.CancelTableEditing();
+            return false;
+        }
+        int fatal = 0, errors = 0, warnings = 0, info = 0;
+        string log = "";
+        int rc = db.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log);
+        if (rc != 0 || fatal != 0 || errors != 0)
+        {
+            db.CancelTableEditing();
+            return false;
+        }
+        return true;
+    }
+
+    private void SetAndVerifyPointWindForce(string id, string patternName, double fx, double fy, string storyName)
+    {
+        double[] values = [fx, fy, 0, 0, 0, 0];
+        EtabsApi.Check(_sapModel.PointObj.SetLoadForce(id, patternName, ref values, false, "Global", eItemType.Objects),
+            $"Assign {patternName} on {storyName}, joint {id}");
+        int nRead = 0;
+        string[] pts = [], pats = [], csys = [];
+        int[] steps = [];
+        double[] f1 = [], f2 = [], f3 = [], m1 = [], m2 = [], m3 = [];
+        EtabsApi.Check(_sapModel.PointObj.GetLoadForce(id, ref nRead, ref pts, ref pats, ref steps, ref csys,
+            ref f1, ref f2, ref f3, ref m1, ref m2, ref m3, eItemType.Objects),
+            $"Read back {patternName} on {storyName}, joint {id}");
+        int idx = Array.FindIndex(pats ?? [], p => string.Equals(p, patternName, StringComparison.OrdinalIgnoreCase));
+        if (idx < 0 || idx >= nRead || !string.Equals(csys[idx], "Global", StringComparison.OrdinalIgnoreCase) ||
+            Math.Abs(f1[idx] - values[0]) > 1e-6 * Math.Max(1.0, Math.Abs(values[0])) ||
+            Math.Abs(f2[idx] - values[1]) > 1e-6 * Math.Max(1.0, Math.Abs(values[1])))
+            throw new InvalidOperationException($"Wind force readback mismatch on {storyName}, joint {id}, pattern {patternName}.");
     }
 
     public void EnsureWindPatternsAndCases(WindSettings settings)

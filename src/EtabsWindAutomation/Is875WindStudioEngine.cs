@@ -22,10 +22,68 @@ public enum WindApproxPeriodFormula
 public enum GustForceDistributionMode
 {
     EnvelopeBaseAndIncremental, // max(G0 * Fm, dVs) — conservative tall-building standard
-    BaseGustFactorG0,           // G0 * Fm
+    BaseGustFactorG0,           // G0 * Fm (IS 875 Cl. 10.2 s=0)
     IncrementalStoreyShearVs,   // Vs(i) - Vs(i+1) where Vs(i) = G(s_i) * sum_{k>=i} Fm_k
-    DirectPerStoryGz            // G(s_i) * Fm_i
+    DirectPerStoryGz,           // G(s_i) * Fm_i
+    ZonedBaseGz                 // G(s_zone) * Fm_i per podium/tower setback zone (equals G0 if no setbacks)
 }
+
+public enum WindDepthMode
+{
+    BoundingBox,        // Overall bounding box depth d
+    EquivalentSlabArea  // min(d, SlabArea / b) for curved / recessed footprints
+}
+
+public enum WindAcrossSectionMode
+{
+    TopStorey,          // Top exposed storey b, d
+    TopZoneAverage,     // Height-weighted average b, d of top setback zone
+    FullHeightAverage   // Height-weighted average b, d over full exposed height (b0h)
+}
+
+public enum WindMultiDiaphragmMode
+{
+    SumPartBreadths,      // Sum independent tower breadths across separate diaphragms
+    UnionProjectedBreadth // Union projected width normal to wind
+}
+
+public enum WindCombinationRuleMode
+{
+    Companion80Percent,     // 1.0 AL + 0.8 AC and 0.8 AL + 1.0 AC
+    Is875Clause10_4Full100  // Literal IS 875:2015 Cl. 10.4 simultaneous 1.0 AL ± 1.0 AC (all 4 quadrants)
+}
+
+public enum WindLoadApplicationMode
+{
+    DiaphragmUserLoads, // Native ETABS Auto Wind User Loads via DatabaseTables (+ centroidal fallback & readback)
+    EqualJointLoads     // Equal share across every joint on the storey (+ per-joint readback)
+}
+
+public sealed record WindSetbackZone(
+    int FromStorey1Based,
+    int ToStorey1Based,
+    int BaseStorey1Based);
+
+public sealed record WindDiaphragmPart(
+    string DiaphragmName,
+    double XMinM,
+    double XMaxM,
+    double YMinM,
+    double YMaxM,
+    double CentroidXM,
+    double CentroidYM,
+    double SlabAreaM2 = 0.0)
+{
+    public double LxM => Math.Max(0.0, XMaxM - XMinM);
+    public double LyM => Math.Max(0.0, YMaxM - YMinM);
+}
+
+public sealed record WindDiaphragmLoadShare(
+    string DiaphragmName,
+    double AlongShare,
+    double AcrossShare,
+    double CentroidXM,
+    double CentroidYM);
 
 public enum KaCalculationMode
 {
@@ -53,7 +111,10 @@ public sealed record WindStudioStoryInput(
     double? CfXOverride = null,
     double? CfYOverride = null,
     int? TerrainXOverride = null,
-    int? TerrainYOverride = null);
+    int? TerrainYOverride = null,
+    double SlabAreaM2 = 0.0,
+    string? DiaphragmName = null,
+    IReadOnlyList<WindDiaphragmPart>? DiaphragmParts = null);
 
 public sealed record WindStudioInput
 {
@@ -97,6 +158,12 @@ public sealed record WindStudioInput
     public double? CfsOverrideY { get; init; }
     public GustForceDistributionMode GustMode { get; init; } = GustForceDistributionMode.EnvelopeBaseAndIncremental;
     public bool AlwaysUseGustFactor { get; init; } = true;
+    public WindDepthMode DepthMode { get; init; } = WindDepthMode.BoundingBox;
+    public WindAcrossSectionMode AcrossSectionMode { get; init; } = WindAcrossSectionMode.TopStorey;
+    public WindMultiDiaphragmMode MultiDiaphragmMode { get; init; } = WindMultiDiaphragmMode.SumPartBreadths;
+    public bool AutoDetectSetbackZones { get; init; } = false;
+    public IReadOnlyList<WindSetbackZone> Zones { get; init; } = Array.Empty<WindSetbackZone>();
+    public bool UseTopZoneMassForAcceleration { get; init; } = true;
 
     // Acceleration comfort (IS 875 Cl. 10.2.1 / 10.3.1 & IS 16700 Table 3)
     public double AccelDampingBeta { get; init; } = 0.011;
@@ -148,7 +215,10 @@ public sealed record WindStudioStoryResult(
     double FinalAlongForceKN,
     double FinalAcrossForceKN,
     double CumulativeAlongShearKN,
-    double CumulativeAcrossShearKN);
+    double CumulativeAcrossShearKN,
+    double ZoneGustFactorGz = 0.0,
+    string? DiaphragmName = null,
+    IReadOnlyList<WindDiaphragmLoadShare>? DiaphragmShares = null);
 
 public sealed record WindStudioDirectionResult(
     WindDirection Direction,
@@ -197,7 +267,10 @@ public sealed record WindStudioDirectionResult(
     double AccelLimitMps2,
     bool AccelPassed,
     IReadOnlyList<WindStudioStoryResult> Stories,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<WindSetbackZone>? AppliedZones = null,
+    string AcrossSectionNote = "",
+    string LinearMassM0Note = "");
 
 public sealed record WindReturnPeriodResult(
     WindReturnPeriodSpec ReturnPeriod,
@@ -211,30 +284,119 @@ public sealed record WindReturnPeriodResult(
     }
 
     // Use the exact same rows for preview and ETABS. Static directions have no across component.
-    internal (Pattern[] Patterns, LoadCombinationRule[] Combinations) Plan(string prefix, bool combinations)
+    internal (Pattern[] Patterns, LoadCombinationRule[] Combinations) Plan(string prefix, bool combinations) =>
+        Plan(prefix, combinations, WindCombinationRuleMode.Companion80Percent, includeIs456GravityCombos: false);
+
+    internal (Pattern[] Patterns, LoadCombinationRule[] Combinations) Plan(
+        string prefix,
+        bool combinations,
+        WindCombinationRuleMode comboMode,
+        bool includeIs456GravityCombos = false,
+        IReadOnlyList<string>? deadCases = null,
+        IReadOnlyList<string>? liveCases = null)
     {
         if (prefix.Length is < 1 or > 25 || prefix.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_' && c != '-'))
             throw new ArgumentException("Use 1 to 25 letters, digits, underscores or hyphens for the pattern prefix.");
         var patterns = new List<Pattern>();
         var rules = new List<LoadCombinationRule>();
+        var dlList = (deadCases ?? ["DEAD"]).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var llList = (liveCases ?? ["LIVE"]).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        bool isStrength = ReturnPeriod.Years >= 50;
+
         foreach (var d in new[] { X, Y })
         {
             string stem = $"{prefix}_{d.Direction}";
             patterns.Add(new($"{stem}_AL+", d, false, 1));
             patterns.Add(new($"{stem}_AL-", d, false, -1));
-            if (d.UsedStaticMethod) continue;
+            if (d.UsedStaticMethod)
+            {
+                if (combinations && includeIs456GravityCombos)
+                {
+                    foreach (int sAl in new[] { 1, -1 })
+                    {
+                        string wCase = sAl > 0 ? $"{stem}_AL+" : $"{stem}_AL-";
+                        string wTag = $"{stem}_{(sAl > 0 ? "P" : "M")}";
+                        AppendGravityWindCombos(rules, wTag, [(wCase, 1.0)], isStrength, dlList, llList);
+                    }
+                }
+                continue;
+            }
             patterns.Add(new($"{stem}_AC+", d, true, 1));
             patterns.Add(new($"{stem}_AC-", d, true, -1));
             if (!combinations) continue;
-            foreach (int i in new[] { 1, 2 })
-                rules.Add(new LoadCombinationRule
+
+            if (comboMode == WindCombinationRuleMode.Is875Clause10_4Full100)
+            {
+                // IS 875 (Part 3):2015 Cl. 10.4: along-wind and across-wind act simultaneously (100% ± 100%, 4 quadrants)
+                int qIdx = 0;
+                foreach (int sAl in new[] { 1, -1 })
+                foreach (int sAc in new[] { 1, -1 })
                 {
-                    Name = $"{prefix}_C{i}_{d.Direction}",
-                    Terms = [new() { CaseName = $"{stem}_AL+", ScaleFactor = i == 1 ? 1 : .8 },
-                             new() { CaseName = $"{stem}_AC+", ScaleFactor = i == 1 ? .8 : 1 }]
-                });
+                    qIdx++;
+                    string alName = sAl > 0 ? $"{stem}_AL+" : $"{stem}_AL-";
+                    string acName = sAc > 0 ? $"{stem}_AC+" : $"{stem}_AC-";
+                    string qName = $"{stem}_Q{qIdx}";
+                    rules.Add(new LoadCombinationRule
+                    {
+                        Name = qName,
+                        Terms =
+                        [
+                            new() { CaseName = alName, ScaleFactor = 1.0 },
+                            new() { CaseName = acName, ScaleFactor = 1.0 }
+                        ]
+                    });
+                    if (includeIs456GravityCombos)
+                        AppendGravityWindCombos(rules, qName, [(alName, 1.0), (acName, 1.0)], isStrength, dlList, llList);
+                }
+            }
+            else
+            {
+                foreach (int i in new[] { 1, 2 })
+                    rules.Add(new LoadCombinationRule
+                    {
+                        Name = $"{prefix}_C{i}_{d.Direction}",
+                        Terms = [new() { CaseName = $"{stem}_AL+", ScaleFactor = i == 1 ? 1 : .8 },
+                                 new() { CaseName = $"{stem}_AC+", ScaleFactor = i == 1 ? .8 : 1 }]
+                    });
+                if (includeIs456GravityCombos)
+                {
+                    AppendGravityWindCombos(rules, $"{stem}_C1", [($"{stem}_AL+", 1.0), ($"{stem}_AC+", 0.8)], isStrength, dlList, llList);
+                    AppendGravityWindCombos(rules, $"{stem}_C2", [($"{stem}_AL+", 0.8), ($"{stem}_AC+", 1.0)], isStrength, dlList, llList);
+                }
+            }
         }
         return (patterns.ToArray(), rules.ToArray());
+    }
+
+    private static void AppendGravityWindCombos(
+        List<LoadCombinationRule> rules,
+        string windTag,
+        IReadOnlyList<(string CaseName, double Factor)> windTerms,
+        bool isStrength,
+        string[] deadCases,
+        string[] liveCases)
+    {
+        void Add(string name, double fDl, double fLl, double fW)
+        {
+            var terms = new List<LoadCombinationTerm>();
+            if (fDl != 0) foreach (string dl in deadCases) terms.Add(new() { CaseName = dl, ScaleFactor = fDl });
+            if (fLl != 0) foreach (string ll in liveCases) terms.Add(new() { CaseName = ll, ScaleFactor = fLl });
+            foreach (var (c, f) in windTerms) terms.Add(new() { CaseName = c, ScaleFactor = f * fW });
+            rules.Add(new LoadCombinationRule { Name = name, Terms = terms });
+        }
+
+        if (isStrength)
+        {
+            // IS 456:2000 Table 18 ULS wind combinations
+            Add($"ULS_1.5DL_1.5_{windTag}", 1.5, 0.0, 1.5);
+            if (liveCases.Length > 0) Add($"ULS_1.2DL_1.2LL_1.2_{windTag}", 1.2, 1.2, 1.2);
+            Add($"ULS_0.9DL_1.5_{windTag}", 0.9, 0.0, 1.5);
+        }
+        else
+        {
+            // IS 456:2000 Table 18 / IS 16700 SLS drift & comfort wind combination
+            Add($"SLS_DL_LL_{windTag}", 1.0, liveCases.Length > 0 ? 1.0 : 0.0, 1.0);
+        }
     }
 }
 
@@ -257,6 +419,139 @@ public sealed record WindStudioReport(
 /// </summary>
 public static class Is875WindStudioEngine
 {
+    public static IReadOnlyList<WindSetbackZone> SuggestZones(IReadOnlyList<WindStudioStoryInput> stories, double baseElevationM)
+    {
+        var exposed = stories
+            .OrderBy(s => s.ElevationM)
+            .Select(s => (Story: s, ZAbove: s.ElevationM - baseElevationM))
+            .Where(t => t.ZAbove > 0.001 && t.Story.StoryHeightM > 0.001)
+            .Select(t => t.Story)
+            .ToArray();
+        return SuggestZonesExposed(exposed);
+    }
+
+    private static IReadOnlyList<WindSetbackZone> SuggestZonesExposed(IReadOnlyList<WindStudioStoryInput> exposed)
+    {
+        var zones = new List<WindSetbackZone>();
+        if (exposed.Count == 0) return zones;
+        int start = 1;
+        for (int i = 1; i < exposed.Count; i++)
+        {
+            double aPrev = exposed[i - 1].SlabAreaM2 > 0 ? exposed[i - 1].SlabAreaM2 : exposed[i - 1].WidthXM * exposed[i - 1].WidthYM;
+            double aCurr = exposed[i].SlabAreaM2 > 0 ? exposed[i].SlabAreaM2 : exposed[i].WidthXM * exposed[i].WidthYM;
+            if (aPrev > 0 && aCurr < 0.75 * aPrev)
+            {
+                zones.Add(new WindSetbackZone(start, i, start - 1));
+                start = i + 1;
+            }
+        }
+        zones.Add(new WindSetbackZone(start, exposed.Count, start - 1));
+        return zones;
+    }
+
+    public static int ZoneBaseOf(IReadOnlyList<WindSetbackZone>? zones, int storey1Based)
+    {
+        if (zones == null || zones.Count == 0) return 0;
+        int maxBase = 0;
+        bool matched = false;
+        foreach (var z in zones)
+        {
+            if (storey1Based >= z.FromStorey1Based && storey1Based <= z.ToStorey1Based)
+            {
+                maxBase = Math.Max(maxBase, z.BaseStorey1Based + 1);
+                matched = true;
+            }
+        }
+        return matched ? Math.Clamp(maxBase - 1, 0, Math.Max(0, storey1Based - 1)) : 0;
+    }
+
+    private sealed record MultiDiaEval(double B, double D, double Cf, IReadOnlyList<WindDiaphragmLoadShare> Shares);
+
+    private static MultiDiaEval EvaluateMultiDiaphragm(
+        IReadOnlyList<WindDiaphragmPart> parts,
+        WindDirection dir,
+        double h,
+        WindMultiDiaphragmMode mode)
+    {
+        int count = parts.Count;
+        double W0(WindDiaphragmPart p) => dir == WindDirection.X ? p.YMinM : p.XMinM;
+        double W1(WindDiaphragmPart p) => dir == WindDirection.X ? p.YMaxM : p.XMaxM;
+        double D0(WindDiaphragmPart p) => dir == WindDirection.X ? p.XMinM : p.YMinM;
+        double D1(WindDiaphragmPart p) => dir == WindDirection.X ? p.XMaxM : p.YMaxM;
+
+        int[] grp = Enumerable.Range(0, count).ToArray();
+        int Root(int k) => grp[k] != k ? (grp[k] = Root(grp[k])) : k;
+        for (int i = 0; i < count; i++)
+        {
+            for (int j = i + 1; j < count; j++)
+            {
+                if (parts[i].XMinM < parts[j].XMaxM - 0.01 && parts[j].XMinM < parts[i].XMaxM - 0.01 &&
+                    parts[i].YMinM < parts[j].YMaxM - 0.01 && parts[j].YMinM < parts[i].YMaxM - 0.01)
+                    grp[Root(i)] = Root(j);
+            }
+        }
+
+        double UnionSpan(IEnumerable<WindDiaphragmPart> ps)
+        {
+            double span = 0.0, lo = double.NaN, hi = double.NaN;
+            foreach (var p in ps.OrderBy(W0))
+            {
+                if (double.IsNaN(lo) || W0(p) > hi)
+                {
+                    if (!double.IsNaN(lo)) span += hi - lo;
+                    lo = W0(p);
+                    hi = W1(p);
+                }
+                else
+                {
+                    hi = Math.Max(hi, W1(p));
+                }
+            }
+            return double.IsNaN(lo) ? 0.0 : span + (hi - lo);
+        }
+
+        double[] partB = new double[count];
+        double[] partCf = new double[count];
+        double sumB = 0.0, maxD = 0.0;
+
+        foreach (var comp in Enumerable.Range(0, count).GroupBy(Root))
+        {
+            var members = comp.Select(k => parts[k]).ToList();
+            double grpB = Math.Max(0.01, UnionSpan(members));
+            double grpD = Math.Max(0.01, members.Max(D1) - members.Min(D0));
+            double grpCf = Is875CodeTables.ForceCoefficientFig4(h / grpB, grpD / grpB);
+            double sumRawW = comp.Sum(k => Math.Max(0.01, W1(parts[k]) - W0(parts[k])));
+            foreach (int k in comp)
+            {
+                partB[k] = grpB * Math.Max(0.01, W1(parts[k]) - W0(parts[k])) / sumRawW;
+                partCf[k] = grpCf;
+            }
+            sumB += grpB;
+            maxD = Math.Max(maxD, grpD);
+        }
+
+        double totCfB = 0.0, totB = 0.0;
+        for (int k = 0; k < count; k++)
+        {
+            totCfB += partCf[k] * partB[k];
+            totB += partB[k];
+        }
+        var shares = new List<WindDiaphragmLoadShare>(count);
+        for (int k = 0; k < count; k++)
+        {
+            shares.Add(new WindDiaphragmLoadShare(
+                parts[k].DiaphragmName,
+                totCfB > 0 ? partCf[k] * partB[k] / totCfB : 1.0 / count,
+                totB > 0 ? partB[k] / totB : 1.0 / count,
+                parts[k].CentroidXM,
+                parts[k].CentroidYM));
+        }
+
+        double effB = mode == WindMultiDiaphragmMode.UnionProjectedBreadth ? Math.Max(0.01, UnionSpan(parts)) : Math.Max(0.01, sumB);
+        double effCf = totB > 0 ? totCfB / totB : 1.2;
+        return new MultiDiaEval(effB, maxD, effCf, shares);
+    }
+
     public static WindStudioReport Evaluate(WindStudioInput input)
     {
         var exposed = input.Stories
@@ -368,6 +663,37 @@ public static class Is875WindStudioEngine
         double[] z = ex.Select(e => e.Z).ToArray();
         double[] sCut = Enumerable.Range(0, n).Select(i => z[i] - hi[i]).ToArray();
 
+        // Equivalent depth mode for non-rectangular / curved slabs (d_eff = min(d, SlabArea / b))
+        if (input.DepthMode == WindDepthMode.EquivalentSlabArea)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var st = ex[i].Story;
+                if ((st.DiaphragmParts == null || st.DiaphragmParts.Count < 2) && st.SlabAreaM2 > 0 && b[i] > 0)
+                    d[i] = Math.Min(d[i], st.SlabAreaM2 / b[i]);
+            }
+        }
+
+        // Multi-diaphragm overlapping-union breadth, composite Cf & per-diaphragm load shares
+        var multiEval = new MultiDiaEval?[n];
+        for (int i = 0; i < n; i++)
+        {
+            var parts = ex[i].Story.DiaphragmParts;
+            if (parts is { Count: >= 2 })
+            {
+                multiEval[i] = EvaluateMultiDiaphragm(parts, dir, h, input.MultiDiaphragmMode);
+                b[i] = multiEval[i]!.B;
+                d[i] = multiEval[i]!.D;
+            }
+        }
+
+        // Resolve setback zones (explicit or auto-detected via 75% floor-area drop threshold)
+        var activeZones = input.Zones is { Count: > 0 }
+            ? input.Zones
+            : input.AutoDetectSetbackZones
+                ? SuggestZonesExposed(ex.Select(e => e.Story).ToArray())
+                : Array.Empty<WindSetbackZone>();
+
         // Tributary area Az at each floor level (half story below + half story above)
         double[] az = new double[n];
         for (int i = 0; i < n; i++)
@@ -424,7 +750,9 @@ public static class Is875WindStudioEngine
         for (int i = 0; i < n; i++)
         {
             double? cfOvr = dir == WindDirection.X ? ex[i].Story.CfXOverride : ex[i].Story.CfYOverride;
-            cf[i] = cfOvr is > 0 ? cfOvr.Value : Is875CodeTables.ForceCoefficientFig4(h / Math.Max(0.1, b[i]), d[i] / Math.Max(0.1, b[i]));
+            cf[i] = cfOvr is > 0 ? cfOvr.Value
+                : multiEval[i] != null ? multiEval[i]!.Cf
+                : Is875CodeTables.ForceCoefficientFig4(h / Math.Max(0.1, b[i]), d[i] / Math.Max(0.1, b[i]));
             k2Arr[i] = ResolveK2(i, true, out tcLabels[i]);
             vzArr[i] = vb * k1 * k2Arr[i] * k3 * k4;
             pzArr[i] = 0.6 * vzArr[i] * vzArr[i];
@@ -494,8 +822,45 @@ public static class Is875WindStudioEngine
         }
         double gTop = gsArr[n - 1];
 
+        // Zone-based cut-level gust factor G(s_zone) per podium/tower setback zone
+        double[] gzArr = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            int zb = ZoneBaseOf(activeZones, i + 1);
+            double sZone = zb > 0 ? z[zb - 1] : 0.0;
+            gzArr[i] = ComputeGustAtLevel(sZone);
+        }
+
         // Cl. 10.3 Across-Wind Base Bending Moment Mc & Exact Story Integral
-        double bt = b[n - 1], dt = d[n - 1];
+        int topZoneBase = ZoneBaseOf(activeZones, n);
+        double bt, dt;
+        string acrossSectionNote;
+        if (input.AcrossSectionMode == WindAcrossSectionMode.TopZoneAverage)
+        {
+            double hPart = 0.0, bPart = 0.0, dPart = 0.0;
+            for (int k = topZoneBase; k < n; k++)
+            {
+                hPart += hi[k];
+                bPart += b[k] * hi[k];
+                dPart += d[k] * hi[k];
+            }
+            bt = hPart > 0 ? bPart / hPart : b[n - 1];
+            dt = hPart > 0 ? dPart / hPart : d[n - 1];
+            acrossSectionNote = $"Height-weighted avg of top zone ({ex[topZoneBase].Story.Name}..{ex[n - 1].Story.Name}): b={bt:F2} m, d={dt:F2} m";
+        }
+        else if (input.AcrossSectionMode == WindAcrossSectionMode.FullHeightAverage)
+        {
+            bt = Enumerable.Range(0, n).Sum(k => b[k] * hi[k]) / h;
+            dt = Enumerable.Range(0, n).Sum(k => d[k] * hi[k]) / h;
+            acrossSectionNote = $"Full-height average (b0h, d0h): b={bt:F2} m, d={dt:F2} m";
+        }
+        else
+        {
+            bt = b[n - 1];
+            dt = d[n - 1];
+            acrossSectionNote = $"Top storey ({ex[n - 1].Story.Name}): b={bt:F2} m, d={dt:F2} m";
+        }
+
         double i23 = Is875CodeTables.TurbulenceIntensityIz(2.0 * h / 3.0, tcTop, input.StrictCat4HeightClamp);
         double vr = vh / Math.Max(1e-6, fc * bt);
         var cfsTrace = new List<string>();
@@ -506,6 +871,11 @@ public static class Is875WindStudioEngine
             warnings.Add($"Wind {dir}: Reduced velocity Vr = {vr:F2} outside IS 875 Figs. 10-11 range [2..18] — Cfs clamped; verify via override or wind tunnel.");
         if (dt / Math.Max(0.1, bt) is < 0.5 or > 2.0)
             warnings.Add($"Wind {dir}: Top aspect d/b = {dt / Math.Max(0.1, bt):F2} outside Fig. 11 range [0.5..2.0].");
+        foreach (var nonRect in ex.Select(e => e.Story).Where(s => s.SlabAreaM2 > 0 && s.WidthXM * s.WidthYM > 0 && s.SlabAreaM2 / (s.WidthXM * s.WidthYM) < 0.85).Take(1))
+        {
+            warnings.Add($"Wind {dir}: Non-rectangular floor plan ({nonRect.Name}: slab area {nonRect.SlabAreaM2 / (nonRect.WidthXM * nonRect.WidthYM):P0} of bbox); " +
+                         $"depth mode = {input.DepthMode}. Verify Fig. 4 Cf against wind-tunnel data where applicable.");
+        }
 
         double gh = Math.Sqrt(2.0 * Math.Log(3600.0 * fc));
         double mcKNm = 0.5 * gh * ph * bt * h * h * (1.06 - 0.06 * input.ModeShapeExponentK) * Math.Sqrt(Math.PI * cfsUsed / beta) / 1000.0;
@@ -544,6 +914,7 @@ public static class Is875WindStudioEngine
                     GustForceDistributionMode.BaseGustFactorG0 => fA[i],
                     GustForceDistributionMode.IncrementalStoreyShearVs => fB[i],
                     GustForceDistributionMode.DirectPerStoryGz => gsArr[i] * fmArr[i],
+                    GustForceDistributionMode.ZonedBaseGz => gzArr[i] * fmArr[i],
                     _ => Math.Max(fA[i], fB[i])
                 };
                 fAlong[i] = dyn + fFric[i];
@@ -579,6 +950,23 @@ public static class Is875WindStudioEngine
         double totalMassKg = ex.Sum(e => Math.Max(0.0, e.Story.MassTonnes)) * 1000.0;
         bool hasMass = totalMassKg > 1.0;
         double m0 = hasMass ? totalMassKg / h : 0.0;
+        string m0Note = hasMass ? $"Full height M/H = {m0 / 1000.0:F1} t/m" : "";
+        if (hasMass && input.UseTopZoneMassForAcceleration &&
+            input.AcrossSectionMode != WindAcrossSectionMode.FullHeightAverage &&
+            topZoneBase > 0 && topZoneBase < n)
+        {
+            double topMassKg = 0.0, topH = 0.0;
+            for (int k = topZoneBase; k < n; k++)
+            {
+                topMassKg += Math.Max(0.0, ex[k].Story.MassTonnes) * 1000.0;
+                topH += hi[k];
+            }
+            if (topMassKg > 1.0 && topH > 0.1)
+            {
+                m0 = topMassKg / topH;
+                m0Note = $"Top setback zone ({ex[topZoneBase].Story.Name}..{ex[n - 1].Story.Name}): m0 = {m0 / 1000.0:F1} t/m (excludes podium mass)";
+            }
+        }
         double mStar = 0.0, genForce = 0.0;
         double xMean = 0.0, aAlong = 0.0, aAcross = 0.0, aComb = 0.0;
         if (hasMass)
@@ -606,7 +994,8 @@ public static class Is875WindStudioEngine
                 ex[i].Story.Name, z[i], hi[i], sCut[i], b[i], d[i], az[i], cf[i], tcLabels[i],
                 k2Arr[i], vzArr[i], pzArr[i], kaArr[i], pdArr[i], fStaticArr[i],
                 k2iArr[i], vzdArr[i], pmArr[i], fmArr[i], gsArr[i], fA[i], fB[i],
-                fFric[i], fAlong[i], fAcross[i], shearAl[i], shearAc[i]));
+                fFric[i], fAlong[i], fAcross[i], shearAl[i], shearAc[i],
+                gzArr[i], ex[i].Story.DiaphragmName, multiEval[i]?.Shares));
         }
 
         return new WindStudioDirectionResult(
@@ -615,7 +1004,7 @@ public static class Is875WindStudioEngine
             vr, i23, cfsAuto, cfsUsed, cfsTrace, mcKNm,
             vStatic, vAlong, mAlong, vAcross, mAcrossCheck, fFricTotal,
             hasMass, m0, mStar, xMean, aAlong, aAcross, aComb, input.AccelLimitMps2, accelOk,
-            rows, warnings);
+            rows, warnings, activeZones, acrossSectionNote, m0Note);
     }
 
     private static WindStudioDirectionResult EnvelopeDirection(WindStudioDirectionResult modal, WindStudioDirectionResult approx)
