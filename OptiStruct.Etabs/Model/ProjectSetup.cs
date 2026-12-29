@@ -128,6 +128,12 @@ internal sealed class ProjectSetup
         yield return Pick("Fire tender factor in ULS combinations", "Structural", ["0.9 and 1.05", "1.5", Other]);
         yield return Factor("Beam torsion, ULS model");
         yield return Pick("Loads in P-Delta", "Structural", ["Gravity with self-weight", Other]);
+
+        // Added after version 1 was published. Older files get these as open items when they are read.
+        Section("G", "Output limits");
+        yield return Number("Gravity deflection limit", "mm");
+        yield return Number("Terrace movement limit in earthquake: height divided by", "");
+        yield return Number("Terrace movement limit in wind: height divided by", "");
     }
 
     internal static ProjectSetup New() => new() { Items = Definitions.Select(d => new Item(d.Ref, d.Start, d.ActionBy, Open, "")).ToArray() };
@@ -199,6 +205,8 @@ internal sealed class ProjectSetup
         ProjectSetup setup;
         try { setup = JsonSerializer.Deserialize<ProjectSetup>(bytes, Json) ?? throw new InvalidDataException("The setup file is empty."); }
         catch (JsonException ex) { throw new InvalidDataException("This is not a readable setup file. " + ex.Message, ex); }
+        var older = Definitions.Where(d => d.Ref[0] != 'G').Select(d => d.Ref);
+        if (setup.Items != null && setup.Items.Select(i => i?.Ref).SequenceEqual(older)) setup = new() { Version = setup.Version, Items = [.. setup.Items, .. New().Items.Where(i => i.Ref[0] == 'G')], Floors = setup.Floors };
         setup.Validate();
         return (setup, Convert.ToHexString(SHA256.HashData(bytes)));
     }

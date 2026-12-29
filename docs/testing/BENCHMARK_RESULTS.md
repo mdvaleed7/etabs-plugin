@@ -25,7 +25,7 @@
 | 1 | `EtabsWindAutomation.SmokeTests.exe` | IS 875:2015 wind, IS/US/EC tall checks (`IS=48, US=40, EC=40`), IS 13920 confinement & wall BE, `fib MC2010` shortening, 9 diaphragm groups, 20 secondary-end guards, beam numbering, loading diagrams, slab & DPI fit | **PASS** | 50-yr `V_along = 3710.0 kN`, `V_across = 4124.6 kN`, `Mc` err `0.01%–0.11%`, 10-yr accel `0.199 m/s²`; 800 mm col `T12@100`, Wall BE `Lb = 1450 mm`, Col short `32.3 mm`, ResDiff `4.2 mm` |
 | 2 | `Etabs24Checks --typed-offline` | Full/Quarter/Not Run/mixed/step-envelope/zero-drift & restore guards | **PASS** | Exact fail-closed rejection on malformed/truncated/stale records |
 | 3 | `Etabs24Checks --structdesk-offline` | 86 seismic, stage, overwrite & BBS checks | **PASS** | 86 / 86 checks passed |
-| 4 | `Etabs24Checks --hub-offline` | 44 Hub navigation, 8 categories, 47 unique routes, Dark/Light offscreen PNG renders (`1040×660`, `1360×860`), `StiffnessUiChecks` | **PASS** | 44 / 44 checks passed; `stiffness-dark-offscreen.png`, `home-Dark`, `seismic-Dark`, `seismic-Light` visually inspected |
+| 4 | `Etabs24Checks --hub-offline` | 44 Hub navigation, 8 categories, 48 unique routes, Dark/Light offscreen PNG renders (`1040×660`, `1360×860`), `StiffnessUiChecks` | **PASS** | 44 / 44 checks passed; `stiffness-dark-offscreen.png`, `home-Dark`, `seismic-Dark`, `seismic-Light` visually inspected |
 | 5 | `Etabs24Checks --detail-report-offline` | Report provenance, HTML/DOCX/PDF shared-input integrity, beam numbering, per-end release preview, DXF guards | **PASS** | Zero XSS / provenance drift |
 | 6 | `Etabs24Checks --mesh-offline` | 10 mesh checks (floor & wall openings, local U/V, no-Apply read-only GUI guard, archived 17-element witness) | **PASS** | 10 / 10 checks passed |
 | 7 | `Etabs24Checks --foundation-offline` | 35 independent foundation benchmarks (`BM-F1..BM-F10`, see Section 3) | **PASS** | 35 / 35 checks passed |
@@ -186,3 +186,26 @@ ETABS behaviour found on the way: `FrameObj.GetMaterialOverwrite` returns 1 for 
 Always NOT CHECKED: period formula, temperature change, wall cover, retaining wall factors, and earth pressure and fire tender factors in combinations. Limits: I and R come from static patterns only; bar strengths and covers from beams and columns only; wall in-plane compares F11 and F22, not F12; a wall that matches the retaining wall factor instead is left NOT CHECKED.
 
 Not covered live: models with several towers, large models, the file dialogs and the export.
+
+## 12. Output checklist, ETABS 24.0.0 (29 Dec 2026)
+
+*Model Tools > Output checklist* reads the results of a solved ULS or SLS model and marks each item PASS, FAIL or NOT CHECKED. It never runs the analysis or changes the model. The engineer picks the cases; only usual names (101, Modal, SPECX, EQX, WX and so on) are filled in.
+
+| Item | Limit | Model |
+|---|---|---|
+| Largest vertical deflection, gravity combination | agreed in the project setup | SLS |
+| First three translational modes, each direction | at least 65 %, IS 1893 (Part 1):2016 Table 6 (vii), Amendment 2 | ULS |
+| Mass in all modes | at least 90 %, 7.7.5.2 | ULS |
+| Difference between the two sideways periods | at least 10 %, zones IV and V, Table 6 (vii) | ULS |
+| Terrace movement at four corners | height / agreed number | ULS earthquake, SLS wind |
+| Twist at terrace, largest / smallest | 1.5, Table 5 (i); Amendment 2 writes the steps as 1.2 and 1.4 times the average, which are 1.5 and 2.33 | ULS |
+| Base shear, spectrum against static | at least equal, 7.7.3; the matching scale factor is given | ULS |
+| Soft storey | not softer than the storey above, Table 6 (i) | ULS |
+| Storey drift | 0.004, 7.11.1.1; 0.002 in and below a soft storey, Table 6 (i) | ULS |
+| Gravity combination | all gravity loads, factor 1, adds up | both |
+
+Limits the code leaves open are new items G1 to G3 of the project setup. Setup files saved earlier open with these items Open. Loads per square metre and the first three modes are shown for review only.
+
+`--apply-ui-offline` checks each rule at its limit, beyond it and with missing evidence. `--output-live` solves a two-storey model: cantilever deflection, floor area, loads, static base shears and storey stiffness agree with hand sums within 0.1 %; edge loads twist the floor by 2.16 and 4.67 against 2 and 5 for rigid beams. The results are the same in kN-m, N-mm and kip-ft. The scale factors the checklist gives bring the spectrum to the static base shear after a new analysis. A wrong load factor, a load left out and a soft first storey are found.
+
+Limits: twist is checked at the chosen terrace storey only and from the largest spectrum movement at each corner; the corners are the joints nearest the corners of the storey's outline box; the gravity combination must be made of linear static cases; IS 1893:2025 is not covered. Not covered live: models with several towers, large models, the file dialogs and the export.

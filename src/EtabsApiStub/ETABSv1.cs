@@ -157,6 +157,7 @@ public interface cCombo
 {
     int Add(string @Name, int @ComboType);
     int Delete(string @Name);
+    int DeleteCase(string @Name, eCNameType @CNameType, string @CName);
     int GetCaseList(string @Name, ref int @NumberItems, ref eCNameType[] @CNameType, ref string[] @CName, ref double[] @SF);
     int GetNameList(ref int @NumberNames, ref string[] @MyName);
     int GetTypeCombo(string @Name, ref int @ComboType);
@@ -170,6 +171,7 @@ public interface cDatabaseTables
     int GetAllFieldsInTable(string @TableKey, ref int @TableVersion, ref int @NumberFields, ref string[] @FieldKey, ref string[] @FieldName, ref string[] @Description, ref string[] @UnitsString, ref bool[] @IsImportable);
     int GetAllTables(ref int @NumberTables, ref string[] @TableKey, ref string[] @TableName, ref int[] @ImportType, ref bool[] @IsEmpty);
     int GetAvailableTables(ref int @NumberTables, ref string[] @TableKey, ref string[] @TableName, ref int[] @ImportType);
+    int GetLoadCasesSelectedForDisplay(ref int @NumberSelectedLoadCases, ref string[] @LoadCaseList);
     int GetTableForDisplayArray(string @TableKey, ref string[] @FieldKeyList, string @GroupName, ref int @TableVersion, ref string[] @FieldsKeysIncluded, ref int @NumberRecords, ref string[] @TableData);
     int GetTableForEditingArray(string @TableKey, string @GroupName, ref int @TableVersion, ref string[] @FieldsKeysIncluded, ref int @NumberRecords, ref string[] @TableData);
     int SetLoadCasesSelectedForDisplay(ref string[] @LoadCaseList);

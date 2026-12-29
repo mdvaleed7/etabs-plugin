@@ -130,6 +130,12 @@ Live check of the input checklist, on the same terms:
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --checklist-live C:\Temp\checklist-check
 ```
 
+Live check of the output checklist, on the same terms:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --output-live C:\Temp\output-check
+```
+
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
 
 ## Documentation Index

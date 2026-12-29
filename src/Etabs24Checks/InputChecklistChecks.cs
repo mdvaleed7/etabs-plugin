@@ -17,7 +17,8 @@ internal static partial class AssignmentLiveChecks
         ["Merge tolerance"] = "1", ["Floor diaphragms"] = "Semi-rigid", ["Wall auto-mesh size"] = "1", ["Steel for main bars"] = "Fe 500D", ["Steel for shear bars"] = "Fe 415",
         ["Beam cover, to centre of bar"] = "60", ["Column cover"] = "40", ["Wall cover, to face of bar"] = "30",
         ["Slab bending, ULS model"] = "0.3", ["Slab bending, SLS model"] = "0.5", ["Retaining wall, ULS model"] = "0.65", ["Retaining wall, SLS model"] = "0.8",
-        ["Earth pressure in ULS combinations"] = "1.0", ["Fire tender factor in ULS combinations"] = "1.5", ["Beam torsion, ULS model"] = "0.1", ["Loads in P-Delta"] = "Gravity with self-weight"
+        ["Earth pressure in ULS combinations"] = "1.0", ["Fire tender factor in ULS combinations"] = "1.5", ["Beam torsion, ULS model"] = "0.1", ["Loads in P-Delta"] = "Gravity with self-weight",
+        ["Gravity deflection limit"] = "120", ["Terrace movement limit in earthquake: height divided by"] = "250", ["Terrace movement limit in wind: height divided by"] = "500"
     };
     /// <summary>Items ETABS cannot confirm, whatever the model holds.</summary>
     private static readonly string[] ByHand = ["Period formula", "Temperature change", "Wall cover, to face of bar", "Retaining wall, ULS model", "Retaining wall, SLS model",
