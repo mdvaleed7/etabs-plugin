@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EtabsApiPath Condition="'$(EtabsApiPath)' == ''">C:\Program Files\Computers and Structures\ETABS 24\ETABSv1.dll</EtabsApiPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\csietabsplugin.csproj" AdditionalProperties="EtabsApiPath=$(EtabsApiPath)" />
+    <Reference Include="ETABSv1" HintPath="$(EtabsApiPath)" Private="true" />
+  </ItemGroup>
+</Project>
