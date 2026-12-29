@@ -62,6 +62,18 @@ internal static class StructDeskChecks
             var alternatives=ConfinementWallEngine.HoopOptions(new ConfinementInput{CandidateHoopDiasMm=[12,8,12,10],FixedHoopDiaMm=10});
             Check(alternatives.Rows.Cast<System.Data.DataRow>().Select(r=>(int)r["Trial mm"]).SequenceEqual([8,10,12])&&
                 alternatives.Rows.Cast<System.Data.DataRow>().All(r=>r["Trial mm"].Equals(r["Reported mm"])),"distinct fixed hoop trial roster");
+            const string vertical="V\tU3\tVertical curve\t2.5\t0\t0";
+            var excitations=SetupReviewForm.ParseBatch("H\tU1\tF\t1.5\t20\t0.05\nH\tU2\tF\t1.5\t20\t0.05\n"+vertical);
+            Check(excitations.Length==3&&excitations[2].Acceleration==2.5&&excitations[2].Function=="Vertical curve","independent vertical function and acceleration");
+            Reject(()=>SetupReviewForm.ParseBatch(vertical+"\n"+vertical),"duplicate U3");
+            Reject(()=>SetupReviewForm.ParseBatch("V\tU3\tF\t2\t5\t0"),"rotated U3");
+            Reject(()=>SetupReviewForm.ParseBatch("H\tU1\tF\t1\t0\t0\nH\tU2\tF\t1\t10\t0"),"horizontal angle mismatch");
+            var ordinates=SetupReviewMath.ReviewedCurve("0\t1.5\n2\t1.5");
+            var verticalRows=SetupReviewMath.AppendSpectrum([],"V",ordinates);
+            Check(verticalRows.SequenceEqual(["V","0","1.5","0.05","","V","2","1.5","",""]),"explicit vertical function with one damping declaration");
+            Reject(()=>SetupReviewMath.ReviewedCurve("0\t1\n0\t2"),"duplicate periods");
+            Reject(()=>SetupReviewMath.ReviewedCurve("0\t0\n2\t0"),"empty vertical response");
+            Reject(()=>SetupReviewMath.ReviewedCurve("0\t-1\n2\t2"),"negative ordinate");
             Floor[] floors=[new("L1",3,100,1,2,0,0,10,20,"J1"),new("L2",6,100,1,2,0,0,10,20,"J2")];
             var loads=StaticForces(floors,100,80,"EQ",_ => (0,0));
             // Wi hi² gives 1:4. X offsets are 4 m and 1 m, Y offsets 2 m and 0.5 m.
@@ -159,6 +171,12 @@ internal static class StructDeskChecks
             var segments=JointDetailForm.Segments(joint).ToArray();
             Check(segments.Length==2&&segments[1].A.Y==50&&segments[1].B.X==100,"repeated joint bars");
             Reject(()=>JointDetailForm.ParsePoint("0,NaN,0"),"invalid joint coordinate");
+            using(var caseSetup=new SetupReviewForm(null!,7))
+            {
+                IEnumerable<System.Windows.Forms.Control> Walk(System.Windows.Forms.Control c)=>new[]{c}.Concat(c.Controls.Cast<System.Windows.Forms.Control>().SelectMany(Walk));
+                var labels=Walk(caseSetup).OfType<System.Windows.Forms.Button>().Select(b=>b.Text).ToHashSet();
+                Check(labels.Contains("Compare ETABS function")&&labels.Contains("Preview new function")&&labels.Contains("Multi-case / vertical"),"function and batch routes exposed");
+            }
             var forms=new System.Windows.Forms.Form[]{
                 new GroupedConfinementForm(),new WallWebForm("W1","Reviewed revision"),new ModelEvidenceReviewForm(null),
                 new MixedPerimeterForm(new("C1","Column",500,500,4,4,0,40,10,3000,600,100,150,false),Enumerable.Repeat(20,12).ToArray(),"Offline"),

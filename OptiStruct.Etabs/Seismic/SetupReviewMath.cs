@@ -61,7 +61,23 @@ internal static class SetupReviewMath
             throw new InvalidDataException("Unexpected ETABS spectrum table. Use the two-column text export.");
     }
 
-    internal static string[] AppendSpectrum(string[] original, string name, SiteClass soil)
+    internal static string[] AppendSpectrum(string[] original, string name, SiteClass soil)=>
+        AppendSpectrum(original,name,SeismicHelper.GetIS1893_2016_Spectrum(soil));
+
+    internal static (double[] Periods,double[] SaOverG) ReviewedCurve(string rows)
+    {
+        var points=rows.Split(['\r','\n'],StringSplitOptions.RemoveEmptyEntries).Select(line=>{
+            var p=line.Split('\t',StringSplitOptions.TrimEntries);
+            if(p.Length!=2||!double.TryParse(p[0],NumberStyles.Float,CultureInfo.InvariantCulture,out double period)||
+                !double.TryParse(p[1],NumberStyles.Float,CultureInfo.InvariantCulture,out double value))
+                throw new InvalidDataException("Paste period (seconds) and dimensionless ordinate separated by a tab.");
+            return (period,value);
+        }).ToArray();
+        if(points.Length>10000||!points.Any(x=>x.value>0))throw new InvalidDataException("Provide up to 10,000 points with at least one positive ordinate.");
+        return NormalizeSpectrum(points.Length,points.Select(x=>x.period).ToArray(),points.Select(x=>x.value).ToArray());
+    }
+
+    internal static string[] AppendSpectrum(string[] original,string name,(double[] Periods,double[] SaOverG) curve)
     {
         if (original.Length % 5 != 0 || string.IsNullOrWhiteSpace(name) || name.Trim() != name || name.Any(char.IsControl))
             throw new ArgumentException("Invalid spectrum name or incomplete spectrum table.");
@@ -69,7 +85,7 @@ internal static class SetupReviewMath
             if (string.IsNullOrWhiteSpace(original[i]) || name.Equals(original[i].Trim(), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Missing or conflicting user spectrum name. Choose an unused name.");
 
-        var curve = SeismicHelper.GetIS1893_2016_Spectrum(soil);
+        NormalizeSpectrum(curve.Periods.Length,curve.Periods,curve.SaOverG);
         var result = new string[checked(original.Length + curve.Periods.Length * 5)];
         original.CopyTo(result, 0);
         for (int i = 0, j = original.Length; i < curve.Periods.Length; i++)

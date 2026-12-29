@@ -57,6 +57,99 @@ internal sealed partial class SetupReviewForm
         return table with{Rows=rows};
     }
 
+    internal sealed record BatchTerm(string Case,string Direction,string Function,double Acceleration,double Angle,double Eccentricity);
+    internal static BatchTerm[] ParseBatch(string text)
+    {
+        static double Number(string field)=>double.TryParse(field,System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,out double d)&&double.IsFinite(d)?d:throw new InvalidDataException("Use finite dot-decimal values.");
+        var terms=text.Split(['\r','\n'],StringSplitOptions.RemoveEmptyEntries).Select(line=>{
+            var p=line.Split('\t',StringSplitOptions.TrimEntries);
+            if(p.Length!=6||p[0].Length is 0 or >40||p[0].Any(c=>!char.IsLetterOrDigit(c)&&c!='_'&&c!='-')||
+                p[1] is not ("U1" or "U2" or "U3")||p[2].Length==0||p[2].Any(char.IsControl))
+                throw new InvalidDataException("Use a short case name, U1/U2/U3, exact function, acceleration, angle and eccentricity ratio.");
+            var t=new BatchTerm(p[0],p[1],p[2],Number(p[3]),Number(p[4]),Number(p[5]));
+            if(t.Acceleration<=0||Math.Abs(t.Angle)>360||t.Eccentricity is <0 or >1||t.Direction=="U3"&&t.Angle!=0)
+                throw new InvalidDataException("Positive acceleration, angle within ±360° (zero for U3) and ratio 0 to 1 required.");
+            return t;
+        }).ToArray();
+        if(terms.Length is 0 or >72)throw new InvalidDataException("Enter 1 to 72 excitation rows.");
+        foreach(var g in terms.GroupBy(t=>t.Case,StringComparer.OrdinalIgnoreCase))
+        {
+            if(g.Any(t=>t.Case!=g.Key)||g.Select(t=>t.Direction).Distinct().Count()!=g.Count()||
+                g.Where(t=>t.Direction!="U3").Select(t=>t.Angle).Distinct().Count()>1||
+                g.Select(t=>t.Eccentricity).Distinct().Count()!=1||g.All(t=>t.Direction=="U3")&&g.First().Eccentricity!=0)
+                throw new InvalidDataException("Each case needs one spelling, distinct directions, common horizontal angle and one eccentricity ratio (zero for vertical only).");
+        }
+        return terms;
+    }
+
+    private void SpectrumBatch()
+    {
+        _note.Text="New spectrum cases from reviewed ETABS functions. Paste six tab-separated fields per row without a heading. Use the same case name to combine directions. Confirm units, scale, damping and combination options before analysis.";
+        var modal=Choice("Modal case",[""],editable:true);
+        var basis=Field("Reviewed functions and factor basis",new TextBox{Width=300});
+        Command("List functions and modes",()=>{
+            int count=0;string[] names=[];
+            Check(_model.Func.GetNameList(ref count,ref names,1),"Read spectrum functions");
+            Require(count>0&&names.Length==count,"No spectrum functions.");
+            modal.Items.Clear();modal.Items.AddRange(CaseNames(eLoadCaseType.Modal));
+            var table=Table("Existing functions","Name","Ordinates");
+            foreach(string name in names)table.Rows.Add(name,new LoadCaseCreator(_model).ReadSpectrum(name).Values.Length);
+            Present(table,"Choose an existing modal case and check the function definitions.");
+        });
+        NextLine();
+        var rows=Field("Case   direction   function   m/s²   angle °   eccentricity ratio",new TextBox{
+            Multiline=true,AcceptsTab=true,Width=560,Height=104,ScrollBars=ScrollBars.Both,WordWrap=false});
+        NextLine();
+        var custom=Field("New function",new TextBox{Width=155});
+        var points=Field("Period s   ordinate",new TextBox{Multiline=true,AcceptsTab=true,WordWrap=false,Width=245,Height=78,ScrollBars=ScrollBars.Both});
+        Command("Preview reviewed 5% function",()=>PreviewCurve(NameOf(custom),NameOf(basis),SetupReviewMath.ReviewedCurve(points.Text)));
+        Command("Preview batch",()=>{
+            Snapshot();
+            var source=ReportSource.Read(_model);
+            ModelWriteGuard.Model(_model,source);
+            string mode=NameOf(modal),review=NameOf(basis);
+            var terms=ParseBatch(rows.Text);
+            var cases=terms.GroupBy(t=>t.Case).ToArray();
+            var reader=new LoadCaseCreator(_model);
+            var curves=terms.Select(t=>t.Function).Distinct().ToDictionary(f=>f,reader.ReadSpectrum);
+            double metres=GravityUnits.From(_units).Metres;
+            void Verify()
+            {
+                Require(source==ReportSource.Read(_model)&&CaseNames(eLoadCaseType.Modal).Contains(mode),"Model or modal case changed.");
+                foreach(var g in cases)UnusedName(g.Key);
+                foreach(var (name,frozen) in curves)
+                {
+                    var now=reader.ReadSpectrum(name);
+                    Require(frozen.Periods.SequenceEqual(now.Periods)&&frozen.Values.SequenceEqual(now.Values),"Function ordinates changed.");
+                }
+            }
+            Verify();
+            var table=Table("Batch response spectra","Case","Modal case","Direction","Function","m/s²","Factor in "+_units,"Angle °","Ecc ratio","Review basis");
+            foreach(var t in terms)
+            {
+                Require(double.IsFinite(t.Acceleration/metres)&&t.Acceleration/metres>0,"Acceleration conversion out of range.");
+                table.Rows.Add(t.Case,mode,t.Direction,t.Function,t.Acceleration,t.Acceleration/metres,t.Angle,t.Eccentricity,review);
+            }
+            Present(table,$"Create {cases.Length} spectrum cases using {mode}. Review all ordinates, damping and combination defaults. No analysis will run.",()=>{
+                Verify();
+                var rs=_model.LoadCases.ResponseSpectrum;
+                foreach(var g in cases)
+                {
+                    UnusedName(g.Key);
+                    Check(rs.SetCase(g.Key),"Create "+g.Key);
+                    Check(rs.SetModalCase(g.Key,mode),"Assign modal case");
+                    Check(rs.SetEccentricity(g.Key,g.First().Eccentricity),"Assign eccentricity");
+                    ApplyExcitation(g.Key,g.Select(t=>new Excitation(t.Direction,t.Function,t.Acceleration/metres,"Global",t.Angle)).ToArray());
+                    double ecc=0;string actual="";
+                    Check(rs.GetModalCase(g.Key,ref actual),"Read assigned mode");
+                    Check(rs.GetEccentricity(g.Key,ref ecc),"Read assigned eccentricity");
+                    Require(actual==mode&&Near(ecc,g.First().Eccentricity),"Case readback differs.");
+                }
+            });
+        });
+    }
+
     private void Spectrum()
     {
         _note.Text = "IS 1893 (Part 1) 2016 • 5% dimensionless spectra. Import the two-column text file in ETABS, then select that function for an unused case name. Check damping and modal combination after creation.";
@@ -128,6 +221,8 @@ internal sealed partial class SetupReviewForm
                 curve.Periods.Zip(curve.SaOverG, (p, s) => FormattableString.Invariant($"{p:R}\t{s:R}"))));
             _status.Text = $"Saved {curve.Periods.Length} period and Sa/g pairs. Import as a 5% spectrum with no header.";
         });
+        Command("Compare ETABS function",()=>CompareFunction(NameOf(function),config().SoilType));
+        Command("Preview new function",()=>PreviewFunction(NameOf(function),config().SoilType));
         Command("Preview new cases", () =>
         {
             Snapshot();

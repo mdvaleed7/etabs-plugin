@@ -74,20 +74,30 @@ internal sealed partial class SetupReviewForm
 
     private void PreviewFunction(string name, SiteClass soil)
     {
+        PreviewCurve(name,soil.ToString(),SeismicHelper.GetIS1893_2016_Spectrum(soil));
+    }
+
+    private void PreviewCurve(string name,string basis,(double[] Periods,double[] SaOverG) expected)
+    {
         Snapshot();
+        var source=ReportSource.Read(_model);
+        ModelWriteGuard.Model(_model,source);
         CheckUnusedFunction(name);
         string[] before = ReadUserFunctions(true);
-        string[] proposed = SetupReviewMath.AppendSpectrum(before, name, soil);
+        string[] proposed = SetupReviewMath.AppendSpectrum(before, name, expected);
         int added = (proposed.Length - before.Length) / 5;
-        var t = Table($"New dimensionless spectrum • {soil}", "Function", "Period (s)", "Sa/g", "Damping ratio");
+        var t = Table($"New dimensionless spectrum • {basis}", "Function", "Period (s)", "Sa/g", "Damping ratio");
         for (int i = before.Length; i < proposed.Length; i += 5)
             t.Rows.Add(name, proposed[i + 1], proposed[i + 2], proposed[i + 3]);
         Present(t, $"Append {added} points for {name} at 5% damping. Keep {before.Length / 5} existing rows. " +
             "ETABS commits or cancels the shared table edit queue. Proceed only with no pending edits in any other tool.",
-            () => ImportFunction(name, soil, before, proposed));
+            ()=>{
+                Require(ReportSource.Read(_model)==source,"Model changed after preview.");
+                ImportFunction(name,expected,before,proposed);
+            });
     }
 
-    private void ImportFunction(string name, SiteClass soil, string[] before, string[] proposed)
+    private void ImportFunction(string name, (double[] Periods,double[] SaOverG) expected, string[] before, string[] proposed)
     {
         CheckUnusedFunction(name);
         Require(before.SequenceEqual(ReadUserFunctions(true)), "Spectrum definitions changed since preview.");
@@ -119,7 +129,6 @@ internal sealed partial class SetupReviewForm
         Require(fatal == 0 && errors == 0, $"ETABS import reported {fatal} fatal and {errors} other errors. {log}");
         SetupReviewMath.CheckOriginalSpectra(before, ReadUserFunctions(false), name, (proposed.Length - before.Length) / 5);
         var actual = new LoadCaseCreator(_model).ReadSpectrum(name);
-        var expected = SeismicHelper.GetIS1893_2016_Spectrum(soil);
         Require(Same(actual.Periods, expected.Periods) && Same(actual.Values, expected.SaOverG),
             "The new ETABS function differs from the preview. Inspect the stored values.");
         Require(warnings == 0, $"The curve was read back but ETABS issued {warnings} import warnings. {log}");

@@ -147,6 +147,7 @@ internal sealed partial class SetupReviewForm : Form
                 break;
             case 7:
                 View("Function and case", Spectrum);
+                View("Multi-case / vertical", SpectrumBatch);
                 View("Base shear scaling", ShearScaling);
                 View("Measured scaling iterations", SpectrumIterations);
                 View("Analysis", Analysis);
