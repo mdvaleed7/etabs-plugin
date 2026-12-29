@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "instructions": "Human repository owner MUST independently verify hand_calculation, standard, edition, clause, units, expected_value, and tolerance before setting approval_status to APPROVED with approved_by and approved_date_utc. Any DRAFT or unapproved entry forces G4 = BLOCKED (never PASS).",
+  "benchmarks": [
+    {
+      "id": "BM-EXAMPLE-01",
+      "title": "Short descriptive benchmark title",
+      "standard": "IS 456 / ACI 318 / IS 875 / EN 1992",
+      "edition": "2000 / 2019 / 2015",
+      "clause": "Exact clause / table reference",
+      "units": "Explicit SI unit (kPa, kN, kN*m, MPa, mm^2, dimensionless)",
+      "hand_calculation": "Step-by-step independent hand calculation showing intermediate values",
+      "approval_status": "DRAFT",
+      "approved_by": "",
+      "approved_date_utc": "",
+      "metric": "engine_metric_key",
+      "expected_value": 0.0,
+      "tolerance": 0.001,
+      "tolerance_type": "abs",
+      "inputs": {}
+    }
+  ]
+}
