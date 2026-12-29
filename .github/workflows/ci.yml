@@ -41,7 +41,7 @@ jobs:
 
       - name: Build against the ETABS API stand-in
         run: |
-          dotnet build tests/EtabsApiStub -c Release -o "$env:RUNNER_TEMP/etabs-api"
+          dotnet build src/EtabsApiStub -c Release -o "$env:RUNNER_TEMP/etabs-api"
           if ($LASTEXITCODE) { exit 1 }
           dotnet build src/Etabs24Checks -c Release "-p:EtabsApiPath=$env:RUNNER_TEMP/etabs-api/ETABSv1.dll"
           exit $LASTEXITCODE
