@@ -32,6 +32,58 @@ internal sealed class ProjectSetup
         ("0.085 h^0.75, steel frame (IS 1893)", (h, _) => .085 * Math.Pow(h, .75)), ("0.09 h / √d, other buildings (IS 1893)", (h, d) => .09 * h / Math.Sqrt(d)),
         ("0.0644 h^0.9, concrete frame of 50 m and more (IS 16700)", (h, _) => .0644 * Math.Pow(h, .9)), ("0.0672 h^0.75, other concrete building of 50 m and more (IS 16700)", (h, _) => .0672 * Math.Pow(h, .75))
     ];
+    internal static readonly string[] TallSystems = ["Moment frame", "Structural wall, well distributed", "Structural wall + moment frame", "Structural wall + perimeter frame", "Structural wall + framed tube"];
+    /// <summary>Requirements of IS 16700:2023 that a model cannot show. "Yes" always means that the requirement is met. Skip: from height in m and zone, why it is not needed, or null.</summary>
+    internal sealed record Question(string Clause, string Text, Func<double, string, string?>? Skip = null);
+    private static string? Above150(double h, string zone) => h > 150 ? null : "Asked only above 150 m.";
+    private static string? HighZones(double h, string zone) => zone is "IV" or "V" ? null : "Asked only in zones IV and V.";
+    internal static readonly Question[] Questions =
+    [
+        new("1.2", "Site is more than 10 km from a seismogenic fault"),
+        new("1.3", "No more than 20 000 people in the building"),
+        new("5.3 b", "Lateral strength of every storey at least 90 % of the storey above"),
+        new("5.6.1", "Floors cast in place, or precast with 75 mm reinforced topping (50 mm in zone II)"),
+        new("5.6.2.1", "No opening along a floor edge, or the edge members are checked for it"),
+        new("5.6.2.2", "Openings no more than 30 % of the area of any floor"),
+        new("5.6.2.3", "Floors at least 5 m wide at every section, less openings, where there is no edge beam"),
+        new("5.6.3", "Floor frequency at least 3 Hz, or shown to be acceptable"),
+        new("5.7.2.3", "Bars of 20 mm and more in lateral columns and walls joined by couplers (IS 16172), not laps"),
+        new("5.8.2", "Key elements identified, and the members next to them designed for the other load path"),
+        new("6.2.2.4", "Damping used for wind no more than 2 %"),
+        new("6.3.2", "Site-specific spectrum considered, and used where it is higher", (_, zone) => zone == "V" ? null : "Asked only in zone V."),
+        new("7.4", "Long-term vertical and sideways movements analysed", (h, _) => h > 100 ? null : "Asked above 150 m, and above 100 m where the mass is not symmetric."),
+        new("7.4.5", "Total shrinkage strain no more than 0.04 %"),
+        new("8.1.2", "Staircases built into the frame are modelled, enclosed by walls or on a sliding joint"),
+        new("8.1.3.2.1", "Podium: backstay checked with the upper and lower stiffness of Table 6"),
+        new("8.1.3.3.1 a", "Podium: direct and backstay load paths both analysed, with the stiffness of foundation, soil, floors and basement walls (a, c and d)"),
+        new("8.1.3.3.1 b", "Podium: backstay floors modelled as flexible, with their large openings"),
+        new("8.1.3.3.1 e", "Podium: collectors provided from the tower walls into the backstay floors"),
+        new("8.1.3.3.1 h", "Podium: backstay floors at least 150 mm thick, with 0.25 % steel each way in two layers"),
+        new("8.1.3.3.2", "Podium: walls detailed for hinges at the backstay floor, and edge columns confined above and below it"),
+        new("8.1.3.3.3", "Towers on one podium: designed for the worse of separate and joined models"),
+        new("8.3", "At least two plane frames of three bays or more in each direction that relies on frames"),
+        new("8.4.3", "Lateral frames and walls not stopped on weaker members in the lower storeys", HighZones),
+        new("8.5.2", "Wall openings modelled unless smaller than 800 mm and a third of the wall, with bars of 12 mm or more on all four sides"),
+        new("8.5.4", "No gravity beam, column or wall supported on a coupling beam"),
+        new("8.5.11", "Main steel of coupling beams, top and bottom each, no more than Table 7 (0.6, 1.2 or 1.5 %)"),
+        new("8.5.13 a", "Walls continuous to the base", HighZones),
+        new("8.5.13 b", "Vertical steel in walls at least 0.4 %", HighZones),
+        new("8.5.13 c", "Horizontal steel in walls at least 0.25 %", HighZones),
+        new("8.5.13 d", "Wall steel in two layers each way", HighZones),
+        new("8.5.13 e", "Walls anchored in the basement or foundation, not on slabs or beams", HighZones),
+        new("8.6.1", "Flat slab building: walls carry all lateral load"),
+        new("8.7.1", "Tube in tube: plan regular and centred, length no more than twice the width"),
+        new("9.2", "Safety against overturning and sliding at least 1.5, with wind and with 2.5 times the design earthquake"),
+        new("9.3", "Soil investigation covers liquefaction, soil springs and subgrade modulus"),
+        new("9.5", "Podium and basement roof slabs carry the tower shear to the foundation"),
+        new("9.6", "No expansion joint in the basement, or one detailed to be watertight"),
+        new("9.7.1", "Raft designed with soil springs by zone"),
+        new("9.7.1", "Raft: soil-structure interaction study with actual column loads", Above150),
+        new("9.7.2", "Piled raft: soil-structure interaction study with dead, live, wind and earthquake loads"),
+        new("11.1", "Accelerometers planned", (h, zone) => zone == "V" || h > 150 && zone is "III" or "IV" ? null : "Asked in zone V, and above 150 m in zones III and IV."),
+        new("11.3.1", "Settlement markers planned at raft level"),
+        new("11.3.2", "At least five pressure pads planned below the raft, or strain gauges on piles")
+    ];
     internal static readonly Definition[] Definitions = Define().ToArray();
 
     private static IEnumerable<Definition> Define()
@@ -174,6 +226,21 @@ internal sealed class ProjectSetup
         yield return Text("Earth pressure load patterns, separated by commas", "Structural", start: "EP");
         yield return Text("Fire tender load patterns, separated by commas", "Structural", start: "FTL");
         yield return Text("ETABS group that holds the retaining walls", "Structural");
+
+        Section("K", "IS 16700 and IS 13920");
+        yield return Pick("Structural system (IS 16700 Tables 1 and 2)", "Structural", TallSystems);
+        yield return Number("Tower plan above the podium, longer side", "m", "Architect");
+        yield return Number("Tower plan above the podium, shorter side", "m", "Architect");
+        yield return Pick("Plan, elevation and surroundings simple enough to do without a wind tunnel", "Structural", yesNo);
+        yield return Pick("Wind tunnel study done", "Structural", yesNo);
+        yield return Pick("Tunnel study: design base shear at least 70 % of IS 875 (Part 3)", "Structural", yesNo);
+        yield return Pick("Tunnel study: twisting velocity below 0.003 rad/s in the 10-year wind", "Structural", yesNo);
+        yield return Pick("Building use for the acceleration limit", "Architect", ["Residential", "Mercantile"]);
+        yield return Number("Largest combined acceleration in the 10-year wind", "m/s²");
+        yield return Pick("Concrete above M70 tested for a crushing strain of 0.002", "Structural", yesNo);
+        yield return Number("Largest main bar in beams that meet columns", "mm");
+        yield return Pick("Coupled shear walls in the building", "Structural", yesNo);
+        foreach (var q in Questions) yield return Pick(q.Text, "Structural", yesNo);
     }
 
     internal static ProjectSetup New() => new() { Items = Definitions.Select(d => new Item(d.Ref, d.Start, d.ActionBy, Open, "")).ToArray() };
@@ -245,7 +312,7 @@ internal sealed class ProjectSetup
         ProjectSetup setup;
         try { setup = JsonSerializer.Deserialize<ProjectSetup>(bytes, Json) ?? throw new InvalidDataException("The setup file is empty."); }
         catch (JsonException ex) { throw new InvalidDataException("This is not a readable setup file. " + ex.Message, ex); }
-        // Sections G to J came later. A file without them gets those items as open; anything else missing is an error.
+        // Sections G to K came later. A file without them gets those items as open; anything else missing is an error.
         if (setup.Items != null && setup.Items.All(i => i?.Ref != null) && setup.Items.Select(i => i.Ref).SequenceEqual(Definitions.Select(d => d.Ref).Where(r => r[0] < 'G' || r[0] == 'P' || setup.Items.Any(i => i.Ref == r))))
             setup = new() { Version = setup.Version, Items = New().Items.Select(n => setup.Items.FirstOrDefault(i => i.Ref == n.Ref) ?? n).ToArray(), Floors = setup.Floors };
         setup.Validate();

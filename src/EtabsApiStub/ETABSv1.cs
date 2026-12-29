@@ -23,6 +23,7 @@ public interface cAnalysisResults
     int ModalPeriod(ref int @NumberResults, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @Period, ref double[] @Frequency, ref double[] @CircFreq, ref double[] @EigenValue);
     int ModeShape(string @Name, eItemTypeElm @ItemTypeElm, ref int @NumberResults, ref string[] @Obj, ref string[] @Elm, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @U1, ref double[] @U2, ref double[] @U3, ref double[] @R1, ref double[] @R2, ref double[] @R3);
     int PierForce(ref int @NumberResults, ref string[] @StoryName, ref string[] @PierName, ref string[] @LoadCase, ref string[] @Location, ref double[] @P, ref double[] @V2, ref double[] @V3, ref double[] @T, ref double[] @M2, ref double[] @M3);
+    int SpandrelForce(ref int @NumberResults, ref string[] @StoryName, ref string[] @SpandrelName, ref string[] @LoadCase, ref string[] @Location, ref double[] @P, ref double[] @V2, ref double[] @V3, ref double[] @T, ref double[] @M2, ref double[] @M3);
     int StoryDrifts(ref int @NumberResults, ref string[] @Story, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref string[] @Direction, ref double[] @Drift, ref string[] @Label, ref double[] @X, ref double[] @Y, ref double[] @Z);
     cAnalysisResultsSetup Setup { get; }
 }
@@ -83,8 +84,10 @@ public interface cAreaObj
     int SetLoadUniform(string @Name, string @LoadPat, double @Value, int @Dir, bool @Replace = true, string @CSys = "Global", eItemType @ItemType = (eItemType)0);
     int SetMaterialOverwrite(string @Name, string @PropName, eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
+    int SetPier(string @Name, string @PierName, eItemType @ItemType = (eItemType)0);
     int SetProperty(string @Name, string @PropName, eItemType @ItemType = (eItemType)0);
     int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
+    int SetSpandrel(string @Name, string @SpandrelName, eItemType @ItemType = (eItemType)0);
 }
 
 public interface cCaseModalEigen
@@ -165,6 +168,11 @@ public interface cCombo
     int SetCaseList(string @Name, ref eCNameType @CNameType, string @CName, double @SF);
 }
 
+public interface cDCoIndian_IS_456_2000
+{
+    int SetOverwrite(string @Name, int @Item, double @Value, eItemType @ItemType = (eItemType)0);
+}
+
 public interface cDatabaseTables
 {
     int ApplyEditedTables(bool @FillImportLog, ref int @NumFatalErrors, ref int @NumErrorMsgs, ref int @NumWarnMsgs, ref int @NumInfoMsgs, ref string @ImportLog);
@@ -173,17 +181,24 @@ public interface cDatabaseTables
     int GetAllTables(ref int @NumberTables, ref string[] @TableKey, ref string[] @TableName, ref int[] @ImportType, ref bool[] @IsEmpty);
     int GetAvailableTables(ref int @NumberTables, ref string[] @TableKey, ref string[] @TableName, ref int[] @ImportType);
     int GetLoadCasesSelectedForDisplay(ref int @NumberSelectedLoadCases, ref string[] @LoadCaseList);
+    int GetLoadCombinationsSelectedForDisplay(ref int @NumberSelectedLoadCombinations, ref string[] @LoadCombinationList);
     int GetTableForDisplayArray(string @TableKey, ref string[] @FieldKeyList, string @GroupName, ref int @TableVersion, ref string[] @FieldsKeysIncluded, ref int @NumberRecords, ref string[] @TableData);
     int GetTableForEditingArray(string @TableKey, string @GroupName, ref int @TableVersion, ref string[] @FieldsKeysIncluded, ref int @NumberRecords, ref string[] @TableData);
     int SetLoadCasesSelectedForDisplay(ref string[] @LoadCaseList);
+    int SetLoadCombinationsSelectedForDisplay(ref string[] @LoadCombinationList);
     int SetTableForEditingArray(string @TableKey, ref int @TableVersion, ref string[] @FieldsKeysIncluded, int @NumberRecords, ref string[] @TableData);
 }
 
 public interface cDesignConcrete
 {
+    int GetCode(ref string @CodeName);
     bool GetResultsAvailable();
     int GetSummaryResultsBeam(string @Name, ref int @NumberItems, ref string[] @FrameName, ref double[] @Location, ref string[] @TopCombo, ref double[] @TopArea, ref string[] @BotCombo, ref double[] @BotArea, ref string[] @VMajorCombo, ref double[] @VMajorArea, ref string[] @TLCombo, ref double[] @TLArea, ref string[] @TTCombo, ref double[] @TTArea, ref string[] @ErrorSummary, ref string[] @WarningSummary, eItemType @ItemType = (eItemType)0);
+    int GetSummaryResultsJoint(string @Name, ref int @NumberItems, ref string[] @FrameName, ref string[] @LCJSRatioMajor, ref double[] @JSRatioMajor, ref string[] @LCJSRatioMinor, ref double[] @JSRatioMinor, ref string[] @LCBCCRatioMajor, ref double[] @BCCRatioMajor, ref string[] @LCBCCRatioMinor, ref double[] @BCCRatioMinor, ref string[] @ErrorSummary, ref string[] @WarningSummary, eItemType @ItemType = (eItemType)0);
+    int SetCode(string @CodeName);
     int SetComboStrength(string @Name, bool @Selected);
+    int StartDesign();
+    cDCoIndian_IS_456_2000 Indian_IS_456_2000 { get; }
 }
 
 public interface cDesignConcreteSlab
@@ -239,6 +254,7 @@ public interface cFrameObj
     int GetTransformationMatrix(string @Name, ref double[] @Value, bool @IsGlobal = true);
     int SetGroupAssign(string @Name, string @GroupName, bool @Remove = false, eItemType @ItemType = (eItemType)0);
     int SetLoadDistributed(string @Name, string @LoadPat, int @MyType, int @Dir, double @Dist1, double @Dist2, double @Val1, double @Val2, string @CSys = "Global", bool @RelDist = true, bool @Replace = true, eItemType @ItemType = (eItemType)0);
+    int SetLocalAxes(string @Name, double @Ang, eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int SetReleases(string @Name, ref bool[] @II, ref bool[] @JJ, ref double[] @StartValue, ref double[] @EndValue, eItemType @ItemType = (eItemType)0);
     int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
@@ -275,6 +291,7 @@ public interface cLoadCases
     int Delete(string @Name);
     int GetNameList(ref int @NumberNames, ref string[] @MyName, eLoadCaseType @CaseType = (eLoadCaseType)0);
     int GetTypeOAPI(string @Name, ref eLoadCaseType @CaseType, ref int @SubType);
+    int GetTypeOAPI_1(string @Name, ref eLoadCaseType @CaseType, ref int @SubType, ref eLoadPatternType @DesignType, ref int @DesignTypeOption, ref int @Auto);
     cCaseModalEigen ModalEigen { get; }
     cCaseModalRitz ModalRitz { get; }
     cCaseResponseSpectrum ResponseSpectrum { get; }
@@ -297,6 +314,12 @@ public interface cOAPI
     int ApplicationExit(bool @FileSave);
     int Hide();
     cSapModel SapModel { get; }
+}
+
+public interface cPierLabel
+{
+    int GetPier(string @Name);
+    int SetPier(string @Name);
 }
 
 public interface cPluginCallback
@@ -358,6 +381,7 @@ public interface cPropFrame
     int GetRebarColumn(string @Name, ref string @MatPropLong, ref string @MatPropConfine, ref int @Pattern, ref int @ConfineType, ref double @Cover, ref int @NumberCBars, ref int @NumberR3Bars, ref int @NumberR2Bars, ref string @RebarSize, ref string @TieSize, ref double @TieSpacingLongit, ref int @Number2DirTieBars, ref int @Number3DirTieBars, ref bool @ToBeDesigned);
     int GetRectangle(string @Name, ref string @FileName, ref string @MatProp, ref double @T3, ref double @T2, ref int @Color, ref string @Notes, ref string @GUID);
     int GetTypeOAPI(string @Name, ref eFramePropType @PropType);
+    int SetCircle(string @Name, string @MatProp, double @T3, int @Color = -1, string @Notes = "", string @GUID = "");
     int SetModifiers(string @Name, ref double[] @Value);
     int SetRebarBeam(string @Name, string @MatPropLong, string @MatPropConfine, double @CoverTop, double @CoverBot, double @TopLeftArea, double @TopRightArea, double @BotLeftArea, double @BotRightArea);
     int SetRebarColumn(string @Name, string @MatPropLong, string @MatPropConfine, int @Pattern, int @ConfineType, double @Cover, int @NumberCBars, int @NumberR3Bars, int @NumberR2Bars, string @RebarSize, string @TieSize, double @TieSpacingLongit, int @Number2DirTieBars, int @Number3DirTieBars, bool @ToBeDesigned);
@@ -406,6 +430,7 @@ public interface cSapModel
     cLinkObj LinkObj { get; }
     cLoadCases LoadCases { get; }
     cLoadPatterns LoadPatterns { get; }
+    cPierLabel PierLabel { get; }
     cPointElm PointElm { get; }
     cPointObj PointObj { get; }
     cPropArea PropArea { get; }
@@ -414,6 +439,7 @@ public interface cSapModel
     cCombo RespCombo { get; }
     cAnalysisResults Results { get; }
     cSelect SelectObj { get; }
+    cSpandrelLabel SpandrelLabel { get; }
     cStory Story { get; }
     cView View { get; }
 }
@@ -421,6 +447,13 @@ public interface cSapModel
 public interface cSelect
 {
     int GetSelected(ref int @NumberItems, ref int[] @ObjectType, ref string[] @ObjectName);
+}
+
+public interface cSpandrelLabel
+{
+    int GetNameList(ref int @NumberNames, ref string[] @MyName, ref bool[] @IsMultiStory);
+    int GetSectionProperties(string @Name, ref int @NumberStories, ref string[] @StoryName, ref int[] @NumAreaObj, ref int[] @NumLineObj, ref double[] @Length, ref double[] @DepthLeft, ref double[] @ThickLeft, ref double[] @DepthRight, ref double[] @ThickRight, ref string[] @MatProp, ref double[] @CGLeftX, ref double[] @CGLeftY, ref double[] @CGLeftZ, ref double[] @CGRightX, ref double[] @CGRightY, ref double[] @CGRightZ);
+    int SetSpandrel(string @Name, bool @IsMultiStory);
 }
 
 public interface cStory

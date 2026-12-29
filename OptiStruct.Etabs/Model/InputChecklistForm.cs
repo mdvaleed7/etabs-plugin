@@ -37,7 +37,7 @@ internal abstract class ChecklistForm : Form
         grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         foreach (var (name, weight) in new[] { ("Ref", 6), ("Item", 20), ("Agreed", 20), ("In the model", 24), ("Result", 9), ("Note", 32) })
             grid.Columns.Add(new DataGridViewTextBoxColumn { Name = name, HeaderText = name, FillWeight = weight, SortMode = DataGridViewColumnSortMode.NotSortable });
-        kind.Items.AddRange(["", "ULS", "SLS"]); show.Items.AddRange(["All", InputChecklist.Fail, InputChecklist.NotChecked, InputChecklist.Pass]); show.SelectedIndex = 0;
+        kind.Items.AddRange(["", "ULS", "SLS"]); show.Items.AddRange(["All", InputChecklist.Fail, InputChecklist.NotChecked, InputChecklist.Pass, InputChecklist.NotNeeded]); show.SelectedIndex = 0;
 
         Button Press(string text, Action action)
         {
@@ -93,7 +93,7 @@ internal abstract class ChecklistForm : Form
                 var row = grid.Rows[grid.Rows.Add(r.ItemArray!)];
                 (row.Cells["Result"].Style.BackColor, row.Cells["Result"].Style.ForeColor) = $"{r["Result"]}" switch
                 {
-                    InputChecklist.Pass => (UiTheme.PassBg, UiTheme.PassFg), InputChecklist.Fail => (UiTheme.FailBg, UiTheme.FailFg), _ => (UiTheme.WarnBg, UiTheme.WarnFg)
+                    InputChecklist.Pass => (UiTheme.PassBg, UiTheme.PassFg), InputChecklist.Fail => (UiTheme.FailBg, UiTheme.FailFg), InputChecklist.NotNeeded => (grid.DefaultCellStyle.BackColor, grid.DefaultCellStyle.ForeColor), _ => (UiTheme.WarnBg, UiTheme.WarnFg)
                 };
             }
             var source = new DataTable("Basis"); source.Columns.Add("Item"); source.Columns.Add("Value");
@@ -102,7 +102,7 @@ internal abstract class ChecklistForm : Form
             if (Chosen != "") source.Rows.Add("Chosen in the window", Chosen);
             (result, basis) = (table, source); export.Enabled = true; show.SelectedIndex = 0; grid.ClearSelection();
             int Count(string s) => rows.Count(r => r.Result == s);
-            status.Text = $"{kind.Text} model: {Count(InputChecklist.Pass)} pass, {Count(InputChecklist.Fail)} fail, {Count(InputChecklist.NotChecked)} not checked. {meaning}";
+            status.Text = $"{kind.Text} model: {Count(InputChecklist.Pass)} pass, {Count(InputChecklist.Fail)} fail, {Count(InputChecklist.NotChecked)} not checked{(Count(InputChecklist.NotNeeded) is > 0 and var none ? $", {none} not needed" : "")}. {meaning}";
         }
         finally { UseWaitCursor = false; }
     }

@@ -239,3 +239,44 @@ A fault was found and corrected before release: in *Auto Seismic - User Loads*, 
 ETABS behaviour found on the way: a wall design code imported through *Program Control* is ignored without an error, so the test model gets IS 456 through its text file. A wall pier keeps a clear cover only as *Uniform Reinforcing Section*; ETABS shows 0 where none was set, and the checklist reports that as not in the overwrites.
 
 Not covered: storeys with several diaphragms in the equivalent static window, models larger than 640 columns, and choosing a file in the save window.
+
+## 14. IS 16700 compliance and IS 13920 members, ETABS 24.0.0 (29 Dec 2026)
+
+Codes read: IS 16700:2023, IS 13920:2016 with Amendments 1 and 2, IS 456:2000, IS 1893 (Part 1):2016. Amendment 1 (2025) to IS 16700 was not available and is not covered; the window says so.
+
+**IS 16700 compliance** lists the clauses for buildings above 50 m. What the model can show is calculated: height and slenderness limits (Tables 1 and 2), stiffness factors, wall thickness, storey stiffness and the drift stability coefficient. The rest are questions on the setup page, NOT CHECKED until someone answers them. Clauses that do not apply show NOT NEEDED.
+
+**IS 13920 members** checks grades, sizes, axial stress, joints, walls and coupling beams in the strength model. Bars, laps, links and boundary elements are not read and stay NOT CHECKED.
+
+| Check on a scratch model | By hand | ETABS / window |
+|---|---|---|
+| Round column axial force | 3025.63 kN | 3025.63 kN |
+| Pier shear | 600 kN | 600.00 kN |
+| Coupling beam shear, 1.5 dead + 1.5 earthquake | 131.25 kN | 131.25 kN |
+| Column / beam strength at a roof corner, strain compatibility | 0.94 | 0.940 |
+| Load at the foot of two 20-storey towers | 78 840 kN | 78 840 kN |
+
+Spectrum shear at the foot equals the ETABS base reaction in both directions, in kN-m and kip-ft. Output choice, results and model file are unchanged after both windows.
+
+Faults found and corrected before release:
+
+- The strong-column rule read the ETABS value upside down. The design API gives column / beam strength, while the ETABS table shows 1.4 x beam / column. The limit is now at least 1.4, on the weaker direction. Roof joints are left out only above four storeys (7.2.1.3).
+- M40 reads as 39.9999 in kip-ft units and took the M35 shear limit.
+- The IS 16700 window stopped with an error when no combination was chosen for tables: ETABS returns 1 for an empty list.
+
+Two rows can fail but never pass on ETABS values alone. For strong columns, ETABS uses the largest column strength of all combinations where the code asks for the least. For joint shear, ETABS allows 1.2 √fck with beams on two opposite faces where the code gives 1.0, so ratios between 1/1.2 and 1 are NOT CHECKED. ETABS gives joint ratios only for ductile frames whose beams have beam bars.
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 621 of 621 |
+| `--compliance-live` | 39 of 39 |
+| `--output-live`, with the IS 16700 window | 125 of 125 |
+| `--checklist-live` | 52 of 52 |
+| `--setup-live` | 6 of 6 |
+| `--assign-live` | 106 of 106 |
+| `--loads-live` | 50 of 50 |
+| `--staged-live` | 30 of 30 |
+| `--seismic-live` | 98 of 98 |
+| `--wind-live` | 216 of 216 |
+
+All 20 offline suite runs pass.

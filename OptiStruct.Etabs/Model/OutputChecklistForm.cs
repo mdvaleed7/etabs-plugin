@@ -3,13 +3,15 @@ using ETABSv1;
 namespace CSiNET8PluginExample1;
 
 /// <summary>Checks the analysis results of the open model with <see cref="OutputChecklist"/>. Reads only.</summary>
-internal sealed class OutputChecklistForm : ChecklistForm
+internal class OutputChecklistForm : ChecklistForm
 {
     private readonly Dictionary<string, ComboBox> picks = [];
 
-    internal OutputChecklistForm(cSapModel model) : base(model, "Output checklist",
+    internal OutputChecklistForm(cSapModel model) : this(model, "Output checklist",
         "IS 1893 (Part 1):2016 with Amendments 1 and 2, the limits of IS 16700:2023 on periods, drift and least base shear, and those agreed in the project setup. It does not replace member design or the tall building checks.",
-        "Limits are from IS 1893:2016, IS 16700:2023 or the project setup; this does not replace member design.")
+        "Limits are from IS 1893:2016, IS 16700:2023 or the project setup; this does not replace member design.") { }
+
+    protected OutputChecklistForm(cSapModel model, string title, string scope, string meaning) : base(model, title, scope, meaning)
     {
         string[] cases = [], combos = [], storeys = [];
         if (model != null) try { (cases, combos, storeys) = OutputChecklist.Lists(model); } catch (Exception ex) { Clear(ex.Message); }
@@ -34,9 +36,14 @@ internal sealed class OutputChecklistForm : ChecklistForm
 
     protected override string Chosen => string.Join("; ", picks.Select(p => $"{p.Key}: {(p.Value.Text == "" ? "none" : p.Value.Text)}"));
 
-    protected override InputChecklist.Row[] Check(ProjectSetup setup, bool uls)
+    protected OutputChecklist.Cases Picked
     {
-        string P(string label) => picks[label].Text;
-        return OutputChecklist.Compare(setup, OutputChecklist.Read(Model, new(P("Gravity"), P("Modal"), P("Spectrum X"), P("Spectrum Y"), P("Static EQ X"), P("Static EQ Y"), P("Wind X"), P("Wind Y"), P("Terrace"))), uls);
+        get
+        {
+            string P(string label) => picks[label].Text;
+            return new(P("Gravity"), P("Modal"), P("Spectrum X"), P("Spectrum Y"), P("Static EQ X"), P("Static EQ Y"), P("Wind X"), P("Wind Y"), P("Terrace"));
+        }
     }
+
+    protected override InputChecklist.Row[] Check(ProjectSetup setup, bool uls) => OutputChecklist.Compare(setup, OutputChecklist.Read(Model, Picked), uls);
 }

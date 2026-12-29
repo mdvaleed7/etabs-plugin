@@ -136,6 +136,12 @@ Live check of the output checklist, on the same terms:
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --output-live C:\Temp\output-check
 ```
 
+Live check of the IS 13920 member checks, on the same terms (`--output-live` also covers the IS 16700 page):
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --compliance-live C:\Temp\compliance-check
+```
+
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
 
 ## Documentation Index

@@ -9,7 +9,7 @@ namespace CSiNET8PluginExample1;
 /// </summary>
 internal static class InputChecklist
 {
-    internal const string Pass = "PASS", Fail = "FAIL", NotChecked = "NOT CHECKED";
+    internal const string Pass = "PASS", Fail = "FAIL", NotChecked = "NOT CHECKED", NotNeeded = "NOT NEEDED";
     internal enum Role { Column, Beam, Wall, Slab }
     internal sealed record Row(string Ref, string Item, string Expected, string Model, string Result, string Note);
 

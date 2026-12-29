@@ -95,6 +95,11 @@ internal static class ApplyUiChecks
         VerifyDialog("OutputChecklistForm", () => new OutputChecklistForm(null!), new Size(900, 560),
             "Check model", "Choose setup file", "Export", "Close");
         AssignmentLiveChecks.OutputOffline(Must);
+        VerifyDialog("TallComplianceForm", () => new TallComplianceForm(null!), new Size(900, 560),
+            "Check model", "Choose setup file", "Export", "Close");
+        VerifyDialog("DuctileChecklistForm", () => new DuctileChecklistForm(null!), new Size(900, 560),
+            "Check model", "Choose setup file", "Export", "Close");
+        AssignmentLiveChecks.ComplianceOffline(Must);
 
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!
         using (var main = new Form1())

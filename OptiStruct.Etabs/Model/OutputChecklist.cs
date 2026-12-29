@@ -459,7 +459,7 @@ internal static class OutputChecklist
     }
 
     /// <summary>Puts back the cases and combinations chosen for output.</summary>
-    private sealed class KeepOutput : IDisposable
+    internal sealed class KeepOutput : IDisposable
     {
         private readonly cAnalysisResultsSetup setup; private readonly string[] cases, combos;
         internal KeepOutput(cSapModel model)

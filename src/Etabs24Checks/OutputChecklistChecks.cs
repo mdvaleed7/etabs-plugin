@@ -6,6 +6,7 @@ using Check = CSiNET8PluginExample1.InputChecklist;
 using Mode = CSiNET8PluginExample1.SeismicReviewEngine.Mode;
 using Out = CSiNET8PluginExample1.OutputChecklist;
 using Setup = CSiNET8PluginExample1.ProjectSetup;
+using Tall = CSiNET8PluginExample1.TallComplianceChecklist;
 
 /// <summary>
 /// Output checklist: every rule offline at and beyond its limit, and the window on a solved scratch model (--output-live).
@@ -148,7 +149,7 @@ internal static partial class AssignmentLiveChecks
                 must(old.Items.Select(i => i.Ref).SequenceEqual(Setup.Definitions.Select(d => d.Ref)) && old.Items.Where(i => gone(i.Ref)).All(i => i.Status == Setup.Open) && old.Items.Where(i => !gone(i.Ref)).SequenceEqual(setup.Items.Where(i => !gone(i.Ref))),
                     $"project setup: a file {what} opens, keeps its items and gets the later ones as open items");
             }
-            Older(r => r[0] is 'H' or 'J' || r is "G4" or "G5", "with only the first three output limits"); Older(r => r[0] is 'G' or 'H' or 'J', "from before the output limits");
+            Older(r => r[0] == 'K', "without the IS 16700 answers"); Older(r => r[0] is 'H' or 'J' || r is "G4" or "G5", "with only the first three output limits"); Older(r => r[0] is 'G' or 'H' or 'J', "from before the output limits");
             items.Remove(items.Single(i => $"{i!["Ref"]}" == "D2")); File.WriteAllText(file, json.ToJsonString()); string refused = "";
             try { Setup.Load(file); } catch (Exception ex) { refused = ex.Message; }
             must(refused.Contains("expected list"), "project setup: a file without an earlier item is refused: " + refused);
@@ -189,7 +190,8 @@ internal static partial class AssignmentLiveChecks
             string[] d = [u], fn = ["UnifRS"], axes = ["Global"]; double[] sf = [1], ang = [0];
             Ok(m.LoadCases.ResponseSpectrum.SetCase(c), "Spectrum case"); Ok(m.LoadCases.ResponseSpectrum.SetLoads(c, 1, ref d, ref fn, ref sf, ref axes, ref ang), "Spectrum load");
         }
-        string file = Path.Combine(folder, "NOT_FOR_CONSTRUCTION_towers.EDB"); SaveNew(m, file); Change(AgreedSetup(), "Building height used for the period", i => i with { Value = "80" }).Save(Setup.PathFor(file));
+        var deadCase = eCNameType.LoadCase; Ok(m.RespCombo.Add("101", 0), "Combination"); Ok(m.RespCombo.SetCaseList("101", ref deadCase, "Dead", 1), "Combination part");
+        string file = Path.Combine(folder, "NOT_FOR_CONSTRUCTION_towers.EDB"); SaveNew(m, file); Close(TallSetup(), ("Building height used for the period", "80")).Save(Setup.PathFor(file));
         Solve(m, file);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var form = Shown(new OutputChecklistForm(m)); Named<ComboBox>(form, "This model is").SelectedItem = "ULS"; Press(form, "Check model"); clock.Stop();
@@ -203,6 +205,8 @@ internal static partial class AssignmentLiveChecks
         double weight = 2 * storeys * side * side * .15 * 25 + 2 * 16 * .36 * Hc * (storeys - .5) * 25 + side * .2 * Hc * (storeys - .5) * 25;
         Compare("weight of both towers above the base (kN)", r.WeightKN.Value, weight, weight);
 
+        Compliance(m, file, weight + 25 * Hc / 2 * (2 * 16 * .36 + side * .2));
+
         // What Export writes, and the save window closed without a choice.
         var any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
         var table = (System.Data.DataTable)typeof(ChecklistForm).GetField("result", any)!.GetValue(form)!; var basis = (System.Data.DataTable)typeof(ChecklistForm).GetField("basis", any)!.GetValue(form)!;
@@ -210,6 +214,30 @@ internal static partial class AssignmentLiveChecks
         using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(stream.ToArray())); string all = string.Concat(zip.Entries.Where(e => e.Name.EndsWith(".xml")).Select(e => { using var text = new StreamReader(e.Open()); return text.ReadToEnd(); }));
         Expect(table.Rows.Count == rows.Count && rows.Keys.All(k => all.Contains(System.Security.SecurityElement.Escape(k))) && all.Contains("SHA-256"), $"exported workbook holds all {rows.Count} rows and the basis");
         int files = Directory.GetFiles(folder).Length; Press(form, "Export…"); Expect(Directory.GetFiles(folder).Length == files && Named<Button>(form, "Export…").Enabled, "save window cancelled: nothing written, the result stays");
+    }
+
+    /// <summary>The IS 16700 window on the two towers. The load at the foot is the whole weight and the shear there is the base shear.</summary>
+    private static void Compliance(cSapModel m, string file, double weight)
+    {
+        Out.Cases pick = new("101", "Modal", "SPECX", "SPECY", "", "", "", "", "Story20"); string before = Setup.Hash(file);
+        double Base(string c, bool x) { int n = 0; string[] lc = [], st = []; double[] sn = [], fx = [], fy = [], fz = [], mx = [], my = [], mz = []; double a = 0, b = 0, d = 0; Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Output"); Ok(m.Results.Setup.SetCaseSelectedForOutput(c), "Output"); Ok(m.Results.BaseReact(ref n, ref lc, ref st, ref sn, ref fx, ref fy, ref fz, ref mx, ref my, ref mz, ref a, ref b, ref d), "Base"); return Math.Abs(x ? fx[0] : fy[0]); }
+        double vx = Base("SPECX", true), vy = Base("SPECY", false);
+        string[] table = ["Modal"]; Ok(m.DatabaseTables.SetLoadCasesSelectedForDisplay(ref table), "Table cases"); // after the base shears: choosing output cases changes this list too
+        foreach (var units in new[] { eUnits.kN_m_C, eUnits.kip_ft_F })
+        {
+            Ok(m.SetPresentUnits(units), "Units"); var cuts = Tall.Read(m, pick).Value; var foot = cuts.Single(c => c.Storey == "Story1");
+            Expect(cuts.Length == 20, $"storey forces of {cuts.Length} storeys"); Compare("load at the foot, combination 101 (kN)", foot.GravityKN, weight, weight); Compare("spectrum shear at the foot X (kN)", foot.ShearX, vx, vx); Compare("spectrum shear at the foot Y (kN)", foot.ShearY, vy, vy);
+        }
+        int shown = 0; string[] cases = []; Ok(m.DatabaseTables.GetLoadCasesSelectedForDisplay(ref shown, ref cases), "Table cases"); Expect(shown == 1 && cases[0] == "Modal", "table cases put back: " + string.Join(", ", cases));
+        Ok(m.SetPresentUnits(eUnits.kN_m_C), "Units");
+        var clock = System.Diagnostics.Stopwatch.StartNew(); using var form = Shown(new TallComplianceForm(m)); Named<ComboBox>(form, "This model is").SelectedItem = "ULS"; Press(form, "Check model"); clock.Stop();
+        Expect(Status(form).StartsWith("ULS model:"), $"IS 16700 window, {clock.Elapsed.TotalSeconds:0.0} s: {Status(form)}");
+        var rows = GridOf(form, "grid").Rows.Cast<DataGridViewRow>().Select(q => (Ref: $"{q.Cells["Ref"].Value}", Item: $"{q.Cells["Item"].Value}", Model: $"{q.Cells["In the model"].Value}", Result: $"{q.Cells["Result"].Value}", Note: $"{q.Cells["Note"].Value}")).ToArray();
+        void Is(string want, string clause, string item, string says = "") { var q = rows.Single(x => x.Ref == clause && x.Item == item); Expect(q.Result == want && $"{q.Model} {q.Note}".Contains(says), $"{want}: {clause} {item} = {q.Result} {q.Model} {q.Note}"); }
+        Is(Check.Pass, "5.1.1", "Height for the structural system", "225"); Is(Check.Pass, "5.1.2", "Height / width", "4"); Is(Check.Fail, "7.2", "Stiffness factors, ULS model"); Is(Check.Pass, "8.5.1", "Wall thickness"); Is(Check.NotNeeded, "7.3.13", "Construction sequence"); Is(Check.NotChecked, "5.3 a", "Storey stiffness / storey above, X", "Choose");
+        // The coefficient of the worst storey, worked out again from drift, load and shear.
+        var r = Out.Read(m, pick); var c2 = Tall.Read(m, pick).Value; double theta = c2.Max(c => c.GravityKN * r.DriftX.Value.Single(d => d.Storey == c.Storey).Ratio / c.ShearX); var row = rows.Single(q => q.Item == "Drift stability coefficient, X");
+        Expect(row.Model.StartsWith((theta / 5).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)), $"stability coefficient {theta / 5:0.0000}: {row}"); Expect(m.GetModelIsLocked() && Setup.Hash(file) == before, "results and model file unchanged");
     }
 
     private static void OutputLive(cSapModel m, string folder, string name)

@@ -3,7 +3,7 @@
 > This earlier assessment reflects its own source revision. See the [current 22-tool comparison](STRUCTDESK_MENU_COMPARISON.md) for the local folder layout, newer features, tested differences and remaining gaps.
 
 **Reference Repository:** `https://github.com/mdvaleed7/StructDeskETABS` (HEAD `32adb15`, 22 toolkit modules in `ToolkitForm.cs`)  
-**Production Plugin:** **OptiStruct ETABS Helper** (`EtabsHelper.Plugin.dll` — 8 Hub categories, 48 unique routes)  
+**Production Plugin:** **OptiStruct ETABS Helper** (`EtabsHelper.Plugin.dll` — 8 Hub categories, 50 unique routes)  
 **Machine-Readable Ledger:** [`feature_parity_ledger.json`](feature_parity_ledger.json)
 
 > **Parity Methodology:** Functional parity is scored by **verified engineering workflow execution** across 8 independent evidence levels (`Documentation`, `DLL Signature`, `Compilation`, `Unit`, `Integration`, `Live Runtime`, `GUI Workflow`, `Engineering Validated`) — NOT by menu-item or file count. Features whose live ETABS model-write round trips or interactive desktop click-throughs have not yet been run on a disposable writable ETABS session remain explicitly marked `VALIDATION PENDING` for those levels.
