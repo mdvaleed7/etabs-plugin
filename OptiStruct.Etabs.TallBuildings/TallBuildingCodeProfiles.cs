@@ -172,13 +172,13 @@ public sealed record TallCodeProfile(
             TorsionUsesMaxOverMin: false,
             TorsionIrregularityLimit: 1.20,
             TorsionExtremeLimit: 1.40,
-            TorsionClause: "ASCE 7-22 Table 12.3-1 (Type 1a: Delta_max/Delta_avg > 1.20; Type 1b extreme > 1.40)",
+            TorsionClause: "ASCE 7-22 Table 12.3-1 Type 1 (Delta_max/Delta_avg > 1.20; more rules above 1.40)",
             SoftStoreyRatioLimit: 0.70,
             SoftStoreyClause: "ASCE 7-22 Table 12.3-2 (Type 1a: Ki < 0.70*K_{i+1} or < 0.80*3-storey avg)",
             PDeltaNoAmpLimit: 0.10,
-            PDeltaMaxLimit: Math.Min(0.50 / Math.Max(1.0, cd), 0.25),
+            PDeltaMaxLimit: Math.Max(0.10, Math.Min(0.50 / Math.Max(1.0, cd), 0.25)), // 12.8.7: need not be taken less than 0.1
             PDeltaDriftFactor: 1.0, // ASCE 7-22 Eq. 12.8-16: Delta*Ie/Cd = (Cd*delta_xe/Ie)*Ie/Cd = delta_xe
-            PDeltaClause: "ASCE 7-22 Cl. 12.8.7 (theta <= 0.10 no amp; theta_max = min(0.5/(beta*Cd), 0.25))",
+            PDeltaClause: "ASCE 7-22 Cl. 12.8.7 (theta <= 0.10 no amp; theta_max = 0.5/(beta*Cd), at most 0.25 and not less than 0.10)",
             MinTotalModalMassRatio: 0.90,
             MinFirstThreeModesRatio: null,
             MaxFundamentalPeriodSec: null,

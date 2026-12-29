@@ -367,10 +367,10 @@ internal static class InputChecklist
         Ok(model.DatabaseTables.GetAllTables(ref count, ref keys, ref titles, ref types, ref empty), "List tables");
         ModelWriteGuard.Require(count > 0 && keys?.Length == count && empty?.Length == count, "Incomplete table list.");
         var isEmpty = Enumerable.Range(0, count).ToDictionary(i => keys![i], i => empty![i]);
-        Dictionary<string, string>[] Table(string key)
+        Dictionary<string, string>[] Table(string key, bool always = false)
         {
             ModelWriteGuard.Require(isEmpty.TryGetValue(key, out bool none), $"ETABS does not offer the table '{key}'.");
-            if (none) return [];
+            if (none && !always) return [];
             int version = 0, n = 0; string[] want = [], fields = [], flat = [];
             Ok(model.DatabaseTables.GetTableForDisplayArray(key, ref want, "All", ref version, ref fields, ref n, ref flat), "Read " + key);
             ModelWriteGuard.Require(n > 0 && fields?.Length > 0 && flat?.Length == n * fields.Length, "Incomplete table " + key);
@@ -483,7 +483,8 @@ internal static class InputChecklist
         var wind = Try(() => Table("Load Pattern Definitions - Auto Wind - Indian IS 875 2015").Where(r => Get(r, "IsAuto") != "Yes" && Get(r, "WindSpeed") != "").Select(r => (Get(r, "Name"), Num(Get(r, "WindSpeed")))).ToArray());
         var delta = Try(() =>
         {
-            var table = Table("P-Delta Option Definition"); ModelWriteGuard.Require(table.Length > 0 && Get(table[0], "AutoMethod") != "", "The P-Delta setting could not be read.");
+            var table = Table("P-Delta Option Definition", always: true); // ETABS lists it as empty when P-Delta is off, yet it says None
+            ModelWriteGuard.Require(table.Length > 0 && Get(table[0], "AutoMethod") != "", "The P-Delta setting could not be read.");
             var patterns = Patterns().ToDictionary(p => p.Name);
             var used = table.Where(r => Get(r, "LoadPattern") != "").ToDictionary(r => Get(r, "LoadPattern"), r => Num(Get(r, "ScaleFactor")));
             return (Get(table[0], "AutoMethod"), patterns.Values.Select(p => new DeltaLoad(p.Name, used.GetValueOrDefault(p.Name), Lateral(p.Type), p.Self > 0,

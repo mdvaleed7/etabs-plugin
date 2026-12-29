@@ -307,3 +307,41 @@ Added to the input checklist:
 Not calculated: bearing capacity (IS 6403) and safe pressure on rock (IS 12070). IS 6403 6.1 gives no number for the factor of safety, so the geotechnical report must state it.
 
 `--apply-ui-offline`: 662 of 662. `--foundation-offline`: 41 of 41. All 20 offline suite runs pass. Live: `--setup-live` 6 of 6, `--checklist-live` 52 of 52, `--output-live` 125 of 125.
+
+## 16. ASCE 7 and ACI 318 high-rise window (29 Dec 2026)
+
+New read-only window "ASCE 7 / ACI 318 high-rise", from ASCE/SEI 7-22 and ACI 318M-25. The project values (system, risk category, SDS, SD1, S1, TL, height, ρ, wind drift limit) are typed in the window. A blank value gives NOT CHECKED.
+
+The live test solves a five-storey special moment frame, 6 m square, with one deep beam line so that the floors twist. Compared with hand sums or joint results:
+
+| Quantity | By hand | Plugin |
+|---|---|---|
+| Effective weight | 1725.00 kN | 1725.00 kN |
+| Period used, X | 0.967 s | 0.967 s |
+| Base shear X / Y | 133.79 / 215.63 kN | 133.75 / 215.63 kN |
+| Torsional ratio Y, storeys 1, 3, 5 | 1.330, 1.438, 1.505 | 1.330, 1.438, 1.505 |
+| Load at the foot | 2145.00 kN | 2145.00 kN |
+| Joint ratios, 20 joints | ETABS table | Same |
+
+The rows are the same in kN-m, N-mm and kip-ft units. The model file, results, output choice and table choice stay unchanged.
+
+Found and corrected:
+
+- **P-Delta limit of the older US profile.** 0.5 / Cd = 0.091 was used for Cd 5.5. ASCE 7-22 12.8.7 does not ask for less than 0.10. One `SmokeTests` expectation was wrong in the same way and now follows the clause: 0.09675 passes and 0.10125 fails.
+- **Input checklist, P-Delta.** With P-Delta off, ETABS lists its option table as empty although the table says None. The checklist said "could not be read"; it now reads None. This also affected the IS checks.
+- **Table choice.** Putting back the output choice changed the load cases chosen for tables. All checklist windows now put both back.
+- **Seismic patterns with eccentricity.** ETABS solves them as NAME(1/3) and so on, and shows the period only there.
+
+ETABS facts: the joint value of the API is column / beam strength (limit 1.2), while the table shows 1.2 × beam / column and leaves a failed ratio blank with an error message.
+
+Not tested live with the American rules: walls, coupling beams, dual systems and wind drift. Their limits are tested offline, and the wall reader is the one tested live in section 14.
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 836 of 836 |
+| `--foundation-offline` | 41 of 41 |
+| `--compliance-live` | 117 of 117 |
+| `--output-live` | 125 of 125 |
+| `--checklist-live` | 52 of 52 |
+
+All 20 offline suite runs pass.

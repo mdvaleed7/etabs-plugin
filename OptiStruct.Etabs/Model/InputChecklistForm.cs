@@ -29,6 +29,8 @@ internal abstract class ChecklistForm : Form
     protected abstract InputChecklist.Row[] Check(ProjectSetup setup, bool uls);
     /// <summary>What was chosen in the window, for the exported basis.</summary>
     protected virtual string Chosen => "";
+    /// <summary>False when the project values are typed in the window instead of an Indian project setup.</summary>
+    protected virtual bool NeedsSetup => true;
 
     protected ChecklistForm(cSapModel model, string title, string scope, string meaning)
     {
@@ -46,7 +48,8 @@ internal abstract class ChecklistForm : Form
             return button;
         }
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new(8, 6, 8, 6) };
-        Bar.Controls.AddRange([Caption("This model is"), kind, Press("Check model", Run), Caption("Show"), show, Press("Choose setup file…", Choose), file]);
+        Bar.Controls.AddRange([Caption("This model is"), kind, Press("Check model", Run), Caption("Show"), show]);
+        if (NeedsSetup) Bar.Controls.AddRange([Press("Choose setup file…", Choose), file]);
         bottom.Controls.AddRange([export = Press("Export…", () => ScheduleExport.Save(this, result!, basis!)), Press("Close", Close)]);
         export.Enabled = false;
         Controls.AddRange([grid, status, Bar, bottom]);
@@ -54,7 +57,7 @@ internal abstract class ChecklistForm : Form
         show.SelectedIndexChanged += (_, _) => { foreach (DataGridViewRow r in grid.Rows) r.Visible = show.SelectedIndex == 0 || r.Cells["Result"].Value is string s && s == show.Text; };
         UiTheme.Apply(this);
         status.Text = "Choose whether this is the ULS or the SLS model, then press Check model. Nothing is changed in ETABS.";
-        if (model != null) try { Use(ProjectSetup.Find(ReportSource.ModelFile(model))); } catch (Exception ex) { status.Text = ex.Message; } else Use(null);
+        if (NeedsSetup && model != null) try { Use(ProjectSetup.Find(ReportSource.ModelFile(model))); } catch (Exception ex) { status.Text = ex.Message; } else Use(null);
     }
 
     protected static Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new(8, 9, 2, 0) };
@@ -77,11 +80,11 @@ internal abstract class ChecklistForm : Form
     {
         Clear("Reading the model…");
         ModelWriteGuard.Require(kind.Text != "", "Choose ULS or SLS first. The agreed stiffness factors differ.");
-        ModelWriteGuard.Require(path != null, "Save a project setup beside this model, or choose the setup file.");
+        ModelWriteGuard.Require(path != null || !NeedsSetup, "Save a project setup beside this model, or choose the setup file.");
         status.Refresh(); UseWaitCursor = true;
         try
         {
-            var (setup, hash) = ProjectSetup.Load(path!);
+            var (setup, hash) = NeedsSetup ? ProjectSetup.Load(path!) : (null!, "");
             var before = ReportSource.Read(Model);
             var rows = Check(setup, kind.Text == "ULS");
             var table = new DataTable($"{Text}, {kind.Text} model");
@@ -97,7 +100,7 @@ internal abstract class ChecklistForm : Form
                 };
             }
             var source = new DataTable("Basis"); source.Columns.Add("Item"); source.Columns.Add("Value");
-            source.Rows.Add("Model", ReportSource.Describe(table)); source.Rows.Add("Project setup file", path); source.Rows.Add("Setup file SHA-256", hash);
+            source.Rows.Add("Model", ReportSource.Describe(table)); if (NeedsSetup) { source.Rows.Add("Project setup file", path); source.Rows.Add("Setup file SHA-256", hash); }
             source.Rows.Add("Scope", scope);
             if (Chosen != "") source.Rows.Add("Chosen in the window", Chosen);
             (result, basis) = (table, source); export.Enabled = true; show.SelectedIndex = 0; grid.ClearSelection();

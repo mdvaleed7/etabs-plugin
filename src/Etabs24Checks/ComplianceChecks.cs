@@ -156,7 +156,7 @@ internal static partial class AssignmentLiveChecks
     internal static int RunCompliance(string folder, int? pid = null)
     {
         using var answers = new DialogAnswers();
-        return Session(folder, pid, [("members", Members)]);
+        return Session(folder, pid, [("members", Members), ("american", American)]);
     }
 
     /// <summary>Separate members with hand sums, and a small ductile frame designed by ETABS.</summary>

@@ -136,7 +136,7 @@ Live check of the output checklist, on the same terms:
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --output-live C:\Temp\output-check
 ```
 
-Live check of the IS 13920 member checks, on the same terms (`--output-live` also covers the IS 16700 page):
+Live check of the IS 13920 member checks and the ASCE 7 / ACI 318 high-rise page, on the same terms (`--output-live` also covers the IS 16700 page):
 
 ```powershell
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --compliance-live C:\Temp\compliance-check

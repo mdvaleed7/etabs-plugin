@@ -458,12 +458,15 @@ internal static class OutputChecklist
         return all;
     }
 
-    /// <summary>Puts back the cases and combinations chosen for output.</summary>
+    /// <summary>Puts back the cases and combinations chosen for output, and those chosen for tables, which ETABS changes with them.</summary>
     internal sealed class KeepOutput : IDisposable
     {
-        private readonly cAnalysisResultsSetup setup; private readonly string[] cases, combos;
+        private readonly cAnalysisResultsSetup setup; private readonly cDatabaseTables tables; private readonly string[] cases, combos, tableCases, tableCombos;
         internal KeepOutput(cSapModel model)
         {
+            tables = model.DatabaseTables; int n = 0; string[] names = [];
+            tableCases = tables.GetLoadCasesSelectedForDisplay(ref n, ref names) == 0 ? [.. names.Take(n)] : []; n = 0; names = [];
+            tableCombos = tables.GetLoadCombinationsSelectedForDisplay(ref n, ref names) == 0 ? [.. names.Take(n)] : []; // returns 1 when none is chosen
             setup = model.Results.Setup; var (allCases, allCombos, _) = Lists(model);
             cases = allCases.Where(c => { bool on = false; return setup.GetCaseSelectedForOutput(c, ref on) == 0 && on; }).ToArray();
             combos = allCombos.Where(c => { bool on = false; return setup.GetComboSelectedForOutput(c, ref on) == 0 && on; }).ToArray();
@@ -473,6 +476,7 @@ internal static class OutputChecklist
             _ = setup.DeselectAllCasesAndCombosForOutput();
             foreach (string c in cases) _ = setup.SetCaseSelectedForOutput(c);
             foreach (string c in combos) _ = setup.SetComboSelectedForOutput(c);
+            string[] a = tableCases, b = tableCombos; _ = tables.SetLoadCasesSelectedForDisplay(ref a); _ = tables.SetLoadCombinationsSelectedForDisplay(ref b);
         }
     }
 }

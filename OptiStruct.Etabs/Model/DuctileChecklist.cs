@@ -28,8 +28,8 @@ internal static class DuctileChecklist
     private static string Show(double v, string format = "0.###") => v.ToString(format, CultureInfo.InvariantCulture);
     private static string List(IEnumerable<string> names) { var all = names.Distinct().ToArray(); return string.Join(", ", all.Take(8)) + (all.Length > 8 ? $" and {all.Length - 8} more" : ""); }
 
-    /// <summary>6.1.4: width of the column across the beam plus, on each side, the smaller of that width and 0.75 times its size along the beam.</summary>
-    internal static double WidestBeam(double across, double along) => across + 2 * Math.Min(across, .75 * along);
+    /// <summary>IS 13920 6.1.4: width of the column across the beam plus, on each side, the smaller of that width and 0.75 times its size along the beam. ACI 318M-25 18.6.2.1 has 0.7.</summary>
+    internal static double WidestBeam(double across, double along, double part = .75) => across + 2 * Math.Min(across, part * along);
 
     /// <summary>IS 456 Table 20: greatest shear stress in N/mm² with shear steel.</summary>
     internal static double ShearMax(double fck) => (fck + .05) switch // 40 N/mm² read in other units is 39.9999
@@ -154,9 +154,10 @@ internal static class DuctileChecklist
     /// <summary>A combination down to its load cases. Quake: largest factor on an earthquake case, 0 without one.</summary>
     private sealed record Combo(string Name, HashSet<string> Cases, double Quake);
 
-    /// <summary>Forces need a solved model; sizes do not.</summary>
-    internal static Facts Read(cSapModel model, InputChecklist.Facts input)
+    /// <summary>Forces need a solved model; sizes do not. American: earthquake at 1.0 (ASCE 7), wide beams and joint ratios by ACI 318.</summary>
+    internal static Facts Read(cSapModel model, InputChecklist.Facts input, bool american = false)
     {
+        double quakeFactor = american ? 1 : 1.2; string designCode = american ? "ACI 318" : "IS 456";
         using var selection = new KeepSelection(model);
         using var output = new OutputChecklist.KeepOutput(model);
         var units = GravityUnits.From(model.GetPresentUnits()); double mm = units.Metres * 1000, mpa = units.Kilonewtons / (units.Metres * units.Metres) / 1000;
@@ -240,7 +241,7 @@ internal static class DuctileChecklist
                     }).ToArray();
                     clear -= met.Max(c => c.Along) / 2;
                     // A beam no wider than the column is within the clause at any angle.
-                    double here = met.Min(c => c.Known || b.Size.T2 <= c.Across ? WidestBeam(c.Across, c.Along) : double.NaN); widest = double.IsNaN(here) || double.IsNaN(widest) ? double.NaN : Math.Min(widest, here);
+                    double here = met.Min(c => c.Known || b.Size.T2 <= c.Across ? WidestBeam(c.Across, c.Along, american ? .7 : .75) : double.NaN); widest = double.IsNaN(here) || double.IsNaN(widest) ? double.NaN : Math.Min(widest, here);
                 }
                 bool On(string end) => posts.Contains(end) || wall.Contains(end);
                 return b.Size.Round ? new Beam(b.Name, double.NaN, double.NaN, double.NaN, double.NaN, false) : new Beam(b.Name, b.Size.T2, b.Size.T3, clear, widest, On(b.I) && On(b.J));
@@ -271,7 +272,7 @@ internal static class DuctileChecklist
                 return known[name] = new(name, cases, most);
             }
             n = 0; names = []; Ok(model.RespCombo.GetNameList(ref n, ref names), "List combinations"); var all = (n == 0 ? [] : names.Take(n)).Select(c => Expand(c, 0)).Where(c => c.Cases.Count > 0).ToArray();
-            ModelWriteGuard.Require(all.Any(c => c.Quake >= 1.2 - 1e-6), "The model has no combination with an earthquake case at 1.2 or more.");
+            ModelWriteGuard.Require(all.Any(c => c.Quake >= quakeFactor - 1e-6), $"The model has no combination with an earthquake case at {quakeFactor.ToString("0.0", CultureInfo.InvariantCulture)} or more.");
             var waiting = all.Where(c => !c.Cases.All(finished.Contains)).Select(c => c.Name).ToArray(); ModelWriteGuard.Require(waiting.Length == 0, $"Combinations with cases that have not been run: {List(waiting)}.");
             return all;
         });
@@ -320,7 +321,7 @@ internal static class DuctileChecklist
         });
         var joints = Try(() =>
         {
-            string code = ""; Ok(model.DesignConcrete.GetCode(ref code), "Read concrete design code"); ModelWriteGuard.Require(code.Contains("456"), $"The concrete frame design code is {code}, not IS 456.");
+            string code = ""; Ok(model.DesignConcrete.GetCode(ref code), "Read concrete design code"); ModelWriteGuard.Require(code.Contains(designCode, StringComparison.OrdinalIgnoreCase), $"The concrete frame design code is {code}, not {designCode}.");
             ModelWriteGuard.Require(solved && model.DesignConcrete.GetResultsAvailable(), "Run the concrete frame design first. ETABS then gives this ratio.");
             string roof = input.Storeys.Value.Storeys.MaxBy(s => s.TopM)!.Name;
             return frames.Value.Where(c => c.Column).Select(c =>

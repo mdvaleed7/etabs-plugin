@@ -230,7 +230,7 @@ internal static class TallBuildingChecks
         // P-Delta verification:
         //   L01: P=180000, V=4000, d_el=0.0020:
         //     - IS 16700: theta = 180000 * 0.0020 / 4000 = 0.090 <= 0.10 (PASS_NO_AMP)
-        //     - ASCE 7-22: theta = P*(Cd*d_el/Ie)/(V*Cd/Ie) = 0.090 <= theta_max = 0.5/5.5 = 0.0909 (PASS_NO_AMP)
+        //     - ASCE 7-22: theta = P*(Cd*d_el/Ie)/(V*Cd/Ie) = 0.090 <= 0.10 (PASS_NO_AMP). theta_max = 0.5/5.5 = 0.0909, but 12.8.7 says it need not be taken less than 0.1.
         //     - EC8 Eq. 4.28 (dr = q*d_re WITHOUT SLS nu): theta = 180000 * (3.9*0.0020) / 4000 = 0.351 > 0.20 (FAIL_UNSTABLE)
         //   And at d_el=0.0010, EC8 gives theta = 180000 * 0.0039 / 4000 = 0.1755 -> amplification required (not passed).
         var pdIn = Find(rIn, "PDELTA_L01");
@@ -238,11 +238,12 @@ internal static class TallBuildingChecks
         var pdEc = Find(rEc, "PDELTA_L01");
         var rEcAmp = TallBuildingAutomationEngine.Evaluate(ecProfile, global, [stories[0] with { SeismicElasticDriftX = 0.0010, SeismicElasticDriftY = 0.0009 }]);
         var pdEcAmp = Find(rEcAmp, "PDELTA_L01");
-        var rUsUnstable = TallBuildingAutomationEngine.Evaluate(usProfile, global, [stories[0] with { SeismicElasticDriftX = 0.00215 }]); // theta = 0.09675 > 0.0909 (< 0.10!)
+        var rUsUnstable = TallBuildingAutomationEngine.Evaluate(usProfile, global, [stories[0] with { SeismicElasticDriftX = 0.00225 }]); // theta = 0.10125 > 0.10
+        var pdUsFloor = Find(TallBuildingAutomationEngine.Evaluate(usProfile, global, [stories[0] with { SeismicElasticDriftX = 0.00215 }]), "PDELTA_L01"); // theta = 0.09675, between 0.0909 and 0.10
         var pdUsUnstable = Find(rUsUnstable, "PDELTA_L01");
         Verify(Math.Abs(pdIn.Demand - 0.018) < 1e-9 && pdIn.Status == "REVIEW_SECOND_ORDER_REQUIRED" && !pdIn.Passed &&
                Math.Abs(pdUs.Demand - 0.090) < 1e-9 && pdUs.Passed &&
-               !pdUsUnstable.Passed && pdUsUnstable.Status == "FAIL_UNSTABLE" &&
+               !pdUsUnstable.Passed && pdUsUnstable.Status == "FAIL_UNSTABLE" && pdUsFloor.Passed &&
                Math.Abs(pdEc.Demand - 0.351) < 1e-9 && !pdEc.Passed && pdEc.Status == "FAIL_UNSTABLE" &&
                Math.Abs(pdEcAmp.Demand - 0.1755) < 1e-9 && !pdEcAmp.Passed && pdEcAmp.Status.StartsWith("REVIEW_AMPLIFY_REQUIRED_"),
                $"P-Delta calculation mismatch: IN={pdIn.Demand:F4}, US={pdUs.Demand:F4}, USUnstable={pdUsUnstable.Status}, EC={pdEc.Demand:F4} ({pdEc.Status}), ECAmp={pdEcAmp.Demand:F4} ({pdEcAmp.Status})");
