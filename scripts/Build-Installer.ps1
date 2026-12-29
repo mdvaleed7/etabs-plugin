@@ -12,7 +12,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $DistDir = Join-Path $RepoRoot "dist"
 $StageDir = Join-Path $DistDir "EtabsHelper-stage"
-$PayloadDir = Join-Path $RepoRoot "src\Installer\Payload"
+$PayloadDir = Join-Path $RepoRoot "installer\Desktop\Payload"
 $PayloadZip = Join-Path $PayloadDir "EtabsHelperPayload.zip"
 $InstallerOutDir = Join-Path $DistDir "installer-publish"
 
@@ -67,7 +67,7 @@ Compress-Archive -Path (Join-Path $StageDir "*") -DestinationPath $PayloadZip -C
 
 Write-Host "=== 4. Building Standalone Windows Installer (EtabsHelperSetup.exe) ==="
 Clear-InstallerOutput $InstallerOutDir
-dotnet publish (Join-Path $RepoRoot "src\Installer\EtabsHelperSetup.csproj") `
+dotnet publish (Join-Path $RepoRoot "installer\Desktop\EtabsHelperSetup.csproj") `
     -c $Configuration -p:Platform=x64 -r win-x64 --self-contained false `
     -p:PublishSingleFile=true -o $InstallerOutDir
 if ($LASTEXITCODE -ne 0) { throw "EtabsHelperSetup publish failed." }

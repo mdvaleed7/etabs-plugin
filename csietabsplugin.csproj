@@ -29,26 +29,19 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="src\EtabsWindAutomation\cPlugin.cs" />
-    <Compile Remove="src\EtabsWindAutomation.SmokeTests\**\*.cs" />
-    <Compile Remove="src\ReconstructedReportChecks\**\*.cs" />
-    <Compile Remove="src\ReconstructedReportGuiBuild\**\*.cs" />
-    <Compile Remove="src\ReconstructedBeamChecks\**\*.cs" />
-    <Compile Remove="src\ReconstructedFloorChecks\**\*.cs" />
-    <Compile Remove="src\Launcher\**\*.cs" />
-    <Page Remove="src\Launcher\**\*.xaml" />
-    <ApplicationDefinition Remove="src\Launcher\**\*.xaml" />
-    <Compile Remove="src\Installer\**\*.cs" />
-    <Page Remove="src\Installer\**\*.xaml" />
-    <Compile Remove="src\Etabs24Checks\**\*.cs" />
+    <!-- The launcher, tests and installers build separately. -->
+    <Compile Remove="src\**\*.cs;installer\**\*.cs;tests\**\*.cs" />
+    <Page Remove="src\**\*.xaml;installer\**\*.xaml" />
+    <ApplicationDefinition Remove="src\**\*.xaml" />
+    <!-- Include the wind engine without its standalone plugin entry or generated sources. -->
+    <Compile Remove="OptiStruct.Etabs.Wind\EtabsWindAutomation\cPlugin.cs" />
+    <Compile Remove="OptiStruct.Etabs.Wind\EtabsWindAutomation\bin\**\*.cs;OptiStruct.Etabs.Wind\EtabsWindAutomation\obj\**\*.cs" />
     <InternalsVisibleTo Include="Etabs24Checks" />
     <InternalsVisibleTo Include="EtabsHelper" />
-    <Compile Remove="src\**\bin\**\*.cs" />
-    <Compile Remove="src\**\obj\**\*.cs" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="src\EtabsWindAutomation\wind-settings.json"
+    <None Include="OptiStruct.Etabs.Wind\EtabsWindAutomation\wind-settings.json"
           Link="wind-settings.json"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
@@ -72,6 +65,4 @@
       <ExcludeAssets>runtime</ExcludeAssets>
     </Reference>
   </ItemGroup>
-
-  <ItemGroup><Compile Remove="src\PluginFileInstaller\**\*.cs" /></ItemGroup>
 </Project>

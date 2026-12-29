@@ -1,0 +1,38 @@
+name: AutoVerify
+
+on:
+  push:
+    branches: ["main", "autoverify/*", "codex/*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      run_desktop_csi:
+        description: "Run G6 FlaUI and G7 live CSI gates on restricted licensed Windows runner (requires environment approval)"
+        required: false
+        default: false
+        type: boolean
+      etabs_copy_pid:
+        description: "Running ETABS 24 disposable copy PID on the self-hosted runner (0 = BLOCKED)"
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: windows-latest
+    steps:
+      - uses: mdvaleed7/etabs-plugin@f9616fa3ed4090eba31d0c7a601dd25913decf54
+
+  desktop-and-csi:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_desktop_csi == true && github.event.pull_request == null }}
+    environment: licensed-csi-runner
+    runs-on: [self-hosted, windows, etabs24]
+    steps:
+      - uses: mdvaleed7/etabs-plugin@f9616fa3ed4090eba31d0c7a601dd25913decf54
+        with:
+          desktop: 'true'
+          etabs_copy_pid: ${{ inputs.etabs_copy_pid }}

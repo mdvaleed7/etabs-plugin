@@ -1,7 +1,7 @@
 #Requires -Version 7.4
-# Run after a Release build of src/Installer. Does not install, touch shortcuts or use the registry.
+# Run after a Release build of installer/Desktop. Does not install, touch shortcuts or use the registry.
 $ErrorActionPreference = 'Stop'
-$assembly = Get-ChildItem (Join-Path $PSScriptRoot '..\src\Installer\bin') -Recurse -Filter EtabsHelperSetup.dll |
+$assembly = Get-ChildItem (Join-Path $PSScriptRoot '..\installer\Desktop\bin') -Recurse -Filter EtabsHelperSetup.dll |
     Where-Object FullName -Match '\\Release\\' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (!$assembly) { throw 'Build EtabsHelperSetup in Release first.' }
 $installer = [Reflection.Assembly]::LoadFrom($assembly.FullName).GetType('EtabsHelperSetup.InstallerEngine', $true)

@@ -8,64 +8,64 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\EtabsHelper.Core\EtabsModelUpdater.cs" Link="EtabsModelUpdater.cs" />
-    <Compile Include="..\..\EtabsHelper.Slabs\SlabData.cs" Link="SlabData.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\GravityUnits.cs" Link="GravityUnits.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\DirectionSweep.cs" Link="DirectionSweep.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\StoreyLoads.cs" Link="StoreyLoads.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\LoadStudies.cs" Link="LoadStudies.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\ScheduleExport.cs" Link="ScheduleExport.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\WordReportExporter.cs" Link="WordReportExporter.cs" />
-    <Compile Include="..\..\EtabsHelper.Seismic\SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.Stiffness\SetupReviewMath.cs" Link="SetupReviewMath.cs" />
-    <Compile Include="..\..\EtabsHelper.TallBuilding\TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs" />
-    <Compile Include="..\..\EtabsHelper.TallBuilding\TallBuildingAutomationEngine.cs" Link="TallBuildingAutomationEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.Confinement\ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.Shortening\AxialShorteningEngine.cs" Link="AxialShorteningEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.BeamDetailing\DetailEngine.cs" Link="DetailEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.BeamDetailing\BeamPlanNumbering.cs" Link="BeamPlanNumbering.cs" />
-    <Compile Include="..\..\EtabsHelper.LoadDiagram\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
-    <Compile Include="..\..\EtabsHelper.LoadDiagram\PlanUnderlay.cs" Link="PlanUnderlay.cs" />
-    <Compile Include="..\..\EtabsHelper.LoadDiagram\CadUnderlay.cs" Link="CadUnderlay.cs" />
-    <Compile Include="..\..\EtabsHelper.Wall\WallDensityGeometry.cs" Link="WallDensityGeometry.cs" />
-    <Compile Include="../../EtabsHelper.LoadDiagram/FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs" />
-    <Compile Include="..\..\EtabsHelper.Seismic\SignedShearPartition.cs" Link="SignedShearPartition.cs" />
-    <Compile Include="..\..\EtabsHelper.Stiffness\NamedMassReview.cs" Link="NamedMassReview.cs" />
-    <Compile Include="..\..\EtabsHelper.LoadDiagram\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\ReportEvidence.cs" Link="ReportEvidence.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\ReportDrawing.cs" Link="ReportDrawing.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\ReviewSheets.cs" Link="ReviewSheets.cs" />
-    <Compile Include="..\..\EtabsHelper.DesignReport\ResultReview.cs" Link="ResultReview.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\GeometricTopologyAnalyzer.cs" Link="GeometricTopologyAnalyzer.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\EtabsDataExtractor.cs" Link="EtabsDataExtractor.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\LoadAssigner.cs" Link="LoadAssigner.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\BuildingConfig.cs" Link="BuildingConfig.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\LoadCaseCreator.cs" Link="LoadCaseCreator.cs" />
-    <Compile Include="..\..\EtabsHelper.Seismic\SeismicHelper.cs" Link="SeismicHelper.cs" />
-    <Compile Include="..\..\EtabsHelper.Slabs\SlabDesignEngine.cs" Link="SlabDesignEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.Slabs\Is456DeflectionEngine.cs" Link="Is456DeflectionEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.Slabs\Is456Table26.cs" Link="Is456Table26.cs" />
-    <Compile Include="..\..\EtabsHelper.Core\EffectiveSpanCalculator.cs" Link="EffectiveSpanCalculator.cs" />
-    <Compile Include="..\..\EtabsHelper.BeamDetailing\ReinforcementDesignEngine.cs" Link="ReinforcementDesignEngine.cs" />
-    <Compile Include="..\..\EtabsHelper.Slabs\FlatSlabEngine.cs" Link="FlatSlabEngine.cs" />
-    <Compile Include="..\EtabsWindAutomation\EtabsApi.cs" Link="EtabsApi.cs" />
-    <Compile Include="..\EtabsWindAutomation\EtabsModelExtractor.cs" Link="EtabsModelExtractor.cs" />
-    <Compile Include="..\EtabsWindAutomation\Is875CodeTables.cs" Link="Is875CodeTables.cs" />
-    <Compile Include="..\EtabsWindAutomation\Is875WindCalculator.cs" Link="Is875WindCalculator.cs" />
-    <Compile Include="..\EtabsWindAutomation\Is875WindStudioEngine.cs" Link="Is875WindStudioEngine.cs" />
-    <Compile Include="..\EtabsWindAutomation\Models.cs" Link="Models.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Model\EtabsModelUpdater.cs" Link="EtabsModelUpdater.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\SlabData.cs" Link="SlabData.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Model\GravityUnits.cs" Link="GravityUnits.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\DirectionSweep.cs" Link="DirectionSweep.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Loads\StoreyLoads.cs" Link="StoreyLoads.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Loads\LoadStudies.cs" Link="LoadStudies.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\ScheduleExport.cs" Link="ScheduleExport.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\WordReportExporter.cs" Link="WordReportExporter.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\SetupReviewMath.cs" Link="SetupReviewMath.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.TallBuildings\TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.TallBuildings\TallBuildingAutomationEngine.cs" Link="TallBuildingAutomationEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Confine\ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Shortening\AxialShorteningEngine.cs" Link="AxialShorteningEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.BeamDetailing\DetailEngine.cs" Link="DetailEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.BeamDetailing\BeamPlanNumbering.cs" Link="BeamPlanNumbering.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.LoadDiagram\FloorLoadDiagramExporter.cs" Link="FloorLoadDiagramExporter.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.LoadDiagram\PlanUnderlay.cs" Link="PlanUnderlay.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.LoadDiagram\CadUnderlay.cs" Link="CadUnderlay.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\WallDensityGeometry.cs" Link="WallDensityGeometry.cs" />
+    <Compile Include="../../OptiStruct.Etabs/Model/FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\SignedShearPartition.cs" Link="SignedShearPartition.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\NamedMassReview.cs" Link="NamedMassReview.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.LoadDiagram\DiagramLoadSets.cs" Link="DiagramLoadSets.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\ReportEvidence.cs" Link="ReportEvidence.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\ReportDrawing.cs" Link="ReportDrawing.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\ReviewSheets.cs" Link="ReviewSheets.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.DesignReport\ResultReview.cs" Link="ResultReview.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Members\GeometricTopologyAnalyzer.cs" Link="GeometricTopologyAnalyzer.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Model\EtabsDataExtractor.cs" Link="EtabsDataExtractor.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Loads\LoadAssigner.cs" Link="LoadAssigner.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\BuildingConfig.cs" Link="BuildingConfig.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Loads\LoadCaseCreator.cs" Link="LoadCaseCreator.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Seismic\SeismicHelper.cs" Link="SeismicHelper.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\SlabDesignEngine.cs" Link="SlabDesignEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\Is456DeflectionEngine.cs" Link="Is456DeflectionEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\Is456Table26.cs" Link="Is456Table26.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\EffectiveSpanCalculator.cs" Link="EffectiveSpanCalculator.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\ReinforcementDesignEngine.cs" Link="ReinforcementDesignEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Slabs\FlatSlabEngine.cs" Link="FlatSlabEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Wind\EtabsWindAutomation\EtabsApi.cs" Link="EtabsApi.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Wind\EtabsWindAutomation\EtabsModelExtractor.cs" Link="EtabsModelExtractor.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Wind\EtabsWindAutomation\Is875CodeTables.cs" Link="Is875CodeTables.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Wind\EtabsWindAutomation\Is875WindCalculator.cs" Link="Is875WindCalculator.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Wind\EtabsWindAutomation\Is875WindStudioEngine.cs" Link="Is875WindStudioEngine.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs.Wind\EtabsWindAutomation\Models.cs" Link="Models.cs" />
   </ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.Core\PluginInputGuards.cs" Link="PluginInputGuards.cs" /></ItemGroup>
-  <ItemGroup><Using Include="System.IO" /><Compile Include="..\..\EtabsHelper.Core\NativeWindowFit.cs" Link="NativeWindowFit.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.TallBuilding\TallLiveEvidence.cs" Link="TallLiveEvidence.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.TallBuilding\TallBoundStudy.cs" Link="TallBoundStudy.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.TallBuilding\TallAuditMath.cs" Link="TallAuditMath.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.Seismic\Issued2025Review.cs" Link="Issued2025Review.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.Seismic\GlobalModalReview.cs" Link="GlobalModalReview.cs" /></ItemGroup>
-  <ItemGroup><Compile Include="..\..\EtabsHelper.Seismic\DiaphragmEvidenceMath.cs" Link="DiaphragmEvidenceMath.cs" /></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.DesignReport/ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../EtabsHelper.DesignReport/ReportCapture.cs" Link="ReportCapture.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.DesignReport/ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Seismic/DriftEvidence.cs" Link="DriftEvidence.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Stiffness/IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs\PluginInputGuards.cs" Link="PluginInputGuards.cs" /></ItemGroup>
+  <ItemGroup><Using Include="System.IO" /><Compile Include="..\..\OptiStruct.Etabs\NativeWindowFit.cs" Link="NativeWindowFit.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs.TallBuildings\TallLiveEvidence.cs" Link="TallLiveEvidence.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs.TallBuildings\TallBoundStudy.cs" Link="TallBoundStudy.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs.TallBuildings\TallAuditMath.cs" Link="TallAuditMath.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs.TallBuildings\Issued2025Review.cs" Link="Issued2025Review.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs\Seismic\GlobalModalReview.cs" Link="GlobalModalReview.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="..\..\OptiStruct.Etabs\Seismic\DiaphragmEvidenceMath.cs" Link="DiaphragmEvidenceMath.cs" /></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.DesignReport/ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../OptiStruct.Etabs.DesignReport/ReportCapture.cs" Link="ReportCapture.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.DesignReport/ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/DriftEvidence.cs" Link="DriftEvidence.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Stiffness/IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
 </Project>

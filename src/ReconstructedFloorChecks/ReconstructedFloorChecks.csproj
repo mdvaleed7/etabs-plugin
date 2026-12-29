@@ -1,26 +1,26 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.LoadDiagram/FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.LoadDiagram/CadUnderlay.cs" Link="CadUnderlay.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Seismic/DriftEvidence.cs" Link="DriftEvidence.cs"/><Compile Include="../../EtabsHelper.Seismic/SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Seismic/SignedShearEvidence.cs" Link="SignedShearEvidence.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Stiffness/NamedMassPlanning.cs" Link="NamedMassPlanning.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Seismic/SpectrumIterationPlanning.cs" Link="SpectrumIterationPlanning.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Core/PrincipalDirectionReport.cs" Link="PrincipalDirectionReport.cs"/><Compile Include="../../EtabsHelper.Core/DirectionSweep.cs" Link="DirectionSweep.cs"/><Compile Include="../../EtabsHelper.Seismic/SeismicHelper.cs" Link="SeismicHelper.cs"/><Compile Include="../../EtabsHelper.Core/BuildingConfig.cs" Link="BuildingConfig.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Seismic/SpectrumApplyWorkflow.cs" Link="SpectrumApplyWorkflow.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Shortening/StagedConstructionPlanning.cs" Link="StagedConstructionPlanning.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Shortening/StagedAssignmentEvidence.cs" Link="StagedAssignmentEvidence.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Wall/WallDensityGeometry.cs" Link="WallDensityGeometry.cs"/><Compile Include="../../EtabsHelper.Seismic/SignedShearPartition.cs" Link="SignedShearPartition.cs"/><Compile Include="../../EtabsHelper.Stiffness/NamedMassReview.cs" Link="NamedMassReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.DesignReport/EvidencePreviewExport.cs" Link="EvidencePreviewExport.cs"/><Compile Include="../../EtabsHelper.Slabs/MeshDesignerEngine.cs" Link="MeshDesignerEngine.cs"/><Compile Include="../SharedMesh/ConformingTensorMesh.cs" Link="ConformingTensorMesh.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Shortening/StagedElasticApplyWorkflow.cs" Link="StagedElasticApplyWorkflow.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Stiffness/IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Stiffness/SetupReviewMath.cs" Link="SetupReviewMath.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.TallBuilding/IsBackstayBoundPlan.cs" Link="IsBackstayBoundPlan.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.TallBuilding/IsTallStabilityReview.cs" Link="IsTallStabilityReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.TallBuilding/TallBuildingAutomationEngine.cs" Link="TallBuildingAutomationEngine.cs"/><Compile Include="../../EtabsHelper.TallBuilding/TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs"/><Compile Include="../../EtabsHelper.TallBuilding/TallBoundStudy.cs" Link="TallBoundStudy.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Slabs/SlabMatReview.cs" Link="SlabMatReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Slabs/SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Slabs/SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Slabs/SlabOpeningReview.cs" Link="SlabOpeningReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Slabs/SlabNativeStripReview.cs" Link="SlabNativeStripReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Model/FloorAreaGeometry.cs" Link="FloorAreaGeometry.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.LoadDiagram/CadUnderlay.cs" Link="CadUnderlay.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/DriftEvidence.cs" Link="DriftEvidence.cs"/><Compile Include="../../OptiStruct.Etabs/Seismic/SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/SignedShearEvidence.cs" Link="SignedShearEvidence.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/NamedMassPlanning.cs" Link="NamedMassPlanning.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/SpectrumIterationPlanning.cs" Link="SpectrumIterationPlanning.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/PrincipalDirectionReport.cs" Link="PrincipalDirectionReport.cs"/><Compile Include="../../OptiStruct.Etabs/Seismic/DirectionSweep.cs" Link="DirectionSweep.cs"/><Compile Include="../../OptiStruct.Etabs/Seismic/SeismicHelper.cs" Link="SeismicHelper.cs"/><Compile Include="../../OptiStruct.Etabs/BuildingConfig.cs" Link="BuildingConfig.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/SpectrumApplyWorkflow.cs" Link="SpectrumApplyWorkflow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Shortening/StagedConstructionPlanning.cs" Link="StagedConstructionPlanning.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Shortening/StagedAssignmentEvidence.cs" Link="StagedAssignmentEvidence.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/WallDensityGeometry.cs" Link="WallDensityGeometry.cs"/><Compile Include="../../OptiStruct.Etabs/Seismic/SignedShearPartition.cs" Link="SignedShearPartition.cs"/><Compile Include="../../OptiStruct.Etabs/Seismic/NamedMassReview.cs" Link="NamedMassReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Model/EvidencePreviewExport.cs" Link="EvidencePreviewExport.cs"/><Compile Include="../../OptiStruct.Etabs.Mesh/MeshDesignerEngine.cs" Link="MeshDesignerEngine.cs"/><Compile Include="../../OptiStruct.Etabs.Mesh/ConformingTensorMesh.cs" Link="ConformingTensorMesh.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Shortening/StagedElasticApplyWorkflow.cs" Link="StagedElasticApplyWorkflow.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Stiffness/IsStiffnessReview.cs" Link="IsStiffnessReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs/Seismic/SetupReviewMath.cs" Link="SetupReviewMath.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.TallBuildings/IsBackstayBoundPlan.cs" Link="IsBackstayBoundPlan.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.TallBuildings/IsTallStabilityReview.cs" Link="IsTallStabilityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.TallBuildings/TallBuildingAutomationEngine.cs" Link="TallBuildingAutomationEngine.cs"/><Compile Include="../../OptiStruct.Etabs.TallBuildings/TallBuildingCodeProfiles.cs" Link="TallBuildingCodeProfiles.cs"/><Compile Include="../../OptiStruct.Etabs.TallBuildings/TallBoundStudy.cs" Link="TallBoundStudy.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabMatReview.cs" Link="SlabMatReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabCantileverReview.cs" Link="SlabCantileverReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabFlatStripReview.cs" Link="SlabFlatStripReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabOpeningReview.cs" Link="SlabOpeningReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.Slabs/SlabNativeStripReview.cs" Link="SlabNativeStripReview.cs"/></ItemGroup>
 </Project>

@@ -1,5 +1,7 @@
 # ETABS Helper — Consolidated Workflow Comparison & Gap Summary
 
+> This earlier assessment reflects its own source revision. See the [current 22-tool comparison](STRUCTDESK_MENU_COMPARISON.md) for the local folder layout, newer features, tested differences and remaining gaps.
+
 This document tracks the consolidated ETABS Helper implementation after merging all 6 remote branches (`main` `da35236`, `codex/structdesk-feature-review` `a4483b7`, `codex/recovery-validation-fix` `6deb99c`, `codex/recovery-checklist` `4be86d0`, `codex/helper-parity-workflows` `90b6657`, and `codex/confinement-design-preview` `6e3873b`) against the StructDeskETABS reference (`32adb15`) and Foundation Designer (`bd63074`). See [STRUCTDESK_PARITY.md](STRUCTDESK_PARITY.md), [FOUNDATION_PARITY.md](FOUNDATION_PARITY.md), and [feature_parity_ledger.json](feature_parity_ledger.json) for the authoritative itemized status and verification matrix.
 
 ## Consolidated 22-Workflow Reference Comparison

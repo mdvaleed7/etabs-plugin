@@ -1,25 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/BeamLongitudinalReview.cs" Link="BeamLongitudinalReview.cs"/><Compile Include="../../EtabsHelper.BeamDetailing/DetailEngine.cs" Link="DetailEngine.cs"/><Compile Include="../../EtabsHelper.DesignReport/ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../EtabsHelper.DesignReport/HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs"/><Compile Include="../../EtabsHelper.DesignReport/ReportEvidence.cs" Link="ReportEvidence.cs"/><Compile Include="../../EtabsHelper.DesignReport/ReportCapture.cs" Link="ReportCapture.cs"/><Compile Include="../../EtabsHelper.DesignReport/ReportDrawing.cs" Link="ReportDrawing.cs"/><Compile Include="../../EtabsHelper.Slabs/SlabData.cs" Link="SlabData.cs"/><Compile Include="../ReconstructedReportChecks/Fixture.cs" Link="Fixture.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.DesignReport/ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/BeamBendingReview.cs" Link="BeamBendingReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/MultiLayerBeamReview.cs" Link="MultiLayerBeamReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/BeamCageReview.cs" Link="BeamCageReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/BeamDrawingPackage.cs" Link="BeamDrawingPackage.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/MixedPerimeterReview.cs" Link="MixedPerimeterReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/ConnectedJointReview.cs" Link="ConnectedJointReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Wall/WallWebReview.cs" Link="WallWebReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/GroupedConfinementReview.cs" Link="GroupedConfinementReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/ConnectedConfinementReview.cs" Link="ConnectedConfinementReview.cs"/><Compile Include="../../EtabsHelper.Confinement/ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/MixedBeamBbsReview.cs" Link="MixedBeamBbsReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/MixedLayerProfile.cs" Link="MixedLayerProfile.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/ConnectedCodeChecks.cs" Link="ConnectedCodeChecks.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/BeamContinuityReview.cs" Link="BeamContinuityReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/GroupCageOptions.cs" Link="GroupCageOptions.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Wall/WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Seismic/GroupedActionImport.cs" Link="GroupedActionImport.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.BeamDetailing/BeamAciDevelopmentReview.cs" Link="BeamAciDevelopmentReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/ConnectedAciSmfReview.cs" Link="ConnectedAciSmfReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/AciColumnNominalReview.cs" Link="AciColumnNominalReview.cs"/></ItemGroup>
-<ItemGroup><Compile Include="../../EtabsHelper.Confinement/ConnectedIsPmEnvelope.cs" Link="ConnectedIsPmEnvelope.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/BeamLongitudinalReview.cs" Link="BeamLongitudinalReview.cs"/><Compile Include="../../OptiStruct.Etabs.BeamDetailing/DetailEngine.cs" Link="DetailEngine.cs"/><Compile Include="../../OptiStruct.Etabs.DesignReport/ScheduleReportWriter.cs" Link="ScheduleReportWriter.cs"/><Compile Include="../../OptiStruct.Etabs.DesignReport/HtmlReportGenerator.cs" Link="HtmlReportGenerator.cs"/><Compile Include="../../OptiStruct.Etabs.DesignReport/ReportEvidence.cs" Link="ReportEvidence.cs"/><Compile Include="../../OptiStruct.Etabs.DesignReport/ReportCapture.cs" Link="ReportCapture.cs"/><Compile Include="../../OptiStruct.Etabs.DesignReport/ReportDrawing.cs" Link="ReportDrawing.cs"/><Compile Include="../../OptiStruct.Etabs.Slabs/SlabData.cs" Link="SlabData.cs"/><Compile Include="../ReconstructedReportChecks/Fixture.cs" Link="Fixture.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.DesignReport/ScheduleWorkbookWriter.cs" Link="ScheduleWorkbookWriter.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/BeamBendingReview.cs" Link="BeamBendingReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/MultiLayerBeamReview.cs" Link="MultiLayerBeamReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/BeamCageReview.cs" Link="BeamCageReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/BeamDrawingPackage.cs" Link="BeamDrawingPackage.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/MixedPerimeterReview.cs" Link="MixedPerimeterReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/ConnectedJointReview.cs" Link="ConnectedJointReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Wall/WallWebReview.cs" Link="WallWebReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/GroupedConfinementReview.cs" Link="GroupedConfinementReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/ConnectedConfinementReview.cs" Link="ConnectedConfinementReview.cs"/><Compile Include="../../OptiStruct.Confine/ConfinementWallEngine.cs" Link="ConfinementWallEngine.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/MixedBeamBbsReview.cs" Link="MixedBeamBbsReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/MixedLayerProfile.cs" Link="MixedLayerProfile.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/ConnectedCodeChecks.cs" Link="ConnectedCodeChecks.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/BeamContinuityReview.cs" Link="BeamContinuityReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/GroupCageOptions.cs" Link="GroupCageOptions.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Wall/WallAssemblyGroupReview.cs" Link="WallAssemblyGroupReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/GroupedActionImport.cs" Link="GroupedActionImport.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Etabs.BeamDetailing/BeamAciDevelopmentReview.cs" Link="BeamAciDevelopmentReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/ConnectedAciSmfReview.cs" Link="ConnectedAciSmfReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/AciColumnNominalReview.cs" Link="AciColumnNominalReview.cs"/></ItemGroup>
+<ItemGroup><Compile Include="../../OptiStruct.Confine/ConnectedIsPmEnvelope.cs" Link="ConnectedIsPmEnvelope.cs"/></ItemGroup>
 </Project>
