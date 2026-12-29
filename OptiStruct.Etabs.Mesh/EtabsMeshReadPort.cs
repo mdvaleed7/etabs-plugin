@@ -38,6 +38,7 @@ internal sealed class EtabsMeshReadPort(cSapModel model) : M.IReadPort
     }
     public M.Scope Read(string exactArea)
     {
+        using var selection=new KeepSelection(model); // so Read can be pressed again for the same area
         var unit=model.GetPresentUnits();double factor=GravityUnits.From(unit).Metres;
         int np=0;string[] pids=[];double[] x=[],y=[],z=[];
         Ok(model.PointObj.GetAllPoints(ref np,ref pids,ref x,ref y,ref z,"Global"),"PointObj.GetAllPoints");

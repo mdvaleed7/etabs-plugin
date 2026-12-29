@@ -158,6 +158,7 @@ namespace CSiNET8PluginExample1
         internal static DataTable Read(cSapModel model, string key)
         {
             var sourceBefore = ReportSource.Read(model);
+            using var selection = new KeepSelection(model);
             var tables = model.DatabaseTables;
             int version = 0, rows = 0;
             string[] requested = [], fields = [], values = [];

@@ -16,8 +16,9 @@ internal static class WindLiveChecks
     private const double X0 = 5, Y0 = 3, Bay = 6, H = 4;   // plan offset from the origin so torsion is not hidden
     private const int Floors = 6;
     private static int _failed;
+    internal static void Expect(bool ok, string what) { if (!ok) _failed++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }
 
-    private static void Ok(int code, string what) { if (code != 0) throw new InvalidOperationException($"{what} returned {code}"); }
+    internal static void Ok(int code, string what) { if (code != 0) throw new InvalidOperationException($"{what} returned {code}"); }
 
     private delegate int NameList(ref int n, ref string[] names);
     private static int Count(NameList read)
@@ -26,7 +27,7 @@ internal static class WindLiveChecks
         try { return read(ref n, ref names) == 0 ? n : 0; } catch (NullReferenceException) { return 0; } // no model initialised
     }
 
-    private static void Compare(string what, double actual, double expected, double scale)
+    internal static void Compare(string what, double actual, double expected, double scale)
     {
         // 0.1% of the reference force or moment: ETABS prints and solves in double, writer rounds to 1 N.
         double tolerance = Math.Max(0.01, 1e-3 * Math.Abs(scale));
@@ -35,7 +36,17 @@ internal static class WindLiveChecks
         Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what,-46} calculated {expected,12:F2}  ETABS {actual,12:F2}");
     }
 
-    internal static int Run(string folder, int? pid = null)
+    internal static int Run(string folder, int? pid = null) => Session(folder, pid,
+    [
+        ("single-user", (m, dir, name) => Scenario(m, dir, name, 1, WindLoadApplicationMode.DiaphragmUserLoads)),
+        ("single-joint", (m, dir, name) => Scenario(m, dir, name, 1, WindLoadApplicationMode.EqualJointLoads)),
+        ("twin-user", (m, dir, name) => Scenario(m, dir, name, 2, WindLoadApplicationMode.DiaphragmUserLoads)),
+        ("none-user", (m, dir, name) => Scenario(m, dir, name, 0, WindLoadApplicationMode.DiaphragmUserLoads)),
+        ("twin-joint", (m, dir, name) => Scenario(m, dir, name, 2, WindLoadApplicationMode.EqualJointLoads))
+    ]);
+
+    /// <summary>Runs scenarios in an ETABS this test started, or in the named one if no model is open there.</summary>
+    internal static int Session(string folder, int? pid, (string Name, Action<cSapModel, string, string> Run)[] scenarios)
     {
         folder = Path.GetFullPath(folder);
         if (Directory.Exists(folder)) { Console.Error.WriteLine("Give a folder that does not exist yet."); return 2; }
@@ -53,36 +64,32 @@ internal static class WindLiveChecks
                 try { app = helper.GetObjectProcess("CSI.ETABS.API.ETABSObject", process.Id); } catch { }
             }
             var m = app?.SapModel ?? throw new InvalidOperationException("The new ETABS process did not answer.");
-            string open = m.GetModelFilename(true) ?? "";
+            string open = pid == null ? "" : m.GetModelFilename(true) ?? "";
             bool mine = open.StartsWith(Path.GetDirectoryName(folder)! + "\\", StringComparison.OrdinalIgnoreCase); // an earlier run beside this folder
             if (pid != null && !mine && (open.Trim() is not ("" or "(Untitled)") || Count(m.PointObj.GetNameList) + Count(m.FrameObj.GetNameList) + Count(m.AreaObj.GetNameList) > 0))
                 throw new InvalidOperationException("That ETABS has a model open. Nothing was changed.");
-            if (pid == null) app!.Hide(); // drawing every member on screen is most of the build time
             bool ready = false;   // the API answers before the licence and main window do
             for (int i = 0; i < 60 && !ready && !process.HasExited; i++)
             {
                 try { ready = m.InitializeNewModel(eUnits.kN_m_C) == 0 && m.File.NewBlank() == 0; } catch { }
-                if (!ready) Thread.Sleep(2000);
+                if (ready) break;
+                Thread.Sleep(2000);
+                process.Refresh();
+                if (process.MainWindowTitle.Contains("License Message")) throw new InvalidOperationException("ETABS was refused a licence. Start again, or check the CSI sign-in.");
             }
             if (!ready) throw new InvalidOperationException("ETABS never became ready. Check the CSI licence sign-in.");
-            foreach (var (name, diaphragms, mode) in new[]
-            {
-                ("single-user", 1, WindLoadApplicationMode.DiaphragmUserLoads),
-                ("single-joint", 1, WindLoadApplicationMode.EqualJointLoads),
-                ("twin-user", 2, WindLoadApplicationMode.DiaphragmUserLoads),
-                ("none-user", 0, WindLoadApplicationMode.DiaphragmUserLoads),
-                ("twin-joint", 2, WindLoadApplicationMode.EqualJointLoads)
-            })
+            if (pid == null) app!.Hide(); // only once it is up: hiding while its window is being created raises an ETABS error box
+            foreach (var (name, scenario) in scenarios)
             {
                 if (process.HasExited) throw new InvalidOperationException("ETABS closed itself. Check the CSI licence sign-in.");
                 Console.WriteLine($"\n=== {name} ===");
-                try { Scenario(m, folder, name, diaphragms, mode); }
+                try { scenario(m, folder, name); }
                 catch (Exception ex) { _failed++; Console.WriteLine($"FAIL {name}: {ex.GetBaseException().Message}"); }
             }
             if (pid == null) app!.ApplicationExit(false);
         }
         catch (Exception ex) { _failed++; Console.WriteLine($"FAIL live run stopped: {ex.GetBaseException().Message}"); }
-        finally { if (pid == null && !process.WaitForExit(20000)) process.Kill(); }
+        finally { if (pid == null && !process.WaitForExit(20000)) process.Kill(true); }
         Console.WriteLine($"\n{(_failed == 0 ? "PASS" : $"FAIL: {_failed} mismatch(es)")}");
         return _failed == 0 ? 0 : 1;
     }
@@ -127,6 +134,19 @@ internal static class WindLiveChecks
                         if (names.Length > 0) Ok(m.AreaObj.SetDiaphragm(n, names[b]), "Slab diaphragm");
                     }
             }
+        SaveNew(m, file);
+    }
+
+    internal static void Solve(cSapModel m, string file)
+    {
+        Ok(m.Analyze.SetSolverOption_3(1, 1, 1, 0, 0, ""), "Solve inside ETABS"); // the separate solver process returns 0 without running here
+        Ok(m.File.Save(file), "Save before analysis");
+        Ok(m.Analyze.RunAnalysis(), "Run analysis");
+        if (!m.GetModelIsLocked()) throw new InvalidOperationException("ETABS returned success but did not run the analysis.");
+    }
+
+    internal static void SaveNew(cSapModel m, string file)
+    {
         Ok(m.File.Save(file), "Save scratch model");
         if (!string.Equals(m.GetModelFilename(true), file, StringComparison.OrdinalIgnoreCase)) Ok(m.File.OpenFile(file), "Reopen scratch model");
         if (!string.Equals(m.GetModelFilename(true), file, StringComparison.OrdinalIgnoreCase))
@@ -170,10 +190,7 @@ internal static class WindLiveChecks
         if (mode == WindLoadApplicationMode.DiaphragmUserLoads && diaphragms > 0 && !log.ToString().Contains("Verified native ETABS Diaphragm User Loads"))
         { _failed++; Console.WriteLine("FAIL native diaphragm User Loads were not accepted by ETABS"); }
 
-        Ok(m.Analyze.SetSolverOption_3(1, 1, 1, 0, 0, ""), "Solve inside ETABS"); // the separate solver process returns 0 without running here
-        Ok(m.File.Save(file), "Save before analysis");
-        Ok(m.Analyze.RunAnalysis(), "Run analysis");
-        if (!m.GetModelIsLocked()) throw new InvalidOperationException("ETABS returned success but did not run the analysis.");
+        Solve(m, file);
         var setup = m.Results.Setup;
         Ok(setup.DeselectAllCasesAndCombosForOutput(), "Deselect cases");
         foreach (var p in plan.Patterns) Ok(setup.SetCaseSelectedForOutput(p.Name), "Select case");

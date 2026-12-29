@@ -96,6 +96,18 @@ Live wind check (needs an ETABS 24 licence; builds, solves and compares scratch 
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --wind-live C:\Temp\wind-check
 ```
 
+Live check of member releases and stiffness modifiers, on the same terms:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --assign-live C:\Temp\assign-check
+```
+
+Live check of load combinations and mass source, on the same terms:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --loads-live C:\Temp\loads-check
+```
+
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
 
 ## Documentation Index

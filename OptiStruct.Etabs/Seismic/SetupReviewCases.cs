@@ -35,6 +35,7 @@ internal sealed partial class SetupReviewForm
         string key = "Modal Case Definitions - " + (ritz ? "Ritz" : "Eigen");
         string[] requested = ["Name", "MassSource"], included = [], data = [];
         int version = 0, count = 0;
+        using var selection = new KeepSelection(model);
         int rc = model.DatabaseTables.GetTableForDisplayArray(key, ref requested, "All", ref version, ref included, ref count, ref data);
         if (rc != 0 || string.IsNullOrWhiteSpace(name) || count <= 0 || included == null || data == null ||
             included.Length != 2 || included.Distinct().Count() != 2 || data.Length != 2L * count ||

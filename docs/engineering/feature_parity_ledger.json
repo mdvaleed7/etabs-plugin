@@ -34,7 +34,7 @@
       "feature": "Mass Source & Named Mass Source Editor",
       "reference_source": "StructDeskETABS #1 + codex/structdesk-feature-review",
       "hub_route": "Seismic -> 01 Mass source & loads / Named mass sources",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -43,18 +43,18 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "READ_ONLY_PASS",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "SmokeTests; ReconstructedFloor (15); ApplyUiOffline (NamedMassSourceForm unclipped); Live ETABS 24 Mass source read (1 rec, 11 fields)"
+      "test_evidence": "Etabs24Checks --loads-live (BENCHMARK_RESULTS section 7); SmokeTests; ReconstructedFloor (15); ApplyUiOffline (NamedMassSourceForm unclipped); Live ETABS 24 Mass source read (1 rec, 11 fields)"
     },
     {
       "feature_id": "SD-02",
       "feature": "Multi-Code Stiffness Modifiers & Reviewed IS Custom Effective DOF",
       "reference_source": "StructDeskETABS #2 + main + codex/confinement-design-preview",
       "hub_route": "Seismic -> 02 Stiffness modifiers",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -63,11 +63,11 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "VALIDATION_PENDING",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_RENDER_VERIFIED",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "HubOffline StiffnessUiChecks (20+ checks); ApplyUiOffline; ReconstructedFloor (16); stiffness-dark-offscreen.png visually verified with dedicated _commandBar + bottom Apply bar"
+      "test_evidence": "HubOffline StiffnessUiChecks (20+ checks); ApplyUiOffline; ReconstructedFloor (16); stiffness-dark-offscreen.png visually verified with dedicated _commandBar + bottom Apply bar; --assign-live write, readback and solve within 0.1% on scratch models (29 Dec 2026)"
     },
     {
       "feature_id": "SD-03",
@@ -274,7 +274,7 @@
       "feature": "Numbered Load Combinations Generator & Writer",
       "reference_source": "StructDeskETABS #13",
       "hub_route": "Loads -> 13 Load combinations",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -283,11 +283,11 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "VALIDATION_PENDING",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "SmokeTests; ApplyUiOffline (LoadStudiesForm(13) bottom Apply bar unclipped); DLL cCombo verified"
+      "test_evidence": "Etabs24Checks --loads-live (BENCHMARK_RESULTS section 7); SmokeTests; ApplyUiOffline (LoadStudiesForm(13) bottom Apply bar unclipped); DLL cCombo verified"
     },
     {
       "feature_id": "SD-14",
@@ -414,7 +414,7 @@
       "feature": "Member Selection, Secondary-Beam Detector & Frame End Releases",
       "reference_source": "StructDeskETABS #20",
       "hub_route": "Model Tools -> Member selection & releases",
-      "status": "IMPLEMENTED_APPLY_FIXED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -423,11 +423,11 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "READ_ONLY_PASS",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "SmokeTests (20 secondary-end checks); DetailReportOffline; ApplyUiOffline (clipped x=888 bug fixed & verified at 900x580); Live ETABS 24 read (24 frames)"
+      "test_evidence": "SmokeTests (20 secondary-end checks); DetailReportOffline; ApplyUiOffline (clipped x=888 bug fixed & verified at 900x580); Live ETABS 24 read (24 frames); --assign-live write, readback and solve within 0.1% on scratch models (29 Dec 2026)"
     },
     {
       "feature_id": "SD-21",

@@ -40,10 +40,11 @@ internal static class MaterialOverrideEvidence
 
     internal static bool NativeEmptyFrameTable(cSapModel model)
     {
-        // No writes or selection changes. GetAllTables IsEmpty, available-table omission, exact schema,
+        // No writes; the selection is put back. GetAllTables IsEmpty, available-table omission, exact schema,
         // empty display response and a complete typed object roster are independent corroborating reads.
         try
         {
+            using var selection=new KeepSelection(model);
             string version="";double number=0;
             if(model.GetVersion(ref version,ref number)!=0 || version!="24.0.0") return false;
             var db=model.DatabaseTables;

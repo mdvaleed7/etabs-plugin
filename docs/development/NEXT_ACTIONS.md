@@ -11,10 +11,9 @@ All 6 branches are consolidated locally and backed up in `backups/etabs-plugin-a
 Create a dedicated disposable unlocked copy of a 3-storey + 10-storey benchmark `.EDB` model in ETABS 24 and execute:
 1. **Native Tools-Menu Registration Test:** Register `bin/Release/net8.0-windows/EtabsHelper.Plugin.dll` via ETABS 24 **Tools → Add/Show Plugins**, launch `FluentHubWindow`, verify dark/light theme, telemetry, and clean shutdown (`cPluginCallback.Finish(0)`).
 2. **Live Model-Writing Apply & Readback Pass:** Click **Apply** inside ETABS 24 on the disposable copy for:
-   - `MemberSelectionReleasesForm` (add & clear M2/M3 releases + verify via `etabs_get_table_data`)
-   - `SetupReviewModifiers` (`ACI 318 ULS` and reviewed `IS CustomBasis` + verify via `FrameObj.GetModifiers`)
+   - `MemberSelectionReleasesForm` and `SetupReviewModifiers`: done with `Etabs24Checks.exe --assign-live <new folder>`; reviewed exact IS factors and the secondary beam finder remain
    - `WindStudioForm`: writer done with `Etabs24Checks.exe --wind-live <new folder> [PID]`; semi-rigid diaphragms and setbacks remain
-   - `LoadStudiesForm` (Load Combinations + Static Wind)
+   - `LoadStudiesForm` load combinations and both mass source editors: done with `Etabs24Checks.exe --loads-live <new folder> [PID]`; static storey wind, spectrum cases and scaled copies remain
    - `NamedMassSourceForm`, `SeismicWriteForm`, `NativeSeismicForm`, `EccentricityWriteForm`
 3. **Live CSI SAFE 22 Handoff Pass:** Open CSI SAFE 22 (`SAFE.exe`), import the JSON/CSV exported from `FoundationHandoffForm` via Foundation Designer / `csi-safe` MCP, and verify support coordinates, reactions, and bearing/punching outputs.
 4. **Installer Verification on PowerShell 7.4+:** Run `scripts/Build-Installer.ps1`, `scripts/Build-PluginFileInstaller.ps1`, and `scripts/Test-InstallerFiles.ps1` on a clean `main` commit and archive SHA-256 checksums.

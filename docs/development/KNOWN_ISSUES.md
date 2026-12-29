@@ -4,11 +4,11 @@ All items below are explicitly tracked with honest statuses (`VALIDATION PENDING
 
 ## 1. Live Desktop / Write Verification Pending (`VALIDATION PENDING`)
 1. **Live Model-Writing Round Trips on Disposable Unlocked `.EDB`:** The running ETABS 24 session (`building-02.mcp-copy.EDB`, `PID 32120`) is locked (`Locked = true`), and user safety rules forbid unlocking or mutating existing models. Live end-to-end Apply + readback verification of:
-   - `SetupReviewModifiers` (`PropFrame`/`FrameObj.SetModifiers`)
-   - `MemberSelectionReleasesForm` (`FrameObj.SetReleases`)
-   - `LoadStudiesForm` (Load Combinations & Static Wind)
+   - `LoadStudiesForm` static storey wind. Its load combinations, and both mass source editors, were tested live on 29 Dec 2026 (BENCHMARK_RESULTS section 7, which lists what is not covered)
    - `NamedMassSourceForm`, `SeismicWriteForm`, `NativeSeismicForm`, `EccentricityWriteForm`, `Staged*Form`, `TimeMaterialForm`
    remains `VALIDATION PENDING` on a dedicated unlocked disposable `.EDB` copy.
+   - Stiffness modifiers and member releases were tested live on 29 Dec 2026 (BENCHMARK_RESULTS section 6). Not covered: reviewed exact IS factors, the storey filter, and the secondary beam finder.
+   - ETABS 24 clears the selection on every `GetTableForDisplayArray` call. Wrap any new call in `KeepSelection`.
 2. **Native ETABS 24 Tools-Menu Plugin Load & Unload Test:** `EtabsHelper.Plugin.dll` compiles cleanly (`0 warnings, 0 errors`) with verified `EtabsHelper.Plugin.cPlugin : cPluginContract`, STA check, and single-fire `cPluginCallback.Finish`, but interactive loading via ETABS 24 **Tools → Add/Show Plugins** remains `VALIDATION PENDING`.
    - `WindStudioForm` writes were tested live on 29 Dec 2026 on scratch six-storey models (see BENCHMARK_RESULTS section 5). Not covered: semi-rigid diaphragms, ETABS tower names, setbacks, and the confirmation box itself.
 3. **Live CSI SAFE 22 Import Verification:** `SAFE 22` (`C:\Program Files\Computers and Structures\SAFE 22\SAFE.exe`) is installed locally and `SAFEv1.dll` signatures are reflection-verified, but no SAFE 22 session was running during this audit (`safe_get_status` → disconnected). Live `.FDB` import of the exported Foundation Handoff JSON/CSV remains `VALIDATION PENDING`.

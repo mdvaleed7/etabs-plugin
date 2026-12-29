@@ -30,6 +30,7 @@ internal sealed partial class SetupReviewForm
         }
         int rows = 0;
         fields = [];
+        using var selection = new KeepSelection(_model);
         Check(db.GetTableForDisplayArray(SpectrumTable, ref requested, "All", ref version,
             ref fields, ref rows, ref data), "Read user spectra");
         if (rows == 0 && (data == null || data.All(string.IsNullOrWhiteSpace))) data = [];

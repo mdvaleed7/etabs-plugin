@@ -20,6 +20,7 @@ public interface cAnalysisResults
     int JointReact(string @Name, eItemTypeElm @ItemTypeElm, ref int @NumberResults, ref string[] @Obj, ref string[] @Elm, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @F1, ref double[] @F2, ref double[] @F3, ref double[] @M1, ref double[] @M2, ref double[] @M3);
     int ModalParticipatingMassRatios(ref int @NumberResults, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @Period, ref double[] @UX, ref double[] @UY, ref double[] @UZ, ref double[] @SumUX, ref double[] @SumUY, ref double[] @SumUZ, ref double[] @RX, ref double[] @RY, ref double[] @RZ, ref double[] @SumRX, ref double[] @SumRY, ref double[] @SumRZ);
     int ModalParticipationFactors(ref int @NumberResults, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @Period, ref double[] @UX, ref double[] @UY, ref double[] @UZ, ref double[] @RX, ref double[] @RY, ref double[] @RZ, ref double[] @ModalMass, ref double[] @ModalStiff);
+    int ModalPeriod(ref int @NumberResults, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @Period, ref double[] @Frequency, ref double[] @CircFreq, ref double[] @EigenValue);
     int ModeShape(string @Name, eItemTypeElm @ItemTypeElm, ref int @NumberResults, ref string[] @Obj, ref string[] @Elm, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref double[] @U1, ref double[] @U2, ref double[] @U3, ref double[] @R1, ref double[] @R2, ref double[] @R3);
     int PierForce(ref int @NumberResults, ref string[] @StoryName, ref string[] @PierName, ref string[] @LoadCase, ref string[] @Location, ref double[] @P, ref double[] @V2, ref double[] @V3, ref double[] @T, ref double[] @M2, ref double[] @M3);
     int StoryDrifts(ref int @NumberResults, ref string[] @Story, ref string[] @LoadCase, ref string[] @StepType, ref double[] @StepNum, ref string[] @Direction, ref double[] @Drift, ref string[] @Label, ref double[] @X, ref double[] @Y, ref double[] @Z);
@@ -80,6 +81,7 @@ public interface cAreaObj
     int SetLoadUniform(string @Name, string @LoadPat, double @Value, int @Dir, bool @Replace = true, string @CSys = "Global", eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int SetProperty(string @Name, string @PropName, eItemType @ItemType = (eItemType)0);
+    int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
 }
 
 public interface cCaseModalEigen
@@ -259,6 +261,7 @@ public interface cHelper
 public interface cLinkObj
 {
     int GetNameList(ref int @NumberNames, ref string[] @MyName);
+    int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
 }
 
 public interface cLoadCases
@@ -324,6 +327,7 @@ public interface cPointObj
     int SetGroupAssign(string @Name, string @GroupName, bool @Remove = false, eItemType @ItemType = (eItemType)0);
     int SetLoadForce(string @Name, string @LoadPat, ref double[] @Value, bool @Replace = false, string @CSys = "Global", eItemType @ItemType = (eItemType)0);
     int SetRestraint(string @Name, ref bool[] @Value, eItemType @ItemType = (eItemType)0);
+    int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
 }
 
 public interface cPropArea

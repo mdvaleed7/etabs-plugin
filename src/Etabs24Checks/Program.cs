@@ -7,6 +7,13 @@ using ETABSv1;
 
 internal static class Program
 {
+    // Optional third argument: the process id of an open, empty ETABS to use instead of starting one.
+    private static bool LivePid(string[] args, out int? pid)
+    {
+        pid = args.Length == 3 && int.TryParse(args[2], out int id) ? id : null;
+        return args.Length == 2 || pid != null;
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -21,6 +28,8 @@ internal static class Program
         if(args is ["--parity-gaps-offline"]) return ParityGapsChecks.Run();
         if(args is ["--wind-live", var windFolder]) return WindLiveChecks.Run(windFolder);
         if(args is ["--wind-live", var windScratch, var windPid] && int.TryParse(windPid, out int etabsPid)) return WindLiveChecks.Run(windScratch, etabsPid);
+        if(args is ["--assign-live", var assignFolder, ..] && LivePid(args, out int? assignPid)) return AssignmentLiveChecks.Run(assignFolder, assignPid);
+        if(args is ["--loads-live", var loadsFolder, ..] && LivePid(args, out int? loadsPid)) return AssignmentLiveChecks.RunLoads(loadsFolder, loadsPid);
         if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
         if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
         if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);

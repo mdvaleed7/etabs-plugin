@@ -65,7 +65,7 @@
 | **Frame Inventory & Releases Read** | `24 frames` | `inventories.frames.count = 24` | Exact match | **PASS** |
 | **Loading Diagram DXF Export** | `9,544 DXF characters, 0 omitted areas` | `inventories.areas.count = 3 (F1, F2, F3)` | Complete valid DXF (`EOF`) | **PASS** |
 | **Modal Output Selection Guard** | `FAIL: Modal case must be exact, Finished and selected: Modal` (deliberate read-only guard: `Modal` is Finished but unselected in `Results.Setup`!) | `etabs_get_modal_results(modal_case="Modal")`: `9 modes, T1=0.2981 s, T2=0.2858 s, T3=0.2309 s, cum_UX=100%, cum_UY=100%` | **Fail-Closed Guard Verified** (plugin refuses to mutate output setup in read-only mode) | **GUARD VERIFIED** |
-| **Live Model-Write Round Trips (Apply buttons)** | Not executed on user's locked read-only model (`building-02.mcp-copy.EDB`) | — | Requires dedicated unlocked disposable `.EDB` copy | **VALIDATION PENDING** |
+| **Live Model-Write Round Trips (Apply buttons)** | Wind, member releases, stiffness modifiers, load combinations and mass source written and solved on scratch models (sections 5 to 7) | — | Seismic, eccentricity, static storey wind and staged windows not yet written live | **PARTIAL — rest VALIDATION PENDING** |
 | **Native ETABS Tools-Menu Interactive Launch** | `cPlugin.Main` & `Info` compiled + STA/callback tested | — | Requires interactive ETABS 24 Tools-menu registration test | **VALIDATION PENDING** |
 | **Live CSI SAFE 22 Handoff Import** | `SAFEv1.dll` reflection verified; SAFE 22 installed (`SAFE.exe`), currently disconnected | `safe_get_status`: `connected=false` | Requires live SAFE 22 session with disposable `.FDB` | **VALIDATION PENDING** |
 
@@ -82,3 +82,44 @@
 Three faults were found and corrected. The writer looked for an Auto Load column that ETABS 24 does not have, so native diaphragm loads always fell back to one joint per storey. Two separate diaphragms on a storey were treated as one. A storey with no diaphragm put its whole force on one joint 3 m off centre, 21% low in torsion; the writer now refuses that before writing anything. The solver had to run inside the ETABS process: with the separate process, `RunAnalysis` returned 0 on this PC without solving.
 
 This checks that ETABS receives the calculated loads. It does not verify the IS 875 calculation itself; see the offline wind checks.
+
+## 6. Live member releases and stiffness modifiers, ETABS 24.0.0 (29 Dec 2026)
+
+`Etabs24Checks.exe --assign-live` presses the real buttons of both windows, including their confirmation boxes, on scratch models. It reads the assignments back, solves, and compares with beam theory at 0.1%. The expected factors are typed in the check from ACI 318-19 Table 6.6.3.1.1(a) and EN 1998-1 4.3.1(7), not read from the plugin.
+
+| Check | Calculated | ETABS |
+|---|---|---|
+| 6 m beam, 10 kN/m, M2 and M3 released both ends: midspan moment | 45.00 kNm | 45.00 kNm |
+| Same beam, I end M3 released: J end moment (with shear flexibility) | -44.78 kNm | -44.78 kNm |
+| Same beam after Clear: end moment | -30.00 kNm | -30.00 kNm |
+| 6 m cantilever beam, 0.35 I (ACI, object level): tip deflection under 1,000 kN | 2,198.13 mm | 2,198.13 mm |
+| 4 m column, 0.70 I (ACI, object level): sway under 1,000 kN | 95.13 mm | 95.13 mm |
+| Wall 0.35 and slab 0.25 (ACI, object level): bending movement against the unreduced model | x 1/0.35, x 1/0.25 | the same |
+| Eurocode 8 at section level: beam, column, wall and slab bending | x 2 | x 2 |
+
+Refusals confirmed: an unstable release pattern, a locked model, and object factors on top of reduced section factors. Mass and weight factors were kept, and unselected members were not changed.
+
+One fault was found and corrected. ETABS 24 clears the selection on every `GetTableForDisplayArray` call. The stiffness window makes such a call during its preview, so in its default *Selected objects only* mode it found 1 of 4 selected objects and Apply then stopped with "changed after preview". Nothing wrong was written. `KeepSelection` now puts the selection back after each of the plugin's table reads.
+
+Not covered: reviewed exact IS factors, the storey filter, the secondary beam finder, and brace or advanced local axes. Wall in-plane movement was compared only for Eurocode 8, where all in-plane factors are equal.
+
+## 7. Live load combinations and mass source, ETABS 24.0.0 (29 Dec 2026)
+
+`Etabs24Checks.exe --loads-live` presses the real buttons of `LoadStudiesForm` (step 13), the mass source page of `SetupReviewForm`, and `NamedMassSourceForm`. The model is one 4 m column with a different load in every pattern, so every combination has its own base reaction and every mass source its own period. Expected factors are typed in the check from IS 456 Table 18 and the 100/30 rule, not read from the plugin. 50 of 50 checks passed, in a new ETABS and again in one already open.
+
+| Check | Calculated | ETABS |
+|---|---|---|
+| Design combinations with the expected base reaction | 37 | 37 |
+| Service combinations with the expected base reaction | 25 | 25 |
+| Design envelope, vertical, largest and smallest | 339.00 and 158.40 kN | 339.00 and 158.40 kN |
+| Service envelope, vertical, largest and smallest | 226.00 and 176.00 kN | 226.00 and 176.00 kN |
+| Older fixed list (`LoadCombinationCreator`), both envelopes also checked | 32 | 32 |
+| Mass source editor, Dead + SDL + 0.25 Live: mass at top, period | 17.39 t, 214.30 ms | 17.39 t, 214.30 ms |
+| New named source as default, 0.50 Live: mass at top, period | 18.66 t, 222.02 ms | 18.66 t, 222.02 ms |
+| First source edited to 0.30 Live: mass at top, period | 17.64 t, 215.87 ms | 17.64 t, 215.87 ms |
+
+Refusals confirmed: a locked model in all three windows, combination names already in use, element mass together with a pattern that has self-weight, and the simple editor on a model with two mass sources. No plugin fault was found.
+
+ETABS reports zero joint mass for a source that no load case uses, so an edited source must be put in use before its mass can be checked.
+
+Not covered: response spectrum cases and scaled design copies in combinations, the 0.8 service option, Edit factors, Concrete strength selection, added mass, element mass, lateral offsets of the mass, and the older list's own button (the check called the code behind it).
