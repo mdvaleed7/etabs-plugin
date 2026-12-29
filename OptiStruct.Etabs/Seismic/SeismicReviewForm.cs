@@ -9,11 +9,13 @@ internal sealed partial class SeismicReviewForm : Form
 {
     private readonly cSapModel _model;
     private readonly int _step;
+    private (Mode[] Modes, ReportSource Source, int Pages, string Status)? _participation;
+    private string _shapeStatus = "";
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 65, TextAlign = ContentAlignment.MiddleLeft };
     private readonly Button _compute = new() { Text = "Review", AutoSize = true, Enabled = false };
     private readonly Button _export = new() { Text = "Export active table…", AutoSize = true, Enabled = false };
-    private readonly ComboBox _modal = Choice(), _load = Choice(), _floor = Choice(), _scope = Choice(), _direction = Choice("X", "Y"),
+    private readonly ComboBox _modal = Choice(), _modalTop = Choice(), _load = Choice(), _floor = Choice(), _scope = Choice(), _direction = Choice("X", "Y"),
         _zone = Choice("II", "III", "IV", "V"), _sx = Systems(), _sy = Systems();
     private readonly TextBox _eccX = new(){Width=130,PlaceholderText="Exact X target names"}, _eccY = new(){Width=130,PlaceholderText="Exact Y target names"};
     private readonly ComboBox _eccSide = Choice("Both candidates","First candidate","Second candidate");
@@ -67,28 +69,31 @@ internal sealed partial class SeismicReviewForm : Form
         {
             if (label.Length > 0) bar.Controls.Add(new Label { AutoSize = true, Text = label, Margin = new(9, 8, 0, 0) });
             bar.Controls.Add(control);
-            if (control is ComboBox c) c.SelectedIndexChanged += (_, _) => ResetResults();
-            if (control is NumericUpDown n) n.ValueChanged += (_, _) => ResetResults();
+            bool shapeOnly = step == 4 && (control == _shape || control == _scope);
+            if (control is ComboBox c) c.SelectedIndexChanged += (_, _) => ResetResults(shapeOnly);
+            if (control is NumericUpDown n) n.ValueChanged += (_, _) => ResetResults(shapeOnly);
             if (control is CheckBox b) b.CheckedChanged += (_, _) => ResetResults();
         }
-        _zone.SelectedIndex = 1;
+        _zone.SelectedIndex = step == 4 ? 2 : 1;
         if (step is 4 or 5) Field("Modal case", _modal);
         if (step is 8 or 9 or 10) { Field("Output case", _load); Field("Axis", _direction); }
-        if (step is 5 or 9 or 10 or 11) Field(step == 10 ? "Storey" : "Base", _floor);
+        if (step is 4 or 5 or 9 or 10 or 11) Field(step == 10 ? "Storey" : "Base", _floor);
         if (step is 0 or 4 or 8) Field(step == 4 ? "Shape plan" : "Storey", _scope);
         if (step==0)
         {
             Field("X targets (comma-separated)",_eccX);Field("Y targets",_eccY);Field("Export side",_eccSide);
             _eccX.TextChanged+=(_,_)=>ResetResults();_eccY.TextChanged+=(_,_)=>ResetResults();
         }
+        if (step == 4) bar.SetFlowBreak(_scope, true);
         if (step is 4 or 11) Field("Zone", _zone);
+        if (step == 4) Field("Top", _modalTop);
         if (step is 4 or 5) Field("Height (m) • 0 auto", _height);
         if (step == 4)
         {
             Field("Rotation (%)", _rotation);
             Field("Shape mode", _shape);
             var show = new Button { AutoSize = true, Text = "Read shape" };
-            show.Click += (_, _) => Run(Shape);
+            show.Click += (_, _) => Run(ReadShape, shapeOnly: true);
             bar.Controls.Add(show);
         }
         if (step == 5) { Field("System X", _sx); Field("System Y", _sy); }
@@ -106,7 +111,12 @@ internal sealed partial class SeismicReviewForm : Form
         if (step is 10 or 11) Field("L/t", _ratio);
         if (step == 11) { Field("Floor area (m²) • 0 auto", _area); Field("Reference (%)", _target); }
         Controls.AddRange([_tabs, _status, bar]);
-        _tabs.SelectedIndexChanged += (_, _) => _export.Enabled = _tabs.SelectedTab?.Tag is DataTable;
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            _export.Enabled = _tabs.SelectedTab?.Tag is DataTable;
+            if (_participation is { } review)
+                _status.Text = _tabs.SelectedIndex < review.Pages ? review.Status : _shapeStatus;
+        };
         Shown += (_, _) => Run(Reload);
         read.Click += (_, _) => Run(Reload);
         _compute.Click += (_, _) => Run(Calculate);
@@ -117,16 +127,38 @@ internal sealed partial class SeismicReviewForm : Form
         UiTheme.Apply(this);
     }
 
-    private void ResetResults()
+    private void ReadShape()
     {
-        while (_tabs.TabPages.Count > 0) _tabs.TabPages[0].Dispose();
-        _export.Enabled = false;
-        _status.Text = "Review the settings, then calculate. Existing ETABS output filters apply.";
+        int start = _tabs.TabCount;
+        var source = ReportSource.Read(_model);
+        var at = DateTimeOffset.UtcNow;
+        Shape();
+        // A different analysis can have the same filename, units and modal case name.
+        if (_participation is { } review && (source != review.Source ||
+            !TallSetupNativeAudit.SeismicModes(_model, _modal.Text).SequenceEqual(review.Modes)))
+            throw new InvalidDataException("Modal results changed. Review participation again.");
+        var after = ReportSource.Read(_model);
+        _shapeStatus = $"{_modal.Text} • mode {_shape.Value} • {_scope.Text}. {_status.Text}";
+        foreach (TabPage page in _tabs.TabPages.Cast<TabPage>().Skip(start))
+            if (page.Tag is DataTable data) ReportSource.Stamp(data, source, after, at, _shapeStatus);
+        if (_tabs.SelectedIndex < start) _tabs.SelectedIndex = start;
+        _status.Text = _shapeStatus;
     }
 
-    private void Run(Action action)
+    private void ResetResults(bool shapeOnly = false)
     {
-        ResetResults();
+        if (!shapeOnly) _participation = null;
+        _shapeStatus = "";
+        int keep = _participation?.Pages ?? 0;
+        if (keep > 0 && _tabs.SelectedIndex >= keep) _tabs.SelectedIndex = 0;
+        while (_tabs.TabCount > keep) _tabs.TabPages[_tabs.TabCount - 1].Dispose();
+        _export.Enabled = _tabs.SelectedTab?.Tag is DataTable;
+        _status.Text = _participation?.Status ?? "Review the settings, then calculate. Existing ETABS output filters apply.";
+    }
+
+    private void Run(Action action, bool shapeOnly = false)
+    {
+        ResetResults(shapeOnly);
         try
         {
             UseWaitCursor = true;
@@ -147,12 +179,41 @@ internal sealed partial class SeismicReviewForm : Form
     {
         if (table.Rows.Count == 0) throw new InvalidDataException($"No {name} results. Check ETABS output filters.");
         string basis = _step is 8 or 9 or 10 ? $"{_load.Text} {_direction.Text}" : "";
-        string level = _step is 0 or 8 ? _scope.Text : _step == 4 ? "" : _floor.Text;
+        string level = _step is 0 or 8 ? _scope.Text : _step != 4 ? _floor.Text :
+            _height.Value > 0 ? $"H {_height.Value} m (manual)" : $"{_floor.Text} to {_modalTop.Text}";
         table.TableName = $"{Path.GetFileName(_file)} • {Text} • {basis} {_modal.Text} {level} • {table.TableName} • preliminary";
         var grid = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, RowHeadersVisible = false,
             AllowUserToAddRows = false, AllowUserToDeleteRows = false, DataSource = table,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
-            DefaultCellStyle = new DataGridViewCellStyle { Format = "G8" } };
+            DefaultCellStyle = new DataGridViewCellStyle { Format = name == "ETABS ratios" ? "G12" : "G8" } };
+        if (_step == 4)
+        {
+            grid.BackgroundColor = Color.White;
+            if (name == "Indicators") grid.CellFormatting += (_, e) =>
+            {
+                if (e.ColumnIndex < 0 || grid.Columns[e.ColumnIndex].Name != "Review" ||
+                    e.Value is not string status || e.CellStyle == null || SystemInformation.HighContrast) return;
+                if (status == "Outside reference") e.CellStyle.BackColor = Color.MistyRose;
+                else if (status.Contains("Outside") || status.Contains("Unavailable") || status.EndsWith("Review"))
+                    e.CellStyle.BackColor = Color.LemonChiffon;
+            };
+            grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
+            grid.DataBindingComplete += (_, _) =>
+            {
+                if (grid.Columns.Count == 0) return;
+                grid.AutoResizeColumns(table.Rows.Count <= 100 ? DataGridViewAutoSizeColumnsMode.AllCells : DataGridViewAutoSizeColumnsMode.DisplayedCells);
+                int pad = TextRenderer.MeasureText("0", grid.Font).Width;
+                foreach (DataGridViewColumn c in grid.Columns)
+                {
+                    int min = 0;
+                    if (name == "ETABS ratios" && c.Index >= 2) min = TextRenderer.MeasureText("0.0000123456789012", grid.Font).Width;
+                    if (name == "Modes (%)" && c.Index > 0) min = TextRenderer.MeasureText("0.000012345678", grid.Font).Width;
+                    c.Width = Math.Max(min, c.Width) + pad;
+                }
+                grid.Columns[0].Frozen = true;
+                if (name == "ETABS ratios" && grid.Columns.Count > 1) grid.Columns[1].Frozen = true;
+            };
+        }
         _tabs.TabPages.Add(new TabPage(name) { Tag = table, Controls = { grid } });
     }
 
@@ -188,7 +249,8 @@ internal sealed partial class SeismicReviewForm : Form
             _ => tables[0].Text
         };
         var result = tables.SingleOrDefault(t => t.Text == primary).Data ?? tables[0].Data;
-        var other = tables.Where(t => t.Data != result).ToArray();
+        // The native fractions duplicate the percentage columns. Keep the full mode schedule tabular in reports.
+        var other = tables.Where(t => t.Data != result && (_step != 4 || t.Text != "ETABS ratios")).ToArray();
         DataTable? inputs = other.Length == 1 ? other[0].Data : null;
         if (other.Length > 1)
         {
@@ -222,6 +284,12 @@ internal sealed partial class SeismicReviewForm : Form
         _floor.Items.AddRange(_stories.Select(f => f.Name).ToArray());
         if (_step == 10) _floor.Items.RemoveAt(0);
         _floor.SelectedIndex = 0;
+        if (_step == 4)
+        {
+            _modalTop.Items.Clear();
+            _modalTop.Items.AddRange(_stories.Select(f => f.Name).ToArray());
+            _modalTop.SelectedIndex = _stories.Length - 1;
+        }
         if (_step is 0 or 4 or 8)
         {
             _scope.Items.Clear();
@@ -263,20 +331,28 @@ internal sealed partial class SeismicReviewForm : Form
         Mode[] modes = _step == 4 || _modal.SelectedIndex > 0
             ? TallSetupNativeAudit.SeismicModes(_model, _modal.Text)
             : [];
-        double height = _height.Value > 0 ? (double)_height.Value : _stories[^1].ElevationM - Cut;
+        double top = _step == 4 ? _stories[_modalTop.SelectedIndex].ElevationM : _stories[^1].ElevationM;
+        double height = _height.Value > 0 ? (double)_height.Value : top - Cut;
+        if (_step == 4 && height <= 0) throw new InvalidDataException("Select a top above the base or enter a height.");
         switch (_step)
         {
             case 0: Centres(); break;
             case 4:
                 var modal = Modal(modes, _zone.Text, height, (double)_rotation.Value);
+                var ratios = NativeRatios(modes, _modal.Text);
                 ShowTable("Indicators", modal.Summary);
-                ShowTable("Modes", modal.Details);
-                _status.Text = "Values are reference comparisons only. Compare cumulative and individual totals and verify missing modal classes.";
+                ShowTable("Modes (%)", modal.Details);
+                ShowTable("ETABS ratios", ratios);
+                MassParticipation(modes);
+                _status.Text = $"{_modal.Text} • {modes.Length} modes • H {height:G6} m • Zone {_zone.Text}. " +
+                    "ETABS ratios are fractions. Rotation share = RZ / (UX + UY + RZ). " +
+                    "Preliminary global-axis comparison only. Verify principal directions, mode shapes and governing edition independently.";
                 break;
             case 5: case 11: Geometry(height, modes); break;
             case 8: case 9: Movements(modes); break;
             case 10: Shears(); break;
         }
         RecordReview(source, acquired);
+        if (_step == 4) _participation = (modes, source, _tabs.TabCount, _status.Text);
     }
 }

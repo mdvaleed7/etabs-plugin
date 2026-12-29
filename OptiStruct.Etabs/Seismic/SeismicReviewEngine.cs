@@ -5,7 +5,7 @@ namespace CSiNET8PluginExample1;
 // Read-only comparison workflow. Indian project conventions (IS 1893-1:2016,
 // IS 16700) are benchmarks, not a determination of the governing edition or amendments.
 // SI input fixtures and expected values are in SeismicReviewChecks.
-internal static class SeismicReviewEngine
+internal static partial class SeismicReviewEngine
 {
     internal static DataTable Sheet(string title, params string[] columns)
     {
@@ -18,6 +18,42 @@ internal static class SeismicReviewEngine
     {
         internal string Axis => X + Y + R <= 1e-12 ? "Other" : R > Math.Max(X, Y) ? "RZ" : X >= Y ? "X" : "Y";
         internal double? Rotation => Axis == "Other" ? null : 100 * R / (X + Y + R);
+        internal double? SumR { get; init; }
+        internal OtherMass? Other { get; init; }
+        internal string Character => Axis switch
+        {
+            "Other" => "Unclassified",
+            "RZ" => "Torsional",
+            _ when Math.Min(X, Y) / Math.Max(X, Y) > .25 =>
+                $"Skewed {Math.Atan2(Y, X) * 180 / Math.PI:F0}° ({Axis})",
+            _ => $"Translational {Axis}"
+        };
+    }
+
+    internal sealed record OtherMass(double UZ, double RX, double RY, double SumUZ, double SumRX, double SumRY);
+
+    internal static DataTable NativeRatios(Mode[] modes, string name)
+    {
+        var t = Sheet("Modal participating mass ratios • fractions", "Case", "Mode", "Period (s)",
+            "UX", "UY", "UZ", "SumUX", "SumUY", "SumUZ", "RX", "RY", "RZ", "SumRX", "SumRY", "SumRZ");
+        double z = 0, rx = 0, ry = 0;
+        foreach (var m in modes)
+        {
+            var a = m.Other ?? throw new InvalidDataException("Missing native modal components.");
+            void Verify(double part, double cumulative, ref double total)
+            {
+                total += part;
+                if (!double.IsFinite(total) || part < 0 || total > 1.000001 || !double.IsFinite(cumulative) ||
+                    cumulative < 0 || cumulative > 1.000001 || Math.Abs(total - cumulative) > 1e-7)
+                    throw new InvalidDataException($"Inconsistent native modal ratios at mode {m.Number}.");
+            }
+            Verify(a.UZ, a.SumUZ, ref z);
+            Verify(a.RX, a.SumRX, ref rx);
+            Verify(a.RY, a.SumRY, ref ry);
+            t.Rows.Add(name, m.Number, m.Period, m.X, m.Y, a.UZ, m.SumX, m.SumY, a.SumUZ,
+                a.RX, a.RY, m.R, a.SumRX, a.SumRY, m.SumR);
+        }
+        return t;
     }
 
     internal static Mode[] Modes(DataTable source, string selected)
@@ -32,57 +68,12 @@ internal static class SeismicReviewEngine
                 if (n < 1 || n != Math.Truncate(n) || Value("Period") <= 0)
                     throw new InvalidDataException("Invalid modal number or period.");
                 return new Mode(checked((int)n), Value("Period"), Fraction("UX"), Fraction("UY"),
-                    Fraction("RZ"), Fraction("SumUX"), Fraction("SumUY"));
+                    Fraction("RZ"), Fraction("SumUX"), Fraction("SumUY"))
+                    { SumR = source.Columns.Contains("SumRZ") ? Fraction("SumRZ") : null };
             }).OrderBy(m => m.Number).ToArray();
         if (modes.Length == 0 || modes.Where((m, i) => m.Number != i + 1).Any())
             throw new InvalidDataException("Choose one complete case with consecutive modes starting at 1.");
         return modes;
-    }
-
-    internal static (DataTable Summary, DataTable Details) Modal(Mode[] modes, string zone, double height, double rotation)
-    {
-        var summary = Sheet($"Modal review • zone {zone} • H {height:G6} m", "Quantity", "Value", "Reference", "Review");
-        var rows = Sheet("Participating mass", "Mode", "Period (s)", "Frequency (Hz)", "Dominant",
-            "UX (%)", "UY (%)", "RZ (%)", "Cumulative X (%)", "Cumulative Y (%)", "Rotation share (%)");
-        void Compare(string key, double? n, double limit, bool lower = true)
-        {
-            bool outside = lower ? n < limit - 1e-9 : n > limit + 1e-9;
-            summary.Rows.Add(key, n, $"{(lower ? "≥" : "≤")} {limit:G6}", !n.HasValue ? "Unavailable" :
-                outside ? "Outside reference" : "Within reference");
-        }
-        foreach (var m in modes)
-        {
-            rows.Rows.Add(m.Number, m.Period, 1 / m.Period, m.Axis, 100 * m.X, 100 * m.Y, 100 * m.R,
-                100 * m.SumX, 100 * m.SumY, m.Rotation);
-            if (m.Number <= 2) Compare($"Mode {m.Number} rotation share (%)", m.Rotation, rotation, false);
-        }
-        foreach (string axis in new[] { "X", "Y" })
-        {
-            var firstOverall = modes.Take(3).ToArray();
-            Compare($"{axis} participation in first 3 overall modes (legacy IS 1893:2016 Table 6(vii); global axes screen only) (%)",
-                firstOverall.Length != 3 ? null : 100 * firstOverall.Sum(m => axis == "X" ? m.X : m.Y), 65);
-            var first = modes.Where(m => m.Axis == axis).Take(3).ToArray();
-            summary.Rows.Add($"{axis} participation in {first.Length} of first 3 axis-dominant modes (%)",
-                first.Length == 0 ? null : 100 * first.Sum(m => axis == "X" ? m.X : m.Y), "Informational only", "Not the first-three-overall-modes criterion");
-            var cumulative = modes.Select(m => axis == "X" ? m.SumX : m.SumY).ToArray();
-            double sum = modes.Sum(m => axis == "X" ? m.X : m.Y);
-            Compare($"{axis} final cumulative mass (%)", 100 * cumulative[^1], 90);
-            if (Math.Abs(sum - cumulative[^1]) > .001 || cumulative.Zip(cumulative.Skip(1)).Any(pair => pair.First > pair.Second + .0001))
-                summary.Rows.Add($"{axis} summed individual mass (%)", 100 * sum, "Compare cumulative",
-                    "Inconsistent data or precision. Verify full case.");
-        }
-        var (x, y, torsion) = Fundamental(modes);
-        double? separation=x.HasValue&&y.HasValue?100*Math.Abs(x.Value-y.Value)/Math.Max(x.Value,y.Value):null;
-        if(zone is "IV" or "V") Compare($"Period separation (%) • zone {zone} (legacy reference, principal axes to review)",separation,10);
-        else summary.Rows.Add($"Period separation (%) • zone {zone}",separation,"Informational only","Legacy 10% reference applies to IV/V; adopted edition and principal axes to review.");
-        if (height > 50)
-        {
-            Compare("Torsional modes among first two", modes.Length < 2 ? null : modes.Take(2).Count(m => m.Axis == "RZ"), 0, false);
-            Compare("Longer fundamental period (s)", x.HasValue && y.HasValue ? Math.Max(x.Value, y.Value) : null, 8, false);
-        }
-        Compare("Torsional / shorter fundamental period", x.HasValue && y.HasValue ?
-            torsion / Math.Min(x.Value, y.Value) : null, .9, false);
-        return (summary, rows);
     }
 
     internal static (double? X, double? Y, double? R) Fundamental(Mode[] modes) =>

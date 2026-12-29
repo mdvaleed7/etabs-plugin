@@ -11,7 +11,9 @@ internal static class TallSetupNativeAudit
     private static bool Roster(int n,params Array?[] arrays)=>n>=0&&n<=100000&&arrays.All(a=>a?.Length==n);
     // Display tables round both periods and mass fractions. Always pair native
     // ratios with the signed records for the same finished case and mode.
-    internal static TallAuditMath.ModalRecord[] ReadModes(cSapModel m,string modal)
+    internal static TallAuditMath.ModalRecord[] ReadModes(cSapModel m,string modal) => ReadModeData(m, modal, out _);
+
+    private static TallAuditMath.ModalRecord[] ReadModeData(cSapModel m, string modal, out SeismicReviewEngine.OtherMass[] extra)
     {
         string path=m.GetModelFilename(true);
         var units=m.GetPresentUnits();
@@ -31,6 +33,11 @@ internal static class TallSetupNativeAudit
             ref sx,ref sy,ref sz,ref rx,ref ry,ref rz,ref srx,ref sry,ref srz),"Modal mass ratios");
         if(!Roster(count,cases,st,steps,periods,ux,uy,uz,sx,sy,sz,rx,ry,rz,srx,sry,srz))throw new InvalidDataException("Incomplete typed modal ratio array.");
         var ratios=Enumerable.Range(0,count).Select(i=>new TallAuditMath.RawMode(cases[i],st[i]??"",steps[i],periods[i],ux[i],uy[i],rz[i],sx[i],sy[i],srz[i])).ToArray();
+        // Capture the other axes before the factor call replaces the COM arrays.
+        // ExactModal validates the same case and the unique, consecutive step order.
+        extra = Enumerable.Range(0, count).Where(i => string.Equals(cases[i], modal, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(i => steps[i])
+            .Select(i => new SeismicReviewEngine.OtherMass(uz[i], rx[i], ry[i], sz[i], srx[i], sry[i])).ToArray();
         double[] mm=[],ks=[];
         Check(m.Results.ModalParticipationFactors(ref count,ref cases,ref st,ref steps,ref periods,ref ux,ref uy,ref uz,ref rx,ref ry,ref rz,ref mm,ref ks),"Signed modal participation factors");
         if(!Roster(count,cases,st,steps,periods,ux,uy,uz,rx,ry,rz,mm,ks))throw new InvalidDataException("Incomplete typed modal signed factor array.");
@@ -40,8 +47,12 @@ internal static class TallSetupNativeAudit
         return records;
     }
 
-    internal static SeismicReviewEngine.Mode[] SeismicModes(cSapModel model, string name) =>
-        ReadModes(model, name).Select(r => new SeismicReviewEngine.Mode(r.Number, r.Period, r.UX, r.UY, r.RZ, r.SumUX, r.SumUY)).ToArray();
+    internal static SeismicReviewEngine.Mode[] SeismicModes(cSapModel model, string name)
+    {
+        var records = ReadModeData(model, name, out var extra);
+        return records.Select((r, i) => new SeismicReviewEngine.Mode(r.Number, r.Period, r.UX, r.UY, r.RZ, r.SumUX, r.SumUY)
+            { SumR = r.SumRZ, Other = extra[i] }).ToArray();
+    }
 
     internal static DataTable Read(cSapModel m,string modal,IReadOnlyList<(string Case,string Axis)> responses)
     {

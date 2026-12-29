@@ -45,7 +45,13 @@ internal static partial class ScheduleExport
             }
             if (answer != DialogResult.OK) return;
         }
-        SaveFile(owner, table, inputs);
+        SaveFile(owner, table, inputs, () =>
+        {
+            var at = DateTimeOffset.Now;
+            var capture = ReportCapture.Take(table, inputs, at);
+            return NativeDocxReportWriter.Build(at, "ETABS result schedule",
+                new ReportHeader("", "", "", "", Landscape: true), items: [capture]);
+        });
     }
 }
 

@@ -106,7 +106,13 @@ namespace CSiNET8PluginExample1
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, "Group assignment"); }
             };
             var showAll = new Button { Text = "Show all members", AutoSize = true };
-            showAll.Click += (_,_) => { _onlySecondary=false; PopulateGrid(); };
+            showAll.Click += (_, _) =>
+            {
+                _onlySecondary = false;
+                _typeFilter.SelectedIndex = 0;
+                if (_storyFilter.Items.Count > 0) _storyFilter.SelectedIndex = 0;
+                PopulateGrid();
+            };
             var checkCandidates = new Button { Text = "Check visible candidates only", AutoSize = true };
             checkCandidates.Click += (_,_) => { if(!_onlySecondary){ _status.Text="Run secondary review first."; return; } foreach(DataGridViewRow row in _grid.Rows) row.Cells["Apply"].Value = row.Tag is string id && GeometricTopologyAnalyzer.IsCandidate(_secondary,id); _status.Text="Checked visible candidates in grid only; no ETABS selection changed."; };
             top.Controls.AddRange([screen, checkCandidates, showAll, group, create]);

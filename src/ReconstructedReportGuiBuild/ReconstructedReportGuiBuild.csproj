@@ -66,4 +66,9 @@
   <Compile Include="../../OptiStruct.Etabs/Seismic/NamedMassReview.cs" Link="NamedMassReview.cs"/>
   <Compile Include="../../OptiStruct.Etabs.TallBuildings/TallAuditMath.cs" Link="TallAuditMath.cs"/>
 </ItemGroup>
+<ItemGroup>
+  <Compile Include="../../OptiStruct.Etabs.DesignReport/ScheduleExport.cs" Link="ScheduleExport.cs"/>
+  <Compile Include="../../OptiStruct.Etabs.DesignReport/NativeDocxReportWriter.cs" Link="NativeDocxReportWriter.cs"/>
+  <Compile Include="../../OptiStruct.Etabs.DesignReport/ReportBranding.cs" Link="ReportBranding.cs"/>
+</ItemGroup>
 </Project>

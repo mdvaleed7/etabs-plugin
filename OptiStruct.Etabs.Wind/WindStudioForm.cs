@@ -1026,12 +1026,22 @@ internal sealed class WindStudioForm : Form
                     comboMode == WindCombinationRuleMode.Is875Clause10_4Full100 ? "IS 875 Cl. 10.4 (100%+100%)" : "Companion 80%");
             _preview = plan;
             _pushPreviewGrid.DataSource = t;
-            _btnApplyEtabs.Enabled = _model != null && !string.IsNullOrWhiteSpace(_sourceFile) && Path.IsPathFullyQualified(_sourceFile);
-            _pushLog.Text = _sourceFile == null
-                ? "Offline preview. Click 'Read Model & Periods from ETABS' in the top bar before applying wind loads."
-                : $"Target {_sourceFile}. New names only. Mode: {(applyMode == WindLoadApplicationMode.DiaphragmUserLoads ? "Native ETABS Diaphragm User Loads (with centroidal fallback & readback)" : "Equal joint share (legacy)")}. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify.";
+            if (_model == null || string.IsNullOrWhiteSpace(_sourceFile))
+            {
+                _pushLog.Text = "Offline preview. Read the saved ETABS model before applying wind loads.";
+                return;
+            }
+            _btnApplyEtabs.Enabled = EtabsLoadApplier.CanTarget(_model, _sourceFile);
+            _pushLog.Text = _btnApplyEtabs.Enabled
+                ? $"Target {_sourceFile}. New names only. Mode: {(applyMode == WindLoadApplicationMode.DiaphragmUserLoads ? "Native ETABS Diaphragm User Loads (with centroidal fallback & readback)" : "Equal joint share (legacy)")}. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify."
+                : "Preview only. Applying wind loads requires the same saved, unlocked model in kN_m_C units.";
         }
         catch (ArgumentException ex) { _pushLog.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            _btnApplyEtabs.Enabled = false;
+            _pushLog.Text = $"Preview only. Cannot verify the wind load target. {ex.Message}";
+        }
     }
 
     private void ApplyWindLoadsToEtabs()

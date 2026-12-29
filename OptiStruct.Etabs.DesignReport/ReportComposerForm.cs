@@ -79,7 +79,6 @@ internal sealed class ReportComposerForm : Form
     private readonly Button _btnClose = new() { Text = "Close", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(84, 32) };
 
     private Form? _previewWindow;
-    private WebBrowser? _browser;
     private string? _previewTempDir;
 
     public ReportComposerForm(cSapModel? model = null, string? activeModelName = null)
@@ -570,6 +569,21 @@ internal sealed class ReportComposerForm : Form
         return (roster, tables, header, modes);
     }
 
+    // MSHTML shares the ETABS UI thread. Keep large tables in the complete local file.
+    internal static string EmbeddedPreview(string html)
+    {
+        const int maxEmbeddedRows = 300;
+        if (html.AsSpan().Count("<tr>".AsSpan()) <= maxEmbeddedRows) return html;
+        int contents = html.IndexOf("<h2>Contents</h2>", StringComparison.Ordinal);
+        int first = html.IndexOf("<section id=\"item1\">", StringComparison.Ordinal);
+        if (contents < 0 || first < contents) throw new InvalidDataException("Missing report contents.");
+        string index = System.Text.RegularExpressions.Regex.Replace(
+            html[contents..first], @"<a href=""#item\d+"">|</a>", "");
+        return html[..contents] +
+            "<p class=\"note\"><strong>Contents only.</strong> Open the full report in your browser to review all tables, warnings and print options. Exports include the selected sections.</p>" +
+            index + "</body></html>";
+    }
+
     private void PreviewReport()
     {
         try
@@ -579,41 +593,50 @@ internal sealed class ReportComposerForm : Form
                 DateTimeOffset.Now, null, null, null, tables, _reportTitle.Text,
                 header, items: roster, wordCompatible: false, summaryModes: modes);
 
-            _previewTempDir ??= Path.Combine(Path.GetTempPath(), $"EtabsHelper_Preview_{Environment.ProcessId}");
-            Directory.CreateDirectory(_previewTempDir);
-            string htmlPath = Path.Combine(_previewTempDir, $"report_{DateTime.Now:HHmmss_fff}.html");
+            _previewTempDir ??= Directory.CreateTempSubdirectory("EtabsHelper_Preview_").FullName;
+            string htmlPath = Path.Combine(_previewTempDir, $"report_{Guid.NewGuid():N}.html");
             File.WriteAllText(htmlPath, html, new System.Text.UTF8Encoding(false));
-
-            if (_previewWindow == null || _previewWindow.IsDisposed)
+            string embedded = EmbeddedPreview(html);
+            bool outline = embedded != html;
+            string viewPath = htmlPath;
+            if (outline)
             {
-                _previewWindow = new Form
-                {
-                    Text = "Report Preview — ETABS Helper",
-                    Size = new Size(1040, 820),
-                    StartPosition = FormStartPosition.CenterParent
-                };
-                var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 6, 8, 6), BackColor = Color.White };
-                var bPrint = new Button { Text = "Print Preview…", AutoSize = true };
-                var bBrowser = new Button { Text = "Open in Default Browser", AutoSize = true };
-                var bDocx = new Button { Text = "Export Word (.docx)…", AutoSize = true };
-                var bPdf = new Button { Text = "Export PDF…", AutoSize = true };
-                bPrint.Click += (_, _) => { try { _browser?.ShowPrintPreviewDialog(); } catch { } };
-                bBrowser.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(htmlPath) { UseShellExecute = true }); } catch { } };
-                bDocx.Click += (_, _) => ExportDocx();
-                bPdf.Click += (_, _) => ExportPdf();
-                bar.Controls.AddRange([bPrint, bBrowser, bDocx, bPdf]);
-                _browser = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true, AllowWebBrowserDrop = false };
-                _previewWindow.Controls.AddRange([_browser, bar]);
-                _previewWindow.FormClosed += (_, _) => { _previewWindow = null; _browser = null; };
-                _previewWindow.Show(this);
-            }
-            else
-            {
-                _previewWindow.Activate();
+                viewPath = Path.ChangeExtension(htmlPath, ".contents.html");
+                File.WriteAllText(viewPath, embedded, new System.Text.UTF8Encoding(false));
             }
 
-            _browser?.Navigate(new Uri(htmlPath));
-            Log($"Opened live preview ({roster.Count} section(s), {tables.Count} model table(s), {header.PaperSize} {(header.Landscape ? "Landscape" : "Portrait")}).");
+            _previewWindow?.Close();
+            var preview = new Form
+            {
+                Text = "Report Preview — ETABS Helper",
+                Size = new Size(1040, 820),
+                StartPosition = FormStartPosition.CenterParent
+            };
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8, 6, 8, 6), BackColor = Color.White };
+            var browser = new WebBrowser { Dock = DockStyle.Fill, ScriptErrorsSuppressed = true, AllowWebBrowserDrop = false };
+            if (!outline)
+            {
+                var print = new Button { Text = "Print Preview…", AutoSize = true };
+                print.Click += (_, _) => browser.ShowPrintPreviewDialog();
+                bar.Controls.Add(print);
+            }
+            var open = new Button { Text = "Open full report in browser", AutoSize = true };
+            open.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(htmlPath) { UseShellExecute = true }); }
+                catch (Exception ex) { MessageBox.Show(preview, ex.Message, "Open report", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
+            var bDocx = new Button { Text = "Export Word (.docx)…", AutoSize = true };
+            var bPdf = new Button { Text = "Export PDF…", AutoSize = true };
+            bDocx.Click += (_, _) => ExportDocx();
+            bPdf.Click += (_, _) => ExportPdf();
+            bar.Controls.AddRange([open, bDocx, bPdf]);
+            preview.Controls.AddRange([browser, bar]);
+            preview.FormClosed += (_, _) => _previewWindow = null;
+            _previewWindow = preview;
+            preview.Show(this);
+            browser.Navigate(new Uri(viewPath));
+            Log($"Opened {(outline ? "contents preview" : "live preview")} ({roster.Count} section(s), {tables.Count} model table(s), {header.PaperSize} {(header.Landscape ? "Landscape" : "Portrait")}).");
         }
         catch (Exception ex)
         {
@@ -680,12 +703,15 @@ internal sealed class ReportComposerForm : Form
                 else
                 {
                     string fallbackDocx = Path.ChangeExtension(dlg.FileName, ".docx");
-                    File.WriteAllBytes(fallbackDocx, docxBytes);
+                    if (File.Exists(fallbackDocx))
+                        fallbackDocx = Path.ChangeExtension(dlg.FileName, $"{Guid.NewGuid():N}.docx");
+                    using (var output = new FileStream(fallbackDocx, FileMode.CreateNew, FileAccess.Write))
+                        output.Write(docxBytes);
                     Log($"PDF conversion needs Microsoft Word ({error}); saved native Word (.docx) instead: {fallbackDocx}");
                     MessageBox.Show(this,
                         $"Direct PDF conversion requires desktop Microsoft Word ({error}).\r\n\r\n" +
                         $"Saved a native Word (.docx) report instead:\r\n{fallbackDocx}\r\n\r\n" +
-                        "You can also use Preview Report → Print / Save as PDF without Word.",
+                        "You can also open the full HTML report in your browser and print to PDF.",
                         Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }

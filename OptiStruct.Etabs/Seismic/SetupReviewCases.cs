@@ -180,16 +180,21 @@ internal sealed partial class SetupReviewForm
         }
         kind.SelectedIndexChanged += (_, _) => Method();
         correctionLoad.CheckedChanged += (_, _) => Method();
-        name.SelectionChangeCommitted += (_, _) => Run(() =>
+        (cSapModel Model, string File, string Case, bool Ritz, int Min, int Max)? loaded = null;
+        void LoadSelection()
         {
-            string c = NameOf(name);
+            loaded = null;
+            if (name.SelectedItem is not string c) return;
             bool ritz = IsRitz(c);
             var limits = ReadModes(c, ritz);
             kind.SelectedIndex = ritz ? 1 : 0;
             minimum.Value = limits.Min;
             maximum.Value = limits.Max;
+            loaded = (_model, _model.GetModelFilename(), c, ritz, limits.Min, limits.Max);
             _status.Text = $"Loaded mode counts from {c}. Updating preserves the current vectors.";
-        });
+        }
+        // SelectionChangeCommitted can still expose the previous edit text.
+        name.SelectedIndexChanged += (_, _) => Run(LoadSelection);
         Method();
         NextLine();
         Command("Read modal cases", () =>
@@ -197,8 +202,12 @@ internal sealed partial class SetupReviewForm
             var t = Table("Existing modal cases", "Case", "Method", "Minimum", "Maximum", "Initial case",
                 "Starting or correction loads", "Eigen shift (Hz)", "Cutoff (Hz)", "Tolerance", "Auto shift", "Observed mass source");
             var names = CaseNames(eLoadCaseType.Modal);
+            string selected = name.Text.Trim();
+            loaded = null;
             name.Items.Clear();
             name.Items.AddRange(names);
+            if (names.Length > 0)
+                name.SelectedItem = names.FirstOrDefault(c => c.Equals(selected, StringComparison.OrdinalIgnoreCase)) ?? names[0];
             foreach (var c in names)
             {
                 bool ritz = IsRitz(c);
@@ -251,6 +260,11 @@ internal sealed partial class SetupReviewForm
             if (!update) UnusedName(c);
             else Require(IsRitz(c) == ritz, "Use the existing method or choose a new case name.");
             var previous = update ? ReadModes(c, ritz) : (0, 0);
+            if (update)
+                Require(loaded is { } source && ReferenceEquals(source.Model, _model) &&
+                    source.File == _file && source.Case == c && source.Ritz == ritz &&
+                    (source.Min, source.Max) == previous,
+                    "Read modal cases and reselect the exact case before editing its mode counts.");
             var oldVectors = update ? ReadModalVectors(c, ritz) : [];
             var oldSettings = update ? ReadEigenOptions(c, ritz) : null;
             bool setVectors = !update && (ritz || correctionLoad.Checked);
@@ -264,6 +278,11 @@ internal sealed partial class SetupReviewForm
             t.Rows.Add(c, kind.Text, update ? $"{previous.Item1} / {previous.Item2}" : "New", $"{min} / {max}",
                 update ? "Unchanged" : setVectors ? $"{string.Join(", ", starts)} at {goal}% • " +
                     (ritz ? $"{loop} cycles" : "Static correction") : "Standard Eigen");
+            if (update && previous == (min, max))
+            {
+                Present(t, $"Mode counts on {c} are unchanged. No edit staged.");
+                return;
+            }
             Present(t, update ? $"Change only mode counts on {c}." : $"Create {kind.Text} case {c}.", () =>
             {
                 var cases = _model.LoadCases;

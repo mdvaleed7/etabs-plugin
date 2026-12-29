@@ -24,6 +24,7 @@ public partial class FluentHubWindow : Window
     private string _attachedVersion = "";
     private string _lastKnownModelPath = "";
     private bool _modalOpen;
+    private bool _modelReady;
     private readonly DispatcherTimer _aliveTimer;
     private PluginCompletion? _hostCompletion;
     private bool _initializing = true;
@@ -144,24 +145,27 @@ public partial class FluentHubWindow : Window
     private void PollConnectionHealth()
     {
         if (_modalOpen || _sapModel == null) return;
-        if (EtabsInstanceDiscovery.ProbeAlive(_sapModel, out string currentPath, out string ver))
+        if (!EtabsInstanceDiscovery.ProbeAlive(_sapModel, out string currentPath, out string ver))
         {
-            if (!string.IsNullOrWhiteSpace(ver)) _attachedVersion = ver;
-            KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(34, 197, 94));
-            if (!string.Equals(currentPath, _lastKnownModelPath, StringComparison.OrdinalIgnoreCase))
-                RefreshModelTelemetry();
-        }
-        else
-        {
+            if (!_modelReady) return;
+            _modelReady = false;
             KpiConnDot.Fill = new SolidColorBrush(Color.FromRgb(239, 68, 68));
-            KpiModelLock.Text = "ETABS not answering — save & click Change model…";
+            KpiModelLock.Text = "ETABS not answering";
+            KpiInventory.Text = KpiUnits.Text = "Not verified";
+            AnalysisSummary.Text = "Results NOT CHECKED while disconnected.";
             StatusBannerTitle.Text = "ETABS connection interrupted";
-            StatusBannerMessage.Text = "The attached ETABS instance did not answer the live check. Close any open ETABS dialog, or click Change model… to reconnect.";
+            StatusBannerMessage.Text = "Close any open ETABS dialog, or click Change model… to reconnect.";
+            ApplyFilter();
+            return;
         }
+        if (!_modelReady || ver != _attachedVersion ||
+            !string.Equals(currentPath, _lastKnownModelPath, StringComparison.OrdinalIgnoreCase))
+            RefreshModelTelemetry();
     }
 
     private void RefreshModelTelemetry()
     {
+        _modelReady = false;
         if (_sapModel == null)
         {
             _lastKnownModelPath = "";
@@ -182,14 +186,13 @@ public partial class FluentHubWindow : Window
 
         try
         {
-            string fullPath = _sapModel.GetModelFilename(true) ?? "";
+            if (!EtabsInstanceDiscovery.ProbeAlive(_sapModel, out string fullPath, out _attachedVersion))
+                throw new InvalidOperationException("ETABS did not confirm its model and version. Close any open ETABS dialog or reconnect.");
             _lastKnownModelPath = fullPath;
             SessionReportStore.SelectWorkspace(SessionReportStore.ModelKey(_attachedPid, fullPath, _sapModel));
             string file = string.IsNullOrWhiteSpace(fullPath) ? "(Unsaved Model)" : Path.GetFileName(fullPath);
             string units = _sapModel.GetPresentUnits().ToString();
             bool locked = _sapModel.GetModelIsLocked();
-            string ver = ""; double verNum = 0;
-            try { if (_sapModel.GetVersion(ref ver, ref verNum) == 0 && !string.IsNullOrWhiteSpace(ver)) _attachedVersion = ver; } catch { }
 
             int? stories = null, frames = null, areas = null;
             int nStories = 0;
@@ -217,6 +220,7 @@ public partial class FluentHubWindow : Window
                 ? "Locked model. Individual tools verify requested case, output and applicable review gates; no automatic unlock."
                 : $"Live ETABS connection verified ({units}). Choose a workflow or click Change model… to switch instances.";
             Title = _attachedPid > 0 ? $"OptiStruct EtabsHelper - {file} (PID {_attachedPid})" : $"OptiStruct EtabsHelper - {file}";
+            _modelReady = true;
         }
         catch (Exception ex)
         {
@@ -480,7 +484,17 @@ public partial class FluentHubWindow : Window
         };
         openBtn.Click += (_, _) =>
         {
-            try { launch(); }
+            try
+            {
+                if (_sapModel != null)
+                {
+                    string previous = _lastKnownModelPath;
+                    PollConnectionHealth();
+                    if (!_modelReady || !string.Equals(previous, _lastKnownModelPath, StringComparison.OrdinalIgnoreCase))
+                        return;
+                }
+                launch();
+            }
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -523,7 +537,7 @@ public partial class FluentHubWindow : Window
                 .All(term => meta.Contains(term, StringComparison.OrdinalIgnoreCase));
             card.Visibility = catOk && textOk ? Visibility.Visible : Visibility.Collapsed;
             if (catOk && textOk) shown++;
-            open.IsEnabled = !needsModel || _sapModel != null;
+            open.IsEnabled = _sapModel == null ? !needsModel : _modelReady;
             open.Content = open.IsEnabled ? "Open" : "Connect model";
             System.Windows.Controls.ToolTipService.SetShowOnDisabled(open, true);
             open.ToolTip = open.IsEnabled ? "Open workflow; result validity is checked in the studio" : "Connect to an ETABS model first";

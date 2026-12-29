@@ -20,7 +20,7 @@ internal sealed class AxialShorteningStudioForm : Form
     private readonly ComboBox _cmbChart = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
     private readonly Label _banner = new() { Dock = DockStyle.Top, Height = 48, BackColor = Color.FromArgb(240, 245, 251), ForeColor = Color.FromArgb(15, 58, 108), Padding = new Padding(10, 6, 10, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
     private readonly DataGridView _resGrid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
-    private readonly WindProfileChartControl _chart = new() { Dock = DockStyle.Fill };
+    private readonly WindProfileChartControl _chart = new() { Dock = DockStyle.Fill, YAxisLabel = "Elevation (m)" };
     private readonly DataTable _inputTable = CreateStackSchema();
     private readonly DataGridView _inputGrid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = true, AllowUserToDeleteRows = true, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells };
 
@@ -91,7 +91,8 @@ internal sealed class AxialShorteningStudioForm : Form
 
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var tabRes = new TabPage("1. Shortening Results & Charts");
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 780 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+        Shown += (_, _) => split.SplitterDistance = split.ClientSize.Width * 3 / 5;
         split.Panel1.Controls.Add(_resGrid);
         split.Panel2.Controls.Add(_chart);
         tabRes.Controls.Add(split);

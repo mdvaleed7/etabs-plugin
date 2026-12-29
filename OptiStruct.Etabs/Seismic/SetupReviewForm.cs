@@ -254,12 +254,16 @@ internal sealed partial class SetupReviewForm : Form
         _grid.ReadOnly = true;
         _grid.DataSource = data;
         _status.Text = description;
+        bool locked = write != null && (_model == null || _model.GetModelIsLocked());
+        // A locked change preview is still a draft. Invalidate it when the inputs or command change.
         _write = write;
-        _apply.Enabled = write != null;
+        _apply.Enabled = write != null && !locked;
         _resetPreview.Enabled = data.Rows.Count > 0;
-        _applyHint.Text = write != null
-            ? "Preview ready — verify rows above, then click Apply preview to ETABS."
-            : "Read-only preview (Apply disabled for this view or held by validation guard above).";
+        _applyHint.Text = locked
+            ? "Read-only preview. Use an unlocked working copy and preview again."
+            : _write != null
+                ? "Preview ready — verify rows above, then click Apply preview to ETABS."
+                : "Read-only preview (Apply disabled for this view or held by validation guard above).";
         _tip.SetToolTip(_apply, _applyHint.Text);
         string? modKey = _step switch
         {
@@ -287,7 +291,7 @@ internal sealed partial class SetupReviewForm : Form
 
     private void Commit()
     {
-        if (_write == null) return;
+        if (_write == null || !_apply.Enabled) return;
         CheckSnapshot();
         if (_model.GetModelIsLocked())
             throw new InvalidOperationException("Locked model. Preserve your results and unlock a working copy in ETABS before editing.");

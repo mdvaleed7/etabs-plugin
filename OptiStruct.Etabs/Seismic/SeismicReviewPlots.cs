@@ -6,6 +6,81 @@ namespace CSiNET8PluginExample1;
 
 internal sealed partial class SeismicReviewForm
 {
+    private void MassParticipation(Mode[] modes)
+    {
+        var chart = new PictureBox { Dock = DockStyle.Fill, BackColor = Color.White,
+            AccessibleName = "Participating mass per mode and cumulative UX and UY" };
+        var page = new TabPage("Mass participation");
+        var scroll = new HScrollBar { Dock = DockStyle.Bottom, Maximum = modes.Length - 1,
+            AccessibleName = "First visible mode", SmallChange = 1 };
+        page.Controls.AddRange([chart, scroll]);
+        _tabs.TabPages.Add(page);
+        void Fit()
+        {
+            scroll.LargeChange = Math.Clamp((chart.Width - 80) / 34, 1, Math.Min(30, modes.Length));
+            scroll.Visible = scroll.LargeChange < modes.Length;
+            scroll.Value = Math.Min(scroll.Value, modes.Length - scroll.LargeChange);
+            chart.Invalidate();
+        }
+        chart.Resize += (_, _) => Fit();
+        scroll.ValueChanged += (_, _) => chart.Invalidate();
+        chart.Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            int count = scroll.LargeChange, start = scroll.Value;
+            int line = Font.Height + 5, left = 52, top = line * 2, bottom = chart.Height - line * 2;
+            if (bottom < top + line * 3 || chart.Width < 350) return;
+            float step = (chart.Width - left - 20f) / count;
+            float Y(double fraction) => bottom - (float)fraction * (bottom - top);
+            using var x = new SolidBrush(Color.FromArgb(31, 88, 171));
+            using var y = new SolidBrush(Color.FromArgb(0, 132, 112));
+            using var r = new SolidBrush(Color.FromArgb(197, 113, 16));
+            using var px = new Pen(x, 2);
+            using var py = new Pen(y, 2) { DashStyle = DashStyle.Dash };
+            using var target = new Pen(Color.Firebrick) { DashStyle = DashStyle.Dash };
+            g.DrawString($"Participating mass (%)     Modes {start + 1}–{start + count} of {modes.Length}     Final UX {modes[^1].SumX:P2}     UY {modes[^1].SumY:P2}", Font, Brushes.Black, 8, 3);
+            g.DrawString("UX", Font, x, left, line);
+            g.DrawString("UY", Font, y, left + 42, line);
+            g.DrawString("RZ", Font, r, left + 84, line);
+            g.DrawString("Lines show cumulative UX and UY. Red dashed line at 90%.", Font, Brushes.DimGray, left + 132, line);
+            for (int i = 0; i <= 100; i += 20)
+            {
+                float pos = Y(i / 100.0);
+                g.DrawLine(Pens.Gainsboro, left, pos, chart.Width - 20, pos);
+                g.DrawString($"{i}%", Font, Brushes.DimGray, 6, pos - Font.Height / 2f);
+            }
+            g.DrawLine(target, left, Y(.9), chart.Width - 20, Y(.9));
+            for (int i = 0; i < count; i++)
+            {
+                var m = modes[start + i];
+                float center = left + (i + .5f) * step, w = Math.Min(32f, step * .24f);
+                void Bar(Brush brush, int offset, double fraction) =>
+                    g.FillRectangle(brush, center + (offset - .5f) * w, Y(fraction), w, bottom - Y(fraction));
+                Bar(x, -1, m.X);
+                Bar(y, 0, m.Y);
+                Bar(r, 1, m.R);
+                string label = m.Number.ToString();
+                g.DrawString(label, Font, Brushes.DimGray, center - g.MeasureString(label, Font).Width / 2, bottom + 3);
+            }
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            for (int i = 0; i < count; i++)
+            {
+                var m = modes[start + i];
+                float center = left + (i + .5f) * step;
+                if (i > 0)
+                {
+                    var prev = modes[start + i - 1];
+                    g.DrawLine(px, center - step, Y(prev.SumX), center, Y(m.SumX));
+                    g.DrawLine(py, center - step, Y(prev.SumY), center, Y(m.SumY));
+                }
+                g.FillEllipse(x, center - 3, Y(m.SumX) - 3, 6, 6);
+                g.DrawRectangle(py, center - 3, Y(m.SumY) - 3, 6, 6);
+            }
+            g.DrawString("Mode number", Font, Brushes.DimGray, chart.Width / 2f - 38, bottom + line);
+        };
+        Fit();
+    }
+
     private enum Layer { Outline, Omitted, Solid, Arrow, Marker }
     private sealed record Stroke(double X1, double Y1, double X2, double Y2, Layer Kind = Layer.Outline,
         string Label = "");

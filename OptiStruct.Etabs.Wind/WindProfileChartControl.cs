@@ -13,7 +13,7 @@ internal sealed class WindProfileChartControl : Control
 
     private string _title = "Wind Elevation Profile";
     private string _xAxisLabel = "Value";
-    private string _yAxisLabel = "Elevation above wind base (m)";
+    internal string YAxisLabel { get; init; } = "Elevation above wind base (m)";
     private IReadOnlyList<ChartSeries> _series = [];
 
     internal WindProfileChartControl()
@@ -49,27 +49,33 @@ internal sealed class WindProfileChartControl : Control
         using var gridPen = new Pen(Color.FromArgb(228, 234, 240), 1f);
         using var axisPen = new Pen(Color.FromArgb(120, 138, 158), 1.3f);
 
-        g.DrawString(_title, titleFont, inkBrush, 12, 8);
-
-        int left = 62, top = 52, right = w - 24, bottom = h - 46;
-        int plotW = Math.Max(40, right - left);
-        int plotH = Math.Max(40, bottom - top);
-
-        // Legend row
-        float lx = left;
+        int titleHeight = (int)Math.Ceiling(g.MeasureString(_title, titleFont, w - 24).Height);
+        g.DrawString(_title, titleFont, inkBrush, new RectangleF(12, 6, w - 24, titleHeight));
+        float lx = 12, ly = titleHeight + 10, lineHeight = 0;
         foreach (var s in _series)
         {
             using var p = new Pen(s.Color, 2.5f) { DashStyle = s.Dashed ? DashStyle.Dash : DashStyle.Solid };
-            g.DrawLine(p, lx, 34, lx + 20, 34);
             string txt = s.Name;
             if (s.Points.Length > 0)
             {
                 double peak = s.Points.Max(pt => pt.XValue);
                 txt += $" (max {peak.ToString("G4", CultureInfo.InvariantCulture)})";
             }
-            g.DrawString(txt, legendFont, inkBrush, lx + 24, 27);
-            lx += TextRenderer.MeasureText(txt, legendFont).Width + 42;
+            var size = g.MeasureString(txt, legendFont, w - 48);
+            if (lx > 12 && lx + size.Width + 36 > w)
+            {
+                ly += lineHeight + 3;
+                lx = 12;
+                lineHeight = 0;
+            }
+            g.DrawLine(p, lx, ly + 8, lx + 20, ly + 8);
+            g.DrawString(txt, legendFont, inkBrush, new RectangleF(lx + 24, ly, w - lx - 36, size.Height + 1));
+            lineHeight = Math.Max(lineHeight, size.Height);
+            lx += size.Width + 40;
         }
+        int left = 62, top = (int)Math.Ceiling(ly + lineHeight) + 10, right = w - 24, bottom = h - 46;
+        if (bottom - top < 40) return;
+        int plotW = right - left, plotH = bottom - top;
 
         var allPts = _series.SelectMany(s => s.Points).Where(p => double.IsFinite(p.XValue) && double.IsFinite(p.ElevationM)).ToArray();
         if (allPts.Length == 0)
@@ -111,8 +117,8 @@ internal sealed class WindProfileChartControl : Control
         var state = g.Save();
         g.TranslateTransform(14, top + plotH / 2f);
         g.RotateTransform(-90);
-        var yTitleSz = g.MeasureString(_yAxisLabel, axisFont);
-        g.DrawString(_yAxisLabel, axisFont, inkBrush, -yTitleSz.Width / 2f, 0);
+        var yTitleSz = g.MeasureString(YAxisLabel, axisFont);
+        g.DrawString(YAxisLabel, axisFont, inkBrush, -yTitleSz.Width / 2f, 0);
         g.Restore(state);
 
         // Plot series

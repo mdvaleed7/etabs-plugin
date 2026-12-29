@@ -183,8 +183,11 @@ internal sealed class LoadStudiesForm : Form
             if (receivers.Values.Any(s => s.Length > 0))
             {
                 WindReceivers(preview, receivers, prefix.Text.Trim());
-                _apply.Enabled = true;
-                _status.Text = "Preview ready — click 'Apply X & Y Wind Patterns to ETABS' below to write and verify.";
+                _apply.Enabled = _model != null && Path.IsPathFullyQualified(_file) &&
+                    _file == _model.GetModelFilename(true) && !_model.GetModelIsLocked() && display == _model.GetPresentUnits();
+                _status.Text = _apply.Enabled
+                    ? "Preview ready. Review the joint assignments before applying wind patterns."
+                    : "Preview only. Applying requires the same saved, unlocked model and display units.";
             }
             else
             {
@@ -255,9 +258,26 @@ internal sealed class LoadStudiesForm : Form
         Dictionary<string, string> roles = new();
         bool scaledInDesign = false;
         string gravityEvidence="";
-        var confirmCode = new CheckBox { Text="Reviewed project code edition, factors and concurrency", AutoSize=true, Margin = new Padding(6, 7, 8, 2) };
-        _output.DataSourceChanged += (_,_)=>{confirmCode.Checked=false;_apply.Enabled=false;if(_output.DataSource is DataTable)_status.Text="Preview ready — review factors, check confirmation below, then click Apply combinations to ETABS.";};
-        confirmCode.CheckedChanged += (_,_)=>{_apply.Enabled=confirmCode.Checked&&_output.DataSource is DataTable;_status.Text=_apply.Enabled?"Confirmed — ready to click Apply combinations to ETABS.":"Check confirmation box after reviewing combinations to enable Apply.";};
+        var confirmCode = new CheckBox { Text = "Reviewed project code edition, factors and concurrency",
+            AutoSize = true, Margin = new Padding(6, 7, 8, 2), Enabled = false };
+        _output.DataSourceChanged += (_, _) =>
+        {
+            confirmCode.Checked = false;
+            _apply.Enabled = confirmCode.Enabled = false;
+            if (_output.DataSource is not DataTable) return;
+            confirmCode.Enabled = _model != null && Path.IsPathFullyQualified(_file) &&
+                _file == _model.GetModelFilename(true) && !_model.GetModelIsLocked();
+            _status.Text = confirmCode.Enabled
+                ? "Preview ready. Review project factors, actions and signs before confirming."
+                : "Preview only. Reopen on a saved, unlocked working copy to apply combinations.";
+        };
+        confirmCode.CheckedChanged += (_, _) =>
+        {
+            _apply.Enabled = confirmCode.Checked && confirmCode.Enabled && _output.DataSource is DataTable;
+            if (confirmCode.Enabled) _status.Text = _apply.Enabled
+                ? "Confirmed — ready to click Apply combinations to ETABS."
+                : "Check confirmation box after reviewing combinations to enable Apply.";
+        };
         DataTable Preview(DataTable matrix, bool includeScaled)
         {
             gravityEvidence=GravityRoleEvidence(roles,GravityInventory.Cases(_model));

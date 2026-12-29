@@ -97,26 +97,32 @@ internal static class LoadStudies
         {
             var axes = "XYZ".Select(c => For($"{group} {c}")).ToArray();
             var active = Enumerable.Range(0, 3).Where(i => axes[i].Length > 0).ToArray();
-            foreach (int primary in active)
+            void GenerateSubset(int[] subset)
             {
-                int[] subset = orthogonal ? active : [primary];
-                var terms = new (string, double, int)[subset.Length];
+                var terms = new (string Case, double Sign, int Axis)[subset.Length];
                 void Expand(int index)
                 {
-                    if (index == terms.Length) { Lateral(terms); return; }
+                    if (index == terms.Length)
+                    {
+                        // Number all primary directions for a signed case set before changing signs.
+                        foreach (int primary in subset)
+                            Lateral(terms.Select(t => (t.Case, t.Sign * (primary == t.Axis ? 1 : .3), t.Axis)).ToArray());
+                        return;
+                    }
                     int axis = subset[index];
                     foreach (string name in axes[axis])
                     {
-                        double factor = primary == axis ? 1 : .3;
-                        terms[index] = (name, factor, axis);
+                        terms[index] = (name, 1, axis);
                         Expand(index + 1);
                         if (group == "Spectrum") continue;
-                        terms[index] = (name, -factor, axis);
+                        terms[index] = (name, -1, axis);
                         Expand(index + 1);
                     }
                 }
                 Expand(0);
             }
+            if (orthogonal) GenerateSubset(active);
+            else foreach (int axis in active) GenerateSubset([axis]);
         }
         if (rows.Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != rows.Count)
             throw new ArgumentException("Number ranges overlap. Increase the starting values.");

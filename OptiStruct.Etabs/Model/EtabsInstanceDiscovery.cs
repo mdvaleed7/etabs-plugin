@@ -269,11 +269,8 @@ internal static class EtabsInstanceDiscovery
                     errOut = "ETABS answered but no model is open";
                     return;
                 }
-                pathOut = sap.GetModelFilename(true) ?? "";
-                string v = "";
-                double vn = 0;
-                if (sap.GetVersion(ref v, ref vn) == 0 && !string.IsNullOrWhiteSpace(v))
-                    verOut = v;
+                if (!ProbeAlive(sap, out pathOut, out verOut))
+                    errOut = "ETABS did not confirm its model and version.";
             }
             catch (Exception ex)
             {
@@ -308,8 +305,7 @@ internal static class EtabsInstanceDiscovery
     internal static void VerifySelection(RunningEtabsTarget target, int processId, string modelPath)
     {
         if (!target.IsAvailable || target.Pid != processId ||
-            (!string.IsNullOrWhiteSpace(target.ModelPath) &&
-             !string.Equals(target.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase)))
+            !string.Equals(target.ModelPath, modelPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The selected ETABS instance or model changed. Refresh the list and select it again.");
     }
 
@@ -382,16 +378,19 @@ internal static class EtabsInstanceDiscovery
                 "\r\n\r\n• Ensure ETABS has a model open with no modal dialog blocking it.\r\n" +
                 "• Run EtabsHelper and ETABS with the same elevation (both normal or both Administrator).");
 
-        var model = app.SapModel
-            ?? throw new InvalidOperationException($"ETABS PID {pid} answered, but no model is currently open.");
-
-        string modelPath = "";
-        try { modelPath = model.GetModelFilename(true) ?? ""; } catch { }
-        string version = "";
-        double verNum = 0;
-        try { _ = model.GetVersion(ref version, ref verNum); } catch { }
-
-        return new AttachedEtabsConnection(app, model, pid, version, modelPath);
+        try
+        {
+            var model = app.SapModel
+                ?? throw new InvalidOperationException($"ETABS PID {pid} answered, but no model is currently open.");
+            if (!ProbeAlive(model, out string modelPath, out string version))
+                throw new InvalidOperationException($"ETABS PID {pid} did not confirm its model and version. Refresh the list and retry.");
+            return new AttachedEtabsConnection(app, model, pid, version, modelPath);
+        }
+        catch
+        {
+            if (Marshal.IsComObject(app)) Marshal.ReleaseComObject(app);
+            throw;
+        }
     }
 
     internal static bool ProbeAlive(cSapModel? model, out string modelPath, out string version)
@@ -401,9 +400,13 @@ internal static class EtabsInstanceDiscovery
         if (model == null) return false;
         try
         {
-            modelPath = model.GetModelFilename(true) ?? "";
+            string path = model.GetModelFilename(true) ?? "";
+            string reported = "";
             double vNum = 0;
-            _ = model.GetVersion(ref version, ref vNum);
+            if (model.GetVersion(ref reported, ref vNum) != 0 || string.IsNullOrWhiteSpace(reported))
+                return false;
+            modelPath = path;
+            version = reported;
             return true;
         }
         catch
@@ -417,7 +420,7 @@ internal static class EtabsInstanceDiscovery
         try
         {
             using var current = Process.GetCurrentProcess();
-            return current.ProcessName.StartsWith("ETABS", StringComparison.OrdinalIgnoreCase);
+            return current.ProcessName.Equals("ETABS", StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; }
     }

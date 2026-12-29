@@ -6,7 +6,7 @@ namespace CSiNET8PluginExample1;
 
 internal static partial class ScheduleExport
 {
-    private static void SaveFile(IWin32Window owner, DataTable table, DataTable? inputs)
+    private static void SaveFile(IWin32Window owner, DataTable table, DataTable? inputs, Func<byte[]> buildDocx)
     {
         using var dialog = new SaveFileDialog
         {
@@ -21,17 +21,27 @@ internal static partial class ScheduleExport
             string ext = dialog.FilterIndex switch { 2 => ".html", 3 => ".dxf", 4 => ".docx", 5 => ".pdf", 6 => ".csv", _ => ".xlsx" };
             if (!Path.GetExtension(dialog.FileName).Equals(ext, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Use the {ext} extension for the selected format.");
+            if (ext is ".docx" or ".pdf")
+            {
+                // Word's HTML import can ignore landscape orientation and crop the last columns.
+                string file = Path.Combine(Path.GetDirectoryName(dialog.FileName)!, $"{Guid.NewGuid():N}.docx");
+                var bytes = buildDocx();
+                var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write);
+                try
+                {
+                    using (output) output.Write(bytes);
+                    if (ext == ".docx") File.Move(file, dialog.FileName, overwrite: true);
+                    else if (!WordReportExporter.TryConvertDocxToPdf(file, dialog.FileName, out var error))
+                        throw new IOException($"PDF export failed. {error} Choose Word to save a DOCX without conversion.");
+                }
+                finally { File.Delete(file); }
+                return;
+            }
+
             string title = string.IsNullOrWhiteSpace(table.TableName) ? "Member schedule" : table.TableName;
             var rows = Rows(table);
             if (rows.Length < 2 || rows[0].Length == 0)
                 throw new InvalidOperationException("Add schedule data before exporting.");
-            if (ext is ".docx" or ".pdf")
-            {
-                using var html = new StringWriter(CultureInfo.InvariantCulture);
-                WriteStandaloneReport(html, table, inputs, false);
-                WordReportExporter.Save(dialog.FileName, html.ToString());
-                return;
-            }
 
             string temp = Path.Combine(Path.GetDirectoryName(dialog.FileName)!, Path.GetRandomFileName());
             try

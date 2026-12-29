@@ -15,10 +15,13 @@ public sealed class EtabsLoadApplier
         _log = log;
     }
 
+    internal static bool CanTarget(cSapModel model, string file) =>
+        Path.IsPathFullyQualified(file) && file == model.GetModelFilename(true) &&
+        !model.GetModelIsLocked() && model.GetPresentUnits() == eUnits.kN_m_C;
+
     private void CheckTarget(string file)
     {
-        if (!Path.IsPathFullyQualified(file) || file != _sapModel.GetModelFilename(true) ||
-            _sapModel.GetModelIsLocked() || _sapModel.GetPresentUnits() != eUnits.kN_m_C)
+        if (!CanTarget(_sapModel, file))
             throw new InvalidOperationException("Use the same saved, unlocked model in kN_m_C units.");
     }
 

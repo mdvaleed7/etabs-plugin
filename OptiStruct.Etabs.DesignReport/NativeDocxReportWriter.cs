@@ -100,7 +100,7 @@ internal static class NativeDocxReportWriter
             AddMeta("Checked by", header.CheckedBy);
             AddMeta("Approved by", header.ApprovedBy);
             if (header.Decimals is int dp)
-                AddMeta("Number format", $"Captured numeric results shown to {dp} decimal place(s){(header.TrimZeros ? " (trailing zeros dropped)" : "")}; small nonzero values & SHA-256 digests remain exact.");
+                AddMeta("Number format", $"Typed numeric columns use {dp} decimal place(s){(header.TrimZeros ? " (trailing zeros dropped)" : "")}. Captured text, mixed columns, values that would round to zero and digests retain their original precision.");
             if (metaRows.Count > 0)
                 body.Append(BuildTable(["Field", "Details"], metaRows, contentWidthDxa, [32, 68]));
         }
@@ -134,7 +134,43 @@ internal static class NativeDocxReportWriter
             string[] headers = rows[0];
             var dataRows = rows.Skip(1).ToList();
             bool[] rightAlign = DetectNumericColumns(headers.Length, dataRows);
-            body.Append(BuildTable(headers, dataRows, contentWidthDxa, null, rightAlign));
+            // Size to the actual text at 8.5 pt, allowing long prose to wrap.
+            // Split wide schedules horizontally without rounding or dropping data.
+            int[] widths = headers.Select((header, i) =>
+            {
+                int word = header.Split(' ').Max(s => s.Length);
+                int value = dataRows.Select(r => i < r.Length ? r[i].Length : 0).DefaultIfEmpty().Max();
+                return Math.Clamp(220 + Math.Max(110 * word, (rightAlign[i] ? 100 : 118) * value), 650, 2700);
+            }).ToArray();
+            if (widths.Sum() <= contentWidthDxa)
+            {
+                body.Append(BuildTable(headers, dataRows, contentWidthDxa, widths, rightAlign));
+                return;
+            }
+
+            // Repeat an identifier and the original row number on every continuation.
+            const int rowWidth = 650;
+            int keys = headers is ["Scope", "Name", ..] or ["Case", "Mode", ..] ? 2 : 1;
+            int[] rowNumbers = dataRows.Select((row, i) => omitted == 0 ? i + 1 : Array.IndexOf(rawRows, row)).ToArray();
+            int part = 0;
+            for (int start = keys; start < headers.Length;)
+            {
+                var columns = Enumerable.Range(0, keys).ToList();
+                int remaining = contentWidthDxa - rowWidth - widths.Take(keys).Sum();
+                do
+                {
+                    remaining -= widths[start];
+                    columns.Add(start++);
+                } while (start < headers.Length && widths[start] <= remaining);
+
+                string[] Project(string[] row, string label) =>
+                    [label, .. columns.Select(c => c < row.Length ? row[c] : "")];
+                body.Append(Paragraph($"{caption} • Part {++part}", bold: true, color: Navy, keepNext: true));
+                body.Append(BuildTable(Project(headers, "Row"),
+                    dataRows.Select((r, i) => Project(r, rowNumbers[i].ToString(CultureInfo.InvariantCulture))).ToList(),
+                    contentWidthDxa, [rowWidth, .. columns.Select(c => widths[c])],
+                    [true, .. columns.Select(c => rightAlign[c])]));
+            }
         }
 
         // 2. Roster items (captures + drawings)
@@ -272,7 +308,7 @@ internal static class NativeDocxReportWriter
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (string.IsNullOrWhiteSpace(headerText)) headerText = safeTitle;
 
-        string footerLeft = $"OptiStruct ETABS Helper  |  {safeTitle}  |  NOT FOR CONSTRUCTION";
+        string footerLeft = "OptiStruct ETABS Helper  |  NOT FOR CONSTRUCTION";
 
         return BuildZipPackage(body.ToString(), media, wDxa, hDxa, landscape, headerText, footerLeft, headerLogoRel, headerLogoW, headerLogoH);
     }
