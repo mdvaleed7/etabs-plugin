@@ -193,6 +193,8 @@ public sealed class EtabsLoadApplier
                     {
                         double force = pattern.Force(row);
                         if (force == 0) continue;
+                        if (row.DiaphragmShares is { Count: >= 2 })
+                            throw new InvalidOperationException($"{row.StoryName} has separate diaphragms and ETABS did not accept User Loads. One joint cannot carry them all.");
                         var info = storyDiaphragms[row.StoryName];
                         if (string.IsNullOrWhiteSpace(info.CentroidJoint))
                             throw new InvalidOperationException($"No centroidal receiving joint found on {row.StoryName}.");

@@ -141,6 +141,18 @@ internal static class ApplyUiChecks
             Must(loadBtn.Width > 60 && jsonBtn.Enabled && csvBtn.Enabled, "FoundationHandoffForm benchmark & export buttons enabled");
         }
 
+        // Floors with two towers keep both diaphragms, unless the user names one; edited widths must not be ignored.
+        var towers = new Dictionary<string, (string, double, double, EtabsWindAutomation.WindDiaphragmPart[])>
+        {
+            ["L9"] = ("A + B", 18, 26, [new("A", 0, 18, 0, 12, 9, 6), new("B", 0, 18, 20, 26, 9, 23)])
+        };
+        Must(WindStudioForm.SeparateDiaphragms(towers, "L9", "A + B", 18, 26)?.Length == 2, "Wind keeps two separate diaphragms");
+        Must(WindStudioForm.SeparateDiaphragms(towers, "L9", "A", 18, 26) == null &&
+             WindStudioForm.SeparateDiaphragms(towers, "L1", "A + B", 18, 26) == null, "Wind uses one diaphragm when one is named");
+        bool refused = false;
+        try { WindStudioForm.SeparateDiaphragms(towers, "L9", "A + B", 20, 26); } catch (InvalidDataException) { refused = true; }
+        Must(refused, "Wind refuses edited widths on a two-diaphragm floor");
+
         Console.WriteLine($"Passed {checks} GUI Apply-button visibility & anti-clipping checks.");
         return 0;
     }

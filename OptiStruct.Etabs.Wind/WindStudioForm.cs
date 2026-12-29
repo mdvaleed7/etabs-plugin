@@ -531,6 +531,51 @@ internal sealed class WindStudioForm : Form
     // -------------------------------------------------------------------------
     // Calculation & Visualization Binding
     // -------------------------------------------------------------------------
+    // Floors read from ETABS with two or more separate diaphragms, e.g. twin towers above a podium.
+    private readonly Dictionary<string, (string Label, double Lx, double Ly, WindDiaphragmPart[] Parts)> _parts = new(StringComparer.OrdinalIgnoreCase);
+
+    internal static WindDiaphragmPart[]? SeparateDiaphragms(
+        IReadOnlyDictionary<string, (string Label, double Lx, double Ly, WindDiaphragmPart[] Parts)> read,
+        string story, string diaphragm, double widthX, double widthY)
+    {
+        if (!read.TryGetValue(story, out var p) || p.Label != diaphragm) return null; // renamed by the user: one diaphragm
+        if (Math.Abs(p.Lx - widthX) > .001 || Math.Abs(p.Ly - widthY) > .001)
+            throw new InvalidDataException($"{story} has separate diaphragms ({p.Label}), each with its own width. Read ETABS again, or enter one diaphragm name to use the typed widths.");
+        return p.Parts;
+    }
+
+    private WindDiaphragmPart[] ReadDiaphragmParts(string story, double toM)
+    {
+        int count = 0;
+        string[] areas = [];
+        if (_model!.AreaObj.GetNameListOnStory(story, ref count, ref areas) != 0 || count == 0 || areas?.Length != count) return [];
+        var corners = new Dictionary<string, List<(double X, double Y)>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string id in areas)
+        {
+            string name = "";
+            if (_model.AreaObj.GetDiaphragm(id, ref name) != 0 || string.IsNullOrWhiteSpace(name) ||
+                name.Equals("None", StringComparison.OrdinalIgnoreCase)) continue;
+            int n = 0;
+            string[] points = [];
+            if (_model.AreaObj.GetPoints(id, ref n, ref points) != 0 || n < 3 || points?.Length != n)
+                throw new InvalidDataException($"Cannot read the outline of slab {id} on {story}.");
+            if (!corners.TryGetValue(name, out var list)) corners[name] = list = [];
+            foreach (string p in points)
+            {
+                double x = 0, y = 0, z = 0;
+                if (_model.PointObj.GetCoordCartesian(p, ref x, ref y, ref z, "Global") != 0)
+                    throw new InvalidDataException($"Cannot read joint {p} on {story}.");
+                list.Add((x * toM, y * toM));
+            }
+        }
+        return corners.OrderBy(c => c.Key, StringComparer.OrdinalIgnoreCase).Select(c =>
+        {
+            double x1 = c.Value.Min(p => p.X), x2 = c.Value.Max(p => p.X), y1 = c.Value.Min(p => p.Y), y2 = c.Value.Max(p => p.Y);
+            // ponytail: load acts at the middle of each diaphragm's outline, the centre of its exposed face
+            return new WindDiaphragmPart(c.Key, x1, x2, y1, y2, (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) * (y2 - y1));
+        }).ToArray();
+    }
+
     private WindStudioInput BuildInput()
     {
         if (!_rpGrid.EndEdit() || !_storyGrid.EndEdit()) throw new InvalidDataException("Finish editing the input grids.");
@@ -559,12 +604,15 @@ internal sealed class WindStudioForm : Form
             if (r.RowState == DataRowState.Deleted) continue;
             string name = Convert.ToString(r["Story"])?.Trim() ?? "";
             if (string.IsNullOrEmpty(name)) continue;
+            string diaphragm = Convert.ToString(r["Diaphragm"])?.Trim() ?? "";
+            double wx = Math.Max(1.0, ToDouble(r["Width X (m)"], 30)), wy = Math.Max(1.0, ToDouble(r["Width Y (m)"], 24));
+            WindDiaphragmPart[]? parts = SeparateDiaphragms(_parts, name, diaphragm, wx, wy);
             stories.Add(new WindStudioStoryInput(
                 name,
                 ToDouble(r["Elevation (m)"], 0),
                 ToDouble(r["Height (m)"], 3.2),
-                Math.Max(1.0, ToDouble(r["Width X (m)"], 30)),
-                Math.Max(1.0, ToDouble(r["Width Y (m)"], 24)),
+                wx,
+                wy,
                 ToDouble(r["Mass (t)"], 0),
                 ToBool(r["Apply"], true),
                 ToNullableDouble(r["Cf X Ovr"]),
@@ -572,7 +620,7 @@ internal sealed class WindStudioForm : Form
                 ToNullableInt(r["TC X Ovr"]),
                 ToNullableInt(r["TC Y Ovr"]),
                 Math.Max(0.0, ToDouble(r["Slab Area (m²)"], 0)),
-                Convert.ToString(r["Diaphragm"])?.Trim()));
+                diaphragm, parts));
         }
 
         return new WindStudioInput
@@ -876,6 +924,7 @@ internal sealed class WindStudioForm : Form
             }
 
             _storyTable.Rows.Clear();
+            _parts.Clear();
             for (int i = 0; i < floors.Length; i++)
             {
                 double hi = 0;
@@ -889,26 +938,9 @@ internal sealed class WindStudioForm : Form
                 if (lx < 1 || ly < 1)
                     throw new InvalidDataException($"Cannot infer a width of at least 1 m in both directions at {floors[i].Name}.");
                 double massT = storyMassTonnes.GetValueOrDefault(floors[i].Name, 0.0);
-                // Best-effort read of primary floor diaphragm on this storey (read-only)
-                string diaph = "";
-                try
-                {
-                    int aCount = 0;
-                    string[] aNames = [];
-                    if (_model.AreaObj.GetNameListOnStory(floors[i].Name, ref aCount, ref aNames) == 0 && aNames != null)
-                    {
-                        var dCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                        foreach (string aid in aNames)
-                        {
-                            string dName = "";
-                            if (_model.AreaObj.GetDiaphragm(aid, ref dName) == 0 &&
-                                !string.IsNullOrWhiteSpace(dName) && !dName.Equals("None", StringComparison.OrdinalIgnoreCase))
-                                dCounts[dName] = dCounts.GetValueOrDefault(dName) + 1;
-                        }
-                        diaph = dCounts.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? "";
-                    }
-                }
-                catch { }
+                var parts = ReadDiaphragmParts(floors[i].Name, toM);
+                string diaph = string.Join(" + ", parts.Select(p => p.DiaphragmName));
+                if (parts.Length > 1) _parts[floors[i].Name] = (diaph, Math.Round(lx, 2), Math.Round(ly, 2), parts);
                 _storyTable.Rows.Add(floors[i].Name, Math.Round(floors[i].ElevationM, 3), Math.Round(heightM, 3),
                     Math.Round(lx, 2), Math.Round(ly, 2), Math.Round(lx * ly, 1), diaph, massT > 0 ? massT : DBNull.Value, true, DBNull.Value, DBNull.Value, DBNull.Value, DBNull.Value);
             }
@@ -1144,6 +1176,9 @@ internal sealed class WindStudioForm : Form
             _numSvcTx.Value = (decimal)Math.Clamp(inp.ServiceTxSec, 0.05, 20);
             _numSvcTy.Value = (decimal)Math.Clamp(inp.ServiceTySec, 0.05, 20);
             _storyTable.Rows.Clear();
+            _parts.Clear();
+            foreach (var s in inp.Stories.Where(s => s.DiaphragmParts is { Count: > 1 }))
+                _parts[s.Name] = (s.DiaphragmName ?? "", s.WidthXM, s.WidthYM, s.DiaphragmParts!.ToArray());
             foreach (var s in inp.Stories)
                 _storyTable.Rows.Add(s.Name, s.ElevationM, s.StoryHeightM, s.WidthXM, s.WidthYM,
                     s.SlabAreaM2 > 0 ? s.SlabAreaM2 : Math.Round(s.WidthXM * s.WidthYM, 1), s.DiaphragmName ?? "",
@@ -1198,6 +1233,7 @@ internal sealed class WindStudioForm : Form
             _rpTable.Rows.Add(rp.Enabled, rp.Years, rp.Purpose, rp.DampingBeta, rp.UseServicePeriods, DBNull.Value);
 
         _storyTable.Rows.Clear();
+        _parts.Clear();
         double elev = 0;
         for (int i = 1; i <= 30; i++)
         {

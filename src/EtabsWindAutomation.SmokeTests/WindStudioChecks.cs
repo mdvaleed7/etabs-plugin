@@ -257,6 +257,18 @@ internal static class WindStudioChecks
                Math.Abs(topTwin.DiaphragmShares.Sum(s => s.AcrossShare) - 1.0) < 1e-12,
                $"Multi-diaphragm twin-tower shares/breadth check failed: b={topTwin.NormalBreadthB_M}");
 
+        // One storey without a mass, or two storeys with one name: acceleration must be NOT CHECKED, never a pass.
+        var noMass = podiumTowerStories.ToArray();
+        noMass[12] = noMass[12] with { MassTonnes = 0 };
+        var sameName = podiumTowerStories.ToArray();
+        sameName[12] = sameName[12] with { Name = sameName[11].Name };
+        foreach (var bad in new[] { noMass, sameName })
+        {
+            var rep = Is875WindStudioEngine.Evaluate(basePodiumIn with { Stories = bad });
+            Verify(rep.ReturnPeriodResults.All(r => !r.X.HasMassData && !r.X.AccelPassed && !r.Y.HasMassData && !r.Y.AccelPassed) &&
+                   Is875WindStudioEngine.BuildHtmlReport(rep).Contains("NOT CHECKED"), "Incomplete storey mass must report acceleration NOT CHECKED");
+        }
+
         // IS 875 Cl. 10.4 Full 100% (4 quadrants per dir = 8 wind combos) + IS 456 ULS gravity combos (3 per quadrant = 24 gravity combos -> 32 total)
         var cl104Plan = zonedRep.ReturnPeriodResults[0].Plan("DW50", true, WindCombinationRuleMode.Is875Clause10_4Full100, includeIs456GravityCombos: true, ["DEAD"], ["LIVE"]);
         Verify(cl104Plan.Patterns.Length == 8 && cl104Plan.Combinations.Length == 32 &&
