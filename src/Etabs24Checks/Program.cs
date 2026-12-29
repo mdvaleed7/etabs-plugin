@@ -17,6 +17,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if(args.Length > 0 && args[0] == "--autoverify-live") return AutoVerifyLiveChecks.Run(args);
         if(args is ["--typed-offline"]) return TallTypedChecks.Run();
         if(args is ["--structdesk-offline"]) return StructDeskChecks.Run();
         if(args is ["--hub-offline"]) return HubNavigationChecks.Run();
