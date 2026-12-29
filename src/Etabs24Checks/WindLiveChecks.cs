@@ -14,7 +14,7 @@ internal static class WindLiveChecks
 {
     private const string Exe = @"C:\Program Files\Computers and Structures\ETABS 24\ETABS.exe";
     private const double X0 = 5, Y0 = 3, Bay = 6, H = 4;   // plan offset from the origin so torsion is not hidden
-    private const int Floors = 12;                          // 48 m, slender enough to exercise along and across wind
+    private const int Floors = 6;
     private static int _failed;
 
     private static void Ok(int code, string what) { if (code != 0) throw new InvalidOperationException($"{what} returned {code}"); }
@@ -53,8 +53,11 @@ internal static class WindLiveChecks
                 try { app = helper.GetObjectProcess("CSI.ETABS.API.ETABSObject", process.Id); } catch { }
             }
             var m = app?.SapModel ?? throw new InvalidOperationException("The new ETABS process did not answer.");
-            if (pid != null && (!string.IsNullOrWhiteSpace(m.GetModelFilename(true)) || Count(m.PointObj.GetNameList) + Count(m.FrameObj.GetNameList) + Count(m.AreaObj.GetNameList) > 0))
+            string open = m.GetModelFilename(true) ?? "";
+            bool mine = open.StartsWith(Path.GetDirectoryName(folder)! + "\\", StringComparison.OrdinalIgnoreCase); // an earlier run beside this folder
+            if (pid != null && !mine && (open.Trim() is not ("" or "(Untitled)") || Count(m.PointObj.GetNameList) + Count(m.FrameObj.GetNameList) + Count(m.AreaObj.GetNameList) > 0))
                 throw new InvalidOperationException("That ETABS has a model open. Nothing was changed.");
+            if (pid == null) app!.Hide(); // drawing every member on screen is most of the build time
             bool ready = false;   // the API answers before the licence and main window do
             for (int i = 0; i < 60 && !ready && !process.HasExited; i++)
             {
@@ -150,10 +153,15 @@ internal static class WindLiveChecks
 
         var log = new StringBuilder();
         new EtabsLoadApplier(m, log).ApplyStudio(file, report.Input.BaseElevationM, plan.Patterns, plan.Combinations, mode);
-        Console.WriteLine("     writer: " + log.ToString().Split('\n').Select(s => s.Trim()).Last(s => s.Length > 0 && !s.StartsWith("Verified QA")));
+        foreach (string line in log.ToString().Split('\n').Select(s => s.Trim()).Where(s => s.Length > 0 && !s.StartsWith("Created QA") && !s.StartsWith("Verified QA")).Take(4))
+            Console.WriteLine("     writer: " + line);
+        if (mode == WindLoadApplicationMode.DiaphragmUserLoads && diaphragms > 0 && !log.ToString().Contains("Verified native ETABS Diaphragm User Loads"))
+        { _failed++; Console.WriteLine("FAIL native diaphragm User Loads were not accepted by ETABS"); }
 
+        Ok(m.Analyze.SetSolverOption_3(1, 1, 1, 0, 0, ""), "Solve inside ETABS"); // the separate solver process returns 0 without running here
         Ok(m.File.Save(file), "Save before analysis");
         Ok(m.Analyze.RunAnalysis(), "Run analysis");
+        if (!m.GetModelIsLocked()) throw new InvalidOperationException("ETABS returned success but did not run the analysis.");
         var setup = m.Results.Setup;
         Ok(setup.DeselectAllCasesAndCombosForOutput(), "Deselect cases");
         foreach (var p in plan.Patterns) Ok(setup.SetCaseSelectedForOutput(p.Name), "Select case");

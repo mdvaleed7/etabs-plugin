@@ -13,7 +13,7 @@ Create a dedicated disposable unlocked copy of a 3-storey + 10-storey benchmark 
 2. **Live Model-Writing Apply & Readback Pass:** Click **Apply** inside ETABS 24 on the disposable copy for:
    - `MemberSelectionReleasesForm` (add & clear M2/M3 releases + verify via `etabs_get_table_data`)
    - `SetupReviewModifiers` (`ACI 318 ULS` and reviewed `IS CustomBasis` + verify via `FrameObj.GetModifiers`)
-   - `WindStudioForm` (`Apply Previewed Wind Loads to ETABS…` + verify `PointObj.GetLoadForce` readback)
+   - `WindStudioForm`: writer done with `Etabs24Checks.exe --wind-live <new folder> [PID]`; semi-rigid diaphragms and setbacks remain
    - `LoadStudiesForm` (Load Combinations + Static Wind)
    - `NamedMassSourceForm`, `SeismicWriteForm`, `NativeSeismicForm`, `EccentricityWriteForm`
 3. **Live CSI SAFE 22 Handoff Pass:** Open CSI SAFE 22 (`SAFE.exe`), import the JSON/CSV exported from `FoundationHandoffForm` via Foundation Designer / `csi-safe` MCP, and verify support coordinates, reactions, and bearing/punching outputs.

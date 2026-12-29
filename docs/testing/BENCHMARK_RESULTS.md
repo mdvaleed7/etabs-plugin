@@ -68,3 +68,17 @@
 | **Live Model-Write Round Trips (Apply buttons)** | Not executed on user's locked read-only model (`building-02.mcp-copy.EDB`) | — | Requires dedicated unlocked disposable `.EDB` copy | **VALIDATION PENDING** |
 | **Native ETABS Tools-Menu Interactive Launch** | `cPlugin.Main` & `Info` compiled + STA/callback tested | — | Requires interactive ETABS 24 Tools-menu registration test | **VALIDATION PENDING** |
 | **Live CSI SAFE 22 Handoff Import** | `SAFEv1.dll` reflection verified; SAFE 22 installed (`SAFE.exe`), currently disconnected | `safe_get_status`: `connected=false` | Requires live SAFE 22 session with disposable `.FDB` | **VALIDATION PENDING** |
+
+## 5. Live wind write and solve, ETABS 24.0.0 (29 Dec 2026)
+
+`Etabs24Checks.exe --wind-live` built scratch models (six 4 m storeys, 6 m bays), read them through `WindStudioForm`, wrote eight patterns and eight Cl. 10.4 combinations with `EtabsLoadApplier.ApplyStudio`, solved, and compared base shear, overturning, torsion about the origin, combinations and every storey shear. Tolerance 0.1%.
+
+| Model | Loads written as | Wind X along: calculated / ETABS (kN) | Overturning (kNm) |
+|---|---|---|---|
+| One 18 x 12 m block, rigid diaphragm | Diaphragm User Loads | 385.43 / 385.43 | 5468.90 / 5468.88 |
+| Same block | Equal joint loads | 385.43 / 385.43 | 5468.90 / 5468.90 |
+| Two blocks, 8 m gap, separate diaphragms | Diaphragm User Loads, split by block | 547.59 / 547.60 | 7758.25 / 7758.26 |
+
+Two faults were found and corrected. The writer looked for an Auto Load column that ETABS 24 does not have, so native diaphragm loads always fell back to one joint per storey. Two separate diaphragms on a storey were treated as one. The solver had to run inside the ETABS process: with the separate process, `RunAnalysis` returned 0 on this PC without solving.
+
+This checks that ETABS receives the calculated loads. It does not verify the IS 875 calculation itself; see the offline wind checks.

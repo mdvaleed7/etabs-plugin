@@ -88,6 +88,12 @@ dotnet run --project .\src\ReconstructedFloorChecks\ReconstructedFloorChecks.csp
 dotnet run --project .\src\ReconstructedReportChecks\ReconstructedReportChecks.csproj -c Release
 ```
 
+Live wind check (needs an ETABS 24 licence; builds, solves and compares scratch models only). Give a folder that does not exist yet, and optionally the process ID of an ETABS with no model open:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --wind-live C:\Temp\wind-check
+```
+
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
 
 ## Documentation Index

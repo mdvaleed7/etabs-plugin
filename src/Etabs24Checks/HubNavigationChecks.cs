@@ -48,6 +48,10 @@ internal static class HubNavigationChecks
             hub.TxtSearch.Text = "";
             Select("Advanced"); Must(Cards().Length == 10, "ten advanced tools (including IS 16700 stability & backstay)");
             Select("Reports"); Must(Cards().Length == 2, "reports plus worksheets");
+            hub.SelectCategory(FluentHubWindow.AllWorkflows);
+            Must(Cards().Length == all.Length && hub.SearchLabel.Text == "Search all workflows", "Ctrl+K lists every workflow");
+            hub.TxtSearch.Text = "SAFE handoff";
+            Must(Cards().Length == 1 && Name(Cards()[0]).Contains("Foundation"), "search across all sections finds SAFE handoff");
             Select("Home"); Must(Cards().Length == 0 && hub.HomeDashboard.Visibility == Visibility.Visible, "return Home hides all route cards");
             Select("Seismic");
             var content = (FrameworkElement)hub.Content;

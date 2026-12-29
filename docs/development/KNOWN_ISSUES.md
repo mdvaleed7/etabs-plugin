@@ -7,10 +7,10 @@ All items below are explicitly tracked with honest statuses (`VALIDATION PENDING
    - `SetupReviewModifiers` (`PropFrame`/`FrameObj.SetModifiers`)
    - `MemberSelectionReleasesForm` (`FrameObj.SetReleases`)
    - `LoadStudiesForm` (Load Combinations & Static Wind)
-   - `WindStudioForm` (`EtabsLoadApplier.ApplyStudio` + `PointObj.GetLoadForce` readback)
    - `NamedMassSourceForm`, `SeismicWriteForm`, `NativeSeismicForm`, `EccentricityWriteForm`, `Staged*Form`, `TimeMaterialForm`
    remains `VALIDATION PENDING` on a dedicated unlocked disposable `.EDB` copy.
 2. **Native ETABS 24 Tools-Menu Plugin Load & Unload Test:** `EtabsHelper.Plugin.dll` compiles cleanly (`0 warnings, 0 errors`) with verified `EtabsHelper.Plugin.cPlugin : cPluginContract`, STA check, and single-fire `cPluginCallback.Finish`, but interactive loading via ETABS 24 **Tools → Add/Show Plugins** remains `VALIDATION PENDING`.
+   - `WindStudioForm` writes were tested live on 29 Dec 2026 on scratch six-storey models (see BENCHMARK_RESULTS section 5). Not covered: semi-rigid diaphragms, ETABS tower names, setbacks, and the confirmation box itself.
 3. **Live CSI SAFE 22 Import Verification:** `SAFE 22` (`C:\Program Files\Computers and Structures\SAFE 22\SAFE.exe`) is installed locally and `SAFEv1.dll` signatures are reflection-verified, but no SAFE 22 session was running during this audit (`safe_get_status` → disconnected). Live `.FDB` import of the exported Foundation Handoff JSON/CSV remains `VALIDATION PENDING`.
 4. **`scripts/Test-InstallerFiles.ps1` PowerShell Version:** Requires PowerShell `7.4+` (`#requires -Version 7.4`), which is not installed on this machine (Windows PowerShell `5.1` only). Both `EtabsHelperSetup.csproj` and `PluginFileInstaller/Installer.csproj` compile with `0 warnings, 0 errors` on `.NET 8`.
 

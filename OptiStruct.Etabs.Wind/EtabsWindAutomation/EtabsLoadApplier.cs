@@ -291,18 +291,7 @@ public sealed class EtabsLoadApplier
             if (db.GetAvailableTables(ref nTables, ref keys, ref names, ref importTypes) != 0 || keys == null)
                 return false;
 
-            // Step 1: Set Auto Load = "User Loads" in "Load Pattern Definitions" for our new Wind patterns
-            string? patTableKey = keys.FirstOrDefault(k => k.Equals("Load Pattern Definitions", StringComparison.OrdinalIgnoreCase));
-            if (patTableKey != null)
-            {
-                if (!TrySetPatternAutoLoad(db, patTableKey, patterns.Select(p => p.Name).ToArray()))
-                {
-                    _log.AppendLine("Could not set Auto Load = 'User Loads' on Load Pattern Definitions — falling back to centroidal joint loads.");
-                    return false;
-                }
-            }
-
-            // Step 2: Locate User Loads wind table
+            // Importing a pattern into this table also sets its Auto Load to "User Loads" (checked on ETABS 24).
             string tableKey = keys.FirstOrDefault(k => k.Equals("Load Pattern Definitions - Auto Wind - User Loads", StringComparison.OrdinalIgnoreCase))
                 ?? keys.FirstOrDefault(k => k.Contains("Wind", StringComparison.OrdinalIgnoreCase) && k.Contains("User", StringComparison.OrdinalIgnoreCase))
                 ?? "Load Pattern Definitions - Auto Wind - User Loads";
@@ -364,6 +353,7 @@ public sealed class EtabsLoadApplier
             int addedRows = 0;
             foreach (var pattern in patterns)
             {
+                bool first = true;
                 foreach (var st in pattern.Source.Stories)
                 {
                     double totalForce = pattern.Force(st);
@@ -392,9 +382,10 @@ public sealed class EtabsLoadApplier
                         rw[cStory] = st.StoryName;
                         if (cGuid >= 0) rw[cGuid] = "";
                         if (cDiaph >= 0) rw[cDiaph] = pc.Diaph;
-                        if (cNumSets >= 0) rw[cNumSets] = "1";
+                        if (cNumSets >= 0) rw[cNumSets] = first ? "1" : "";
                         if (cSet >= 0) rw[cSet] = "1";
-                        if (cRev >= 0) rw[cRev] = "Yes";
+                        if (cRev >= 0) rw[cRev] = first ? "No" : ""; // + and - are separate patterns
+                        first = false;
                         if (cX >= 0) rw[cX] = pc.Cx.ToString("0.###", CultureInfo.InvariantCulture);
                         if (cY >= 0) rw[cY] = pc.Cy.ToString("0.###", CultureInfo.InvariantCulture);
                         rw[cFx] = (pattern.GlobalX ? pc.Force : 0.0).ToString("0.###", CultureInfo.InvariantCulture);
@@ -447,6 +438,9 @@ public sealed class EtabsLoadApplier
                     if (double.TryParse(numStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
                         actual += v;
                 }
+                string code = "";
+                if (_sapModel.LoadPatterns.GetAutoWindCode(pattern.Name, ref code) != 0 || code != "User Loads")
+                    throw new InvalidOperationException($"ETABS did not mark '{pattern.Name}' as User Loads (reports '{code}').");
                 if (Math.Abs(actual - expected) > Math.Max(0.5, 0.001 * Math.Abs(expected)))
                     throw new InvalidOperationException($"Diaphragm User Loads readback mismatch for '{pattern.Name}': expected {expected:F2} kN, read back {actual:F2} kN.");
             }
@@ -463,57 +457,6 @@ public sealed class EtabsLoadApplier
             _log.AppendLine($"Diaphragm User Loads table write skipped ({ex.Message}) — falling back to centroidal joint loads.");
             return false;
         }
-    }
-
-    private static bool TrySetPatternAutoLoad(cDatabaseTables db, string tableKey, string[] patternNames)
-    {
-        int version = 0, nRecs = 0;
-        string[] fields = [], data = [];
-        if (db.GetTableForEditingArray(tableKey, "", ref version, ref fields, ref nRecs, ref data) != 0 || fields == null || fields.Length == 0)
-            return false;
-
-        static string Norm(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-        int cName = Array.FindIndex(fields, f => Norm(f) is "name" or "loadpattern");
-        int cAuto = Array.FindIndex(fields, f => Norm(f) is "autoload" or "auto" or "autolateralload" || Norm(f).Contains("autoload"));
-        if (cName < 0 || cAuto < 0) return false;
-
-        var targetSet = new HashSet<string>(patternNames, StringComparer.OrdinalIgnoreCase);
-        var rows = new List<string[]>(nRecs);
-        for (int r = 0; r < nRecs; r++)
-        {
-            var rw = new string[fields.Length];
-            for (int c = 0; c < fields.Length; c++)
-                rw[c] = (r * fields.Length + c < data.Length) ? (data[r * fields.Length + c] ?? "") : "";
-            rows.Add(rw);
-        }
-
-        string autoLabel = rows.Select(r => r[cAuto]).FirstOrDefault(v => v.Contains("user", StringComparison.OrdinalIgnoreCase)) ?? "User Loads";
-        int changed = 0;
-        foreach (var rw in rows)
-        {
-            if (targetSet.Contains(rw[cName]) && !rw[cAuto].Equals(autoLabel, StringComparison.OrdinalIgnoreCase))
-            {
-                rw[cAuto] = autoLabel;
-                changed++;
-            }
-        }
-        if (changed == 0) return true;
-
-        string[] flat = rows.SelectMany(r => r).ToArray();
-        if (db.SetTableForEditingArray(tableKey, ref version, ref fields, rows.Count, ref flat) != 0)
-        {
-            db.CancelTableEditing();
-            return false;
-        }
-        int fatal = 0, errors = 0, warnings = 0, info = 0;
-        string log = "";
-        int rc = db.ApplyEditedTables(true, ref fatal, ref errors, ref warnings, ref info, ref log);
-        if (rc != 0 || fatal != 0 || errors != 0)
-        {
-            db.CancelTableEditing();
-            return false;
-        }
-        return true;
     }
 
     private void SetAndVerifyPointWindForce(string id, string patternName, double fx, double fy, string storyName)

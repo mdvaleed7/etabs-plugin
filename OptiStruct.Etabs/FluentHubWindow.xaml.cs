@@ -57,13 +57,14 @@ public partial class FluentHubWindow : Window
         {
             if (e.Key == System.Windows.Input.Key.K && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
             {
-                if (_activeCategory == "Home")
-                    _categoryButtons.Single(b => (string)b.Tag == "Seismic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                SelectCategory(AllWorkflows);
                 TxtSearch.Focus(); TxtSearch.SelectAll(); e.Handled = true;
             }
             else if (e.Key == System.Windows.Input.Key.Escape && TxtSearch.IsKeyboardFocusWithin)
             {
-                TxtSearch.Clear(); _categoryButtons.Single(b => (string)b.Tag == _activeCategory).Focus(); e.Handled = true;
+                TxtSearch.Clear();
+                if (_activeCategory == AllWorkflows) SelectCategory("Home");
+                _categoryButtons.Single(b => (string)b.Tag == _activeCategory).Focus(); e.Handled = true;
             }
         };
 
@@ -265,17 +266,21 @@ public partial class FluentHubWindow : Window
                 Margin = new Thickness(0, 0, 0, 6), HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
                 Padding = new Thickness(10, 5, 10, 5),
             };
-            btn.Click += (_, _) =>
-            {
-                _activeCategory = cat; TxtSearch.Clear();
-                foreach (var b in _categoryButtons)
-                    b.SetResourceReference(Control.BackgroundProperty, (string)b.Tag == _activeCategory ? "PluginAccent" : "PluginControl");
-                ApplyFilter();
-            };
+            btn.Click += (_, _) => SelectCategory(cat);
             btn.SetResourceReference(Control.BackgroundProperty, cat == "Home" ? "PluginAccent" : "PluginControl");
             _categoryButtons.Add(btn);
             CategoryPanel.Children.Add(btn);
         }
+    }
+
+    internal const string AllWorkflows = "All workflows"; // Ctrl+K: search every section
+
+    internal void SelectCategory(string category)
+    {
+        _activeCategory = category; TxtSearch.Clear();
+        foreach (var b in _categoryButtons)
+            b.SetResourceReference(Control.BackgroundProperty, (string)b.Tag == category ? "PluginAccent" : "PluginControl");
+        ApplyFilter();
     }
 
     private void BuildToolCatalog()
@@ -532,7 +537,7 @@ public partial class FluentHubWindow : Window
         int shown = 0;
         foreach (var (card, cat, meta, open, needsModel) in _toolCards)
         {
-            bool catOk = !home && string.Equals(cat, _activeCategory, StringComparison.OrdinalIgnoreCase);
+            bool catOk = _activeCategory == AllWorkflows || !home && string.Equals(cat, _activeCategory, StringComparison.OrdinalIgnoreCase);
             bool textOk = q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
                 .All(term => meta.Contains(term, StringComparison.OrdinalIgnoreCase));
             card.Visibility = catOk && textOk ? Visibility.Visible : Visibility.Collapsed;
@@ -543,6 +548,7 @@ public partial class FluentHubWindow : Window
             open.ToolTip = open.IsEnabled ? "Open workflow; result validity is checked in the studio" : "Connect to an ETABS model first";
         }
         RefreshNextSeismic();
+        SearchLabel.Text = _activeCategory == AllWorkflows ? "Search all workflows" : "Search this section";
         SectionTitle.Text = home ? "Model dashboard" : _activeCategory;
         HomeDashboard.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
         SearchPanel.Visibility = home ? Visibility.Collapsed : Visibility.Visible;
