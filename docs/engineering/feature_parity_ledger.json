@@ -114,7 +114,7 @@
       "feature": "Fundamental Period Comparison & Native User-Period Editor",
       "reference_source": "StructDeskETABS #5 + codex/helper-parity-workflows",
       "hub_route": "Seismic -> 05 Fundamental period / Native seismic patterns",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -123,11 +123,11 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "MCP_PERIODS_VERIFIED",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "SmokeTests; ApplyUiOffline (NativeSeismicForm both Apply buttons unclipped)"
+      "test_evidence": "Etabs24Checks --seismic-live (BENCHMARK_RESULTS section 8); SmokeTests; ApplyUiOffline (NativeSeismicForm both Apply buttons unclipped)"
     },
     {
       "feature_id": "SD-06",
@@ -254,7 +254,7 @@
       "feature": "IS 875:2015 Wind Design Studio, Static Storey Wind & ETABS Push",
       "reference_source": "StructDeskETABS #12 + main EtabsWindAutomation",
       "hub_route": "Loads -> 12 Wind loads",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -263,11 +263,11 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "READ_ONLY_GEOMETRY_PASS",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_GOLDEN_PASS"
       },
-      "test_evidence": "SmokeTests (Mc err 0.01%-0.11%, Cl. 10.3); ApplyUiOffline (WindStudioForm + LoadStudiesForm(12)); EtabsLoadApplier post-write PointObj.GetLoadForce readback; Live Wind geometry (3 storeys, 9 m)"
+      "test_evidence": "Etabs24Checks --seismic-live (BENCHMARK_RESULTS section 8); SmokeTests (Mc err 0.01%-0.11%, Cl. 10.3); ApplyUiOffline (WindStudioForm + LoadStudiesForm(12)); EtabsLoadApplier post-write PointObj.GetLoadForce readback; Live Wind geometry (3 storeys, 9 m)"
     },
     {
       "feature_id": "SD-13",
@@ -363,18 +363,18 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "NOT_CHECKED",
+        "live_runtime_tested": "ELASTIC_LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_SHORTENING_PASS_TIMED_WRITE_NOT_CHECKED"
       },
-      "test_evidence": "StructDeskOffline (86); ReconstructedFloor (21+18+22); SmokeTests (ColShort 32.3mm); ApplyUiOffline (all 5 staged write forms unclipped)"
+      "test_evidence": "Etabs24Checks --staged-live (BENCHMARK_RESULTS section 9); StructDeskOffline (86); ReconstructedFloor (21+18+22); SmokeTests (ColShort 32.3mm); ApplyUiOffline (all 5 staged write forms unclipped)"
     },
     {
       "feature_id": "SD-18",
       "feature": "Diaphragm CM / CR & Floor Eccentricity Overwrites",
       "reference_source": "StructDeskETABS #18",
       "hub_route": "Seismic -> Diaphragm CM / CR / Eccentricity overwrites",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -383,18 +383,18 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "VALIDATION_PENDING",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "SmokeTests (9 diaphragm groups); StructDeskOffline; ApplyUiOffline (EccentricityWriteForm unclipped)"
+      "test_evidence": "Etabs24Checks --seismic-live (BENCHMARK_RESULTS section 8); SmokeTests (9 diaphragm groups); StructDeskOffline; ApplyUiOffline (EccentricityWriteForm unclipped)"
     },
     {
       "feature_id": "SD-19",
       "feature": "Automatic Equivalent-Static & Native IS 1893 Seismic Patterns",
       "reference_source": "StructDeskETABS #19 + codex/helper-parity-workflows",
       "hub_route": "Seismic -> Automatic seismic loads / Native seismic patterns",
-      "status": "IMPLEMENTED_WRITE_LIVE_PENDING",
+      "status": "IMPLEMENTED_LIVE_WRITE_VERIFIED",
       "gui_available": true,
       "apply_functional": true,
       "verification_levels": {
@@ -403,11 +403,11 @@
         "compilation_tested": true,
         "unit_tested": true,
         "integration_tested": true,
-        "live_runtime_tested": "VALIDATION_PENDING",
+        "live_runtime_tested": "LIVE_WRITE_SOLVE_PASS",
         "gui_workflow_tested": "OFFSCREEN_LAYOUT_PASS",
         "engineering_validated": "OFFLINE_PASS"
       },
-      "test_evidence": "StructDeskOffline (86); ApplyUiOffline (SeismicWriteForm & NativeSeismicForm unclipped)"
+      "test_evidence": "Etabs24Checks --seismic-live (BENCHMARK_RESULTS section 8); StructDeskOffline (86); ApplyUiOffline (SeismicWriteForm & NativeSeismicForm unclipped)"
     },
     {
       "feature_id": "SD-20",

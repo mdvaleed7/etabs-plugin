@@ -30,6 +30,8 @@ internal static class Program
         if(args is ["--wind-live", var windScratch, var windPid] && int.TryParse(windPid, out int etabsPid)) return WindLiveChecks.Run(windScratch, etabsPid);
         if(args is ["--assign-live", var assignFolder, ..] && LivePid(args, out int? assignPid)) return AssignmentLiveChecks.Run(assignFolder, assignPid);
         if(args is ["--loads-live", var loadsFolder, ..] && LivePid(args, out int? loadsPid)) return AssignmentLiveChecks.RunLoads(loadsFolder, loadsPid);
+        if(args is ["--seismic-live", var seismicFolder, ..] && LivePid(args, out int? seismicPid)) return AssignmentLiveChecks.RunSeismic(seismicFolder, seismicPid);
+        if(args is ["--staged-live", var stagedFolder, ..] && LivePid(args, out int? stagedPid)) return AssignmentLiveChecks.RunStaged(stagedFolder, stagedPid);
         if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
         if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
         if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);

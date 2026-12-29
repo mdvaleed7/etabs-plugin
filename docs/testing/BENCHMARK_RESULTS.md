@@ -123,3 +123,46 @@ Refusals confirmed: a locked model in all three windows, combination names alrea
 ETABS reports zero joint mass for a source that no load case uses, so an edited source must be put in use before its mass can be checked.
 
 Not covered: response spectrum cases and scaled design copies in combinations, the 0.8 service option, Edit factors, Concrete strength selection, added mass, element mass, lateral offsets of the mass, and the older list's own button (the check called the code behind it).
+
+## 8. Live seismic, eccentricity and static storey wind, ETABS 24.0.0 (29 Dec 2026)
+
+`Etabs24Checks.exe --seismic-live` presses the real buttons of `SeismicWriteForm`, `NativeSeismicForm`, `EccentricityWriteForm` and `LoadStudiesForm` (step 12) on a symmetric two-storey 6 m bay with rigid floors. Zone, spectrum, minimum shear and eccentricity values are typed in the check from IS 1893 (Part 1):2016, and wind pressure from IS 875 (Part 3):2015. 76 of 76 checks passed. Each case below was also checked for cross shear and overturning.
+
+| Check | Calculated | ETABS |
+|---|---|---|
+| Typed floor forces, zone III, hard soil, T 0.5 s: base shear | 19.20 kN | 19.20 kN |
+| Same, 1.5e + 0.05b and e - 0.05b: torsion about the origin | 34.56 and 51.84 kNm | 34.56 and 51.84 kNm |
+| Same, T 2.5 s, held at the 1.1% minimum | 5.50 kN | 5.50 kN |
+| New native pattern copied from a template: base shear, torsion | 15.86 kN, 52.35 kNm | 15.86 kN, 52.35 kNm |
+| New native pattern with Z, I, T and eccentricity changed | 22.31 kN, 53.54 kNm | 22.31 kN, 53.54 kNm |
+| Automatic period changed to 1.36 s | 9.33 kN | 9.33 kN |
+| Floor eccentricities of 0.5 and 0.9 m on one pattern: torsion | 60.27 kNm | 60.27 kNm |
+| Storey wind X and Y: base shear | 34.15 and 49.32 kN | 34.15 and 49.32 kN |
+
+Refusals confirmed: one joint for two floors, semi-rigid diaphragms, names already in use, a period on an automatic template, changing an automatic period without the tick box, and a negative eccentricity.
+
+Faults found and corrected:
+- **`NativeSeismicForm` could never create a pattern in ETABS 24.** It set `AutoLoad` in *Load Pattern Definitions*, which ETABS marks as not importable. It now adds a row to the IS 1893 table, which ETABS accepts.
+- Two floors with the same or a blank joint gave "An item with the same key has already been added". The window now says what to correct.
+- After saving a model over itself, ETABS reports the `.$et` copy as the open file. `ReportSource.ModelFile` now returns the `.EDB` beside it.
+
+Not covered: the size of the eccentricity effect in a response spectrum case (its table was only read back), semi-rigid diaphragms, more than one diaphragm on a floor, and spectrum scaling.
+
+## 9. Live staged construction, ETABS 24.0.0 (29 Dec 2026)
+
+`Etabs24Checks.exe --staged-live` uses one column of two 4 m storeys. A storey added later starts level, so its joint misses the earlier shortening. All checks passed.
+
+| Check | Calculated | ETABS |
+|---|---|---|
+| Staged, elastic: first and second floor at the end | 638.89 and 481.48 um | 638.89 and 481.48 um |
+| Same load in one step (dead only): second floor | 814.81 um | 814.81 um |
+| Timed case before any time-dependent material is set | same as elastic | same as elastic |
+| `-SEQ` combination: base reaction, finished building and first stage | 3150 and 2175 kN | 3150 and 2175 kN |
+| Reviewed plan writer, own weight: first and second floor | 20.00 and 20.00 um | 20.00 and 20.00 um |
+
+Faults found and corrected:
+- **The reviewed plan writer rejected every valid case.** It expected two minimum-step counts that do not apply when results are saved at the end of each stage; ETABS returns 0. All other fields are still compared.
+- **ETABS 24.0.0 moves joints by the wrong case in `ModifyUndeformedGeometry`.** Whatever case and stage were given, it used the self-weight case with its sign reversed. `StagedGeometryForm` reported success. It now compares the movement with the selected case, puts the original geometry back if they differ, and says so. The tool is therefore not usable in this ETABS version.
+- `-SEQ` combinations report the maximum and minimum over every stage, including the unfinished building. The window now says this.
+
+Not covered: the size of creep and shrinkage (only that shortening increases and the reaction does not change), walls and slabs in stages, P-Delta, sequence generation, and the two file dialogs of the plan window (the writer behind the button was called directly).

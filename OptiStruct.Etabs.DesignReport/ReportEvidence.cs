@@ -7,9 +7,16 @@ namespace CSiNET8PluginExample1;
 /// <summary>Read-time provenance, never a claim that the saved file equals the in-memory model.</summary>
 internal sealed record ReportSource(string Path,string Version,string Units,bool Locked,string DiskSha256)
 {
-    internal static ReportSource Read(cSapModel model)
+    /// <summary>Full path of the open model. After saving over itself ETABS 24 names the .$et text copy it writes beside the .EDB.</summary>
+    internal static string ModelFile(cSapModel model)
     {
         string path = model.GetModelFilename(true) ?? "";
+        string edb = path.EndsWith(".$et",StringComparison.OrdinalIgnoreCase) ? path[..^4]+".EDB" : path;
+        return File.Exists(edb) ? edb : path;
+    }
+    internal static ReportSource Read(cSapModel model)
+    {
+        string path = ModelFile(model);
         string version = ""; double number = 0;
         if(model.GetVersion(ref version,ref number)!=0 || string.IsNullOrWhiteSpace(version))
             throw new InvalidOperationException("Cannot verify ETABS version.");

@@ -78,7 +78,8 @@ internal sealed class StagedCombinationForm : Form
             }
             pending=list.ToArray();
             review.Text=string.Join("\r\n",pending.Select(p=>p.Name+" = "+string.Join(" + ",p.Converted.Select(t=>$"{t.Factor:G6} {t.Name}"))))+
-                "\r\n\r\nSkipped\r\n"+string.Join("\r\n",notes);
+                "\r\n\r\nETABS reports each copy as the maximum and minimum over every saved stage, including the unfinished building. "+
+                "To design the finished building only, set Multi-Response Case Design to Last Step in the design preferences.\r\n\r\nSkipped\r\n"+string.Join("\r\n",notes);
             tabs.SelectedIndex=1;
         });
         apply.Click+=(_,_)=>Run(()=>

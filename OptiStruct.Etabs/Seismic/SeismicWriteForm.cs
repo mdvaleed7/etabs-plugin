@@ -17,7 +17,7 @@ internal static class ModelWriteGuard
     internal static void Model(cSapModel model,ReportSource source)
     {
         Require(Path.IsPathFullyQualified(source.Path)&&!model.GetModelIsLocked()&&
-            model.GetModelFilename(true)==source.Path&&model.GetPresentUnits().ToString()==source.Units,
+            ReportSource.ModelFile(model)==source.Path&&model.GetPresentUnits().ToString()==source.Units,
             "Use the same saved, unlocked model and display units as the preview.");
     }
     internal static HashSet<string> Names(cSapModel model)
@@ -131,10 +131,10 @@ internal sealed class SeismicWriteForm : Form
     {
         var units=GravityUnits.From(model.GetPresentUnits());
         var byStory=GravityInventory.Floors(model).ToDictionary(f=>f.Name);
-        var jointStory=floors.ToDictionary(f=>f.Joint,f=>f.Story,StringComparer.Ordinal);
+        var jointStory=floors.ToLookup(f=>f.Joint,f=>f.Story,StringComparer.Ordinal); // StaticForces reports blank or repeated joints
         return SeismicConstructionPlans.StaticForces(floors,vx,vy,name,id=>
         {
-            string story=jointStory[id];int n=0;string[] ids=[];
+            string story=jointStory[id].Single();int n=0;string[] ids=[];
             ModelWriteGuard.Check(model.PointObj.GetNameListOnStory(story,ref n,ref ids),"List floor joints");
             double x=0,y=0,z=0;ModelWriteGuard.Check(model.PointObj.GetCoordCartesian(id,ref x,ref y,ref z,"Global"),"Read joint");
             ModelWriteGuard.Require(ids.Length==n&&ids.Contains(id)&&byStory.TryGetValue(story,out var f)&&

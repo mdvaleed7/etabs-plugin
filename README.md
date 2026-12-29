@@ -108,6 +108,16 @@ Live check of load combinations and mass source, on the same terms:
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --loads-live C:\Temp\loads-check
 ```
 
+Live checks of the seismic, eccentricity and storey wind windows, and of staged construction, on the same terms:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --seismic-live C:\Temp\seismic-check
+```
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --staged-live C:\Temp\staged-check
+```
+
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
 
 ## Documentation Index

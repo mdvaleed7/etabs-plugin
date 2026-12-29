@@ -15,10 +15,10 @@ internal sealed class NativeSeismicForm : Form
     private readonly Button apply=new(){Text="Apply Native Seismic Patterns to ETABS…",AutoSize=true,MinimumSize=new Size(235,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=45,TextAlign=ContentAlignment.MiddleLeft};
     private readonly CheckBox convertPeriods=new(){AutoSize=true,Text="Convert selected automatic periods to user defined"};
-    private Table? native,definitions;
+    private Table? native;
     private ReportSource? source;
     private Request[] requests=[];
-    private string table="",definitionKey="";
+    private string table="";
     internal NativeSeismicForm(cSapModel model)
     {
         this.model=model;Text="Native IS 1893 seismic patterns";Size=new(1100,700);MinimumSize=new(850,550);
@@ -34,13 +34,12 @@ internal sealed class NativeSeismicForm : Form
         bottom.Controls.AddRange([apply,periods,closeBtn]);
         Controls.AddRange([fields,grid,status,bar,bottom]);
         foreach(string c in new[]{"Existing template pattern","New pattern and case","Overrides (field=value) or existing period (s)"})grid.Columns.Add(c,c);
-        void Reset(){native=null;definitions=null;source=null;requests=[];apply.Enabled=false;}
+        void Reset(){native=null;source=null;requests=[];apply.Enabled=false;}
         grid.CellBeginEdit+=(_,_)=>Reset();grid.CellValueChanged+=(_,_)=>Reset();grid.RowsRemoved+=(_,_)=>Reset();
         tables.SelectedIndexChanged+=(_,_)=>{convertPeriods.Checked=false;Reset();};
         Shown+=(_,_)=>Run(()=>
         {
-            var keys=Keys();definitionKey=keys.Single(k=>k.Equals("Load Pattern Definitions",StringComparison.OrdinalIgnoreCase));
-            tables.Items.AddRange(keys.Where(k=>k.Contains("seismic",StringComparison.OrdinalIgnoreCase)&&k.Contains("1893")&&k.Contains("2016")).Cast<object>().ToArray());
+            tables.Items.AddRange(Keys().Where(k=>k.Contains("seismic",StringComparison.OrdinalIgnoreCase)&&k.Contains("1893")&&k.Contains("2016")).Cast<object>().ToArray());
             if(tables.Items.Count>0)tables.SelectedIndex=0;
             status.Text=tables.Items.Count==0?"No native IS 1893:2016 table is exposed. Configure a template in ETABS first.":
                 "Use existing reviewed IS 1893:2016 patterns as templates. Each new pattern retains its template direction.";
@@ -55,18 +54,16 @@ internal sealed class NativeSeismicForm : Form
         preview.Click+=(_,_)=>Run(()=>
         {
             grid.EndEdit();Reset();table=tables.Text;source=ReportSource.Read(model);ModelWriteGuard.Model(model,source);
-            native=EccentricityWriteForm.ReadTable(model,table);definitions=EccentricityWriteForm.ReadTable(model,definitionKey);
+            native=EccentricityWriteForm.ReadTable(model,table);
             requests=Parse(native,grid.Rows.Cast<DataGridViewRow>().Where(r=>!r.IsNewRow).Select(r=>
                 new[]{0,1,2}.Select(i=>r.Cells[i].Value?.ToString()?.Trim()??"").ToArray()).ToArray());
-            var names=ModelWriteGuard.Names(model);int name=NameField(native),dn=NameField(definitions),auto=AutoField(definitions);
+            var names=ModelWriteGuard.Names(model);int name=NameField(native);
             foreach(var r in requests)
             {
-                ModelWriteGuard.Require(!names.Contains(r.Name)&&native.Rows.Any(x=>Equal(x[name],r.Template))&&
-                    definitions.Rows.Count(x=>Equal(x[dn],r.Template))==1,"Check unique new names and template rows.");
+                ModelWriteGuard.Require(!names.Contains(r.Name)&&native.Rows.Any(x=>Equal(x[name],r.Template)),"Check unique new names and template rows.");
                 var template=TemplateRow(native,name,r.Template);
                 string code="";ModelWriteGuard.Check(model.LoadPatterns.GetAutoSeismicCode(r.Template,ref code),"Read template auto code");
-                var row=definitions.Rows.Single(x=>Equal(x[dn],r.Template));
-                ModelWriteGuard.Require(code.Contains("1893")&&code.Contains("2016")&&row[auto].Contains("1893")&&row[auto].Contains("2016"),
+                ModelWriteGuard.Require(code.Contains("1893")&&code.Contains("2016"),
                     "Template must have an IS 1893:2016 automatic definition.");
                 int period=Array.IndexOf(native.Fields,"PeriodType");
                 if(r.Values.Keys.Any(i=>Normal(native.Fields[i]) is "usert" or "userperiod")&&
@@ -92,7 +89,6 @@ internal sealed class NativeSeismicForm : Form
     private static bool Equal(string a,string b)=>string.Equals(a,b,StringComparison.OrdinalIgnoreCase);
     private static string Normal(string s)=>new(s.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
     private static int NameField(Table t)=>Array.FindIndex(t.Fields,f=>Normal(f) is "name" or "loadpattern");
-    private static int AutoField(Table t)=>Array.FindIndex(t.Fields,f=>Normal(f) is "autoload" or "auto");
     private static string[] TemplateRow(Table t,int name,string pattern)
     {
         var rows=t.Rows.Where(x=>Equal(x[name],pattern)).ToArray();
@@ -187,13 +183,11 @@ internal sealed class NativeSeismicForm : Form
     }
     private void Write()
     {
-        var s=source??throw new InvalidOperationException("Preview first.");var old=native!;var defs=definitions!;
+        var s=source??throw new InvalidOperationException("Preview first.");var old=native!;
         ModelWriteGuard.Model(model,s);ModelWriteGuard.Require(s==ReportSource.Read(model)&&
-            EccentricityWriteForm.Same(old,EccentricityWriteForm.ReadTable(model,table))&&
-            EccentricityWriteForm.Same(defs,EccentricityWriteForm.ReadTable(model,definitionKey)),"Model tables changed. Preview again.");
+            EccentricityWriteForm.Same(old,EccentricityWriteForm.ReadTable(model,table)),"Model tables changed. Preview again.");
         var names=ModelWriteGuard.Names(model);ModelWriteGuard.Require(requests.All(r=>!names.Contains(r.Name)),"A new name already exists.");
-        int dn=NameField(defs),da=AutoField(defs),nn=NameField(old);
-        ModelWriteGuard.Require(dn>=0&&da>=0&&nn>=0&&defs.Importable[dn]&&defs.Importable[da],"Unsupported load pattern schema.");
+        int nn=NameField(old);
         if(MessageBox.Show(this,"Create new quake patterns and linear cases, then copy the reviewed native IS 1893 definitions? Other pending table edits may also be applied. Partial changes can remain on failure.",
             Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
         apply.Enabled=false;source=null;
@@ -201,35 +195,26 @@ internal sealed class NativeSeismicForm : Form
         {
             ModelWriteGuard.Model(model,s);ModelWriteGuard.Check(model.LoadPatterns.Add(r.Name,eLoadPatternType.Quake,0,true),"Create "+r.Name);
         }
-        var current=EccentricityWriteForm.ReadTable(model,definitionKey);
-        ModelWriteGuard.Require(current.Fields.SequenceEqual(defs.Fields),"Pattern schema changed. Inspect partial edits.");
-        var rows=current.Rows.Select(x=>(string[])x.Clone()).ToArray();
-        foreach(var r in requests)
+        // ETABS 24 will not import AutoLoad in Load Pattern Definitions; a row in the code table assigns it.
+        var current=EccentricityWriteForm.ReadTable(model,table);
+        ModelWriteGuard.Require(EccentricityWriteForm.Same(old,current),"Native table changed after creating the patterns. Inspect partial edits.");
+        var rows=current.Rows.Concat(requests.Select(r=>
         {
-            var template=rows.Single(x=>Equal(x[dn],r.Template));var dest=rows.Single(x=>Equal(x[dn],r.Name));
-            dest[da]=template[da];
-        }
-        EccentricityWriteForm.Import(model,definitionKey,current,rows);
+            var row=(string[])TemplateRow(old,nn,r.Template).Clone();
+            for(int i=0;i<old.Fields.Length;i++)
+            {
+                string key=Normal(old.Fields[i]);
+                if(key.Contains("guid")||key is "id" or "uniqueid" or "overstory" or "overdiaph" or "overecc")row[i]="";
+                else row[i]=r.Values.GetValueOrDefault(i,row[i]);
+            }
+            row[nn]=r.Name;return row;
+        })).ToArray();
+        EccentricityWriteForm.Import(model,table,current,rows);
         foreach(var r in requests)
         {
             string code="";ModelWriteGuard.Check(model.LoadPatterns.GetAutoSeismicCode(r.Name,ref code),"Read new auto code");
             ModelWriteGuard.Require(code.Contains("1893")&&code.Contains("2016"),"Native auto code was not accepted. Inspect partial edits.");
         }
-        current=EccentricityWriteForm.ReadTable(model,table);
-        ModelWriteGuard.Require(current.Fields.SequenceEqual(old.Fields)&&current.Importable.SequenceEqual(old.Importable),"Native schema changed.");
-        rows=current.Rows.Select(x=>(string[])x.Clone()).ToArray();
-        foreach(var r in requests)
-        {
-            var template=TemplateRow(old,nn,r.Template);var dest=rows.Single(x=>Equal(x[nn],r.Name));
-            for(int i=0;i<old.Fields.Length;i++)
-            {
-                string key=Normal(old.Fields[i]);
-                if(i==nn||!old.Importable[i]||key.Contains("guid")||key is "id" or "uniqueid"||
-                    key is "overstory" or "overdiaph" or "overecc")continue;
-                dest[i]=r.Values.GetValueOrDefault(i,template[i]);
-            }
-        }
-        EccentricityWriteForm.Import(model,table,current,rows);
         var actual=EccentricityWriteForm.ReadTable(model,table);
         ModelWriteGuard.Require(actual.Fields.SequenceEqual(old.Fields),"Native readback schema changed.");
         foreach(var r in requests)

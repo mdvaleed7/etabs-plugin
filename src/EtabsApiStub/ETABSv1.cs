@@ -32,8 +32,10 @@ public interface cAnalysisResultsSetup
     int DeselectAllCasesAndCombosForOutput();
     int GetCaseSelectedForOutput(string @Name, ref bool @Selected);
     int GetComboSelectedForOutput(string @Name, ref bool @Selected);
+    int GetOptionNLStatic(ref int @Value);
     int SetCaseSelectedForOutput(string @Name, bool @Selected = true);
     int SetComboSelectedForOutput(string @Name, bool @Selected = true);
+    int SetOptionNLStatic(int @Value);
 }
 
 public interface cAnalyze

@@ -72,7 +72,7 @@ internal static class StagedAssignmentEvidence
     internal static void MatchElastic(CaseSnapshot actual,NativeStage[] expected,string name,int geom)
     {
         _=CanonicalSnapshot(actual);
-        if(actual.Name!=name||actual.Timed||actual.Options.Geom!=geom||actual.Options.SaveOption!=1||actual.Options.MinSteps!=1||actual.Options.MinTimeSteps!=1||
+        if(actual.Name!=name||actual.Timed||actual.Options.Geom!=geom||actual.Options.SaveOption!=1|| // save at the end of each stage; the minimum-step counts do not apply and ETABS 24 returns 0
             actual.Stages.Length!=expected.Length||!actual.Stages.Zip(expected).All(p=>p.First.Number==p.Second.Number&&p.First.Duration==p.Second.Duration&&
                 p.First.Output==p.Second.Output&&p.First.OutputName==p.Second.OutputName&&p.First.Comment==p.Second.Comment&&
                 p.First.Operations.Select(Canonical).SequenceEqual(p.Second.Operations.Select(Canonical))))

@@ -71,8 +71,26 @@ internal sealed class StagedGeometryForm : Form
             if(MessageBox.Show(this,"Apply the selected displacement vector to the entire model? This may invalidate analysis results. Continue only on a backed-up copy.",
                 Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             Reset();ModelWriteGuard.Require(s==ReportSource.Read(model),"Model changed after confirmation.");
-            var before=Coordinates();
-            ModelWriteGuard.Check(model.Analyze.ModifyUndeformedGeometry(cases.Text,(double)factor.Value,(int)stages.SelectedItem!,false),"Modify undeformed geometry");
+            var before=Coordinates();double scale=(double)factor.Value;
+            var expected=before.Keys.ToDictionary(p=>p,p=>Movements(p,cases.Text)); // read now: the change discards the results
+            ModelWriteGuard.Check(model.Analyze.ModifyUndeformedGeometry(cases.Text,scale,(int)stages.SelectedItem!,false),"Modify undeformed geometry");
+            var after=Coordinates();
+            // ETABS 24.0.0 accepts any case and stage but was seen to apply the first case instead, with its sign reversed.
+            // ponytail: accepts a match with any saved step of the case, not only the chosen stage.
+            double limit=1e-3*Math.Abs(scale)*expected.Values.SelectMany(v=>v).Max(d=>Math.Abs(d.X)+Math.Abs(d.Y)+Math.Abs(d.Z));
+            bool Moved(string p,int step)
+            {
+                var (a,b,d)=(before[p],after[p],expected[p][step]);
+                return Math.Abs(b.X-a.X-scale*d.X)<=limit&&Math.Abs(b.Y-a.Y-scale*d.Y)<=limit&&Math.Abs(b.Z-a.Z-scale*d.Z)<=limit;
+            }
+            int steps=expected.Values.Max(v=>v.Length);
+            if(!Enumerable.Range(0,steps).Any(k=>expected.All(p=>p.Value.Length==steps&&Moved(p.Key,k))))
+            {
+                int code=model.Analyze.ModifyUndeformedGeometry("",1,-1,true);var back=Coordinates();
+                bool same=code==0&&before.All(p=>ModelWriteGuard.Near(p.Value.X,back[p.Key].X)&&ModelWriteGuard.Near(p.Value.Y,back[p.Key].Y)&&ModelWriteGuard.Near(p.Value.Z,back[p.Key].Z));
+                throw new InvalidOperationException("ETABS moved the joints by something other than the selected case. "+
+                    (same?"The original geometry was put back; analyse again before using results.":"The original geometry could not be confirmed. Reopen your backup."));
+            }
             Describe(before,"Modification");
         });
         restore.Click+=(_,_)=>Run(()=>
@@ -101,6 +119,23 @@ internal sealed class StagedGeometryForm : Form
         ModelWriteGuard.Check(model.LoadCases.StaticNonlinearStaged.GetMaterialNonlinearity(name,ref timed),"Read time effects");
         ModelWriteGuard.Check(model.LoadCases.StaticNonlinearStaged.GetStageDefinitions_2(name,ref n,ref d,ref output,ref l,ref c),"Read stages");
         ModelWriteGuard.Require(timed&&output.Length==n&&stage>=1&&stage<=n&&output[stage-1],"Choose a time-dependent stage with saved output.");
+    }
+    /// <summary>Joint movement at every saved step of a case.</summary>
+    private (double X,double Y,double Z)[] Movements(string point,string name)
+    {
+        var setup=model.Results.Setup;int old=0;
+        ModelWriteGuard.Check(setup.GetOptionNLStatic(ref old),"Read results option");
+        ModelWriteGuard.Check(setup.DeselectAllCasesAndCombosForOutput(),"Clear results selection");
+        ModelWriteGuard.Check(setup.SetCaseSelectedForOutput(name),"Select case results");
+        ModelWriteGuard.Check(setup.SetOptionNLStatic(2),"Show every step");
+        try
+        {
+            int n=0;string[] obj=[],elm=[],lc=[],st=[];double[] sn=[],x=[],y=[],z=[],rx=[],ry=[],rz=[];
+            ModelWriteGuard.Check(model.Results.JointDispl(point,eItemTypeElm.ObjectElm,ref n,ref obj,ref elm,ref lc,ref st,ref sn,ref x,ref y,ref z,ref rx,ref ry,ref rz),"Read movement of joint "+point);
+            ModelWriteGuard.Require(n>0&&x.Length==n&&y.Length==n&&z.Length==n,"Incomplete movement of joint "+point);
+            return Enumerable.Range(0,n).Select(i=>(x[i],y[i],z[i])).ToArray();
+        }
+        finally{ModelWriteGuard.Check(setup.SetOptionNLStatic(old),"Restore results option");}
     }
     private Dictionary<string,(double X,double Y,double Z)> Coordinates()
     {
