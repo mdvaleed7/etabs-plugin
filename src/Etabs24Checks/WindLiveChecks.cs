@@ -152,6 +152,18 @@ internal static class WindLiveChecks
         Compare("breadth facing X wind (m)", b, diaphragms == 2 ? 18 : 12, 1);
 
         var log = new StringBuilder();
+        if (diaphragms == 0)
+        {
+            string refusal = "";
+            try { new EtabsLoadApplier(m, log).ApplyStudio(file, report.Input.BaseElevationM, plan.Patterns, plan.Combinations, mode); }
+            catch (InvalidOperationException ex) { refusal = ex.Message; }
+            int count = 0; string[] patterns = [];
+            Ok(m.LoadPatterns.GetNameList(ref count, ref patterns), "Read patterns");
+            bool clean = refusal.Contains("Nothing was written") && !patterns.Any(p => p.StartsWith("QA_"));
+            if (!clean) _failed++;
+            Console.WriteLine($"{(clean ? "OK  " : "FAIL")} refused without writing: {refusal}");
+            return;
+        }
         new EtabsLoadApplier(m, log).ApplyStudio(file, report.Input.BaseElevationM, plan.Patterns, plan.Combinations, mode);
         foreach (string line in log.ToString().Split('\n').Select(s => s.Trim()).Where(s => s.Length > 0 && !s.StartsWith("Created QA") && !s.StartsWith("Verified QA")).Take(4))
             Console.WriteLine("     writer: " + line);

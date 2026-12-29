@@ -55,7 +55,7 @@ public enum WindCombinationRuleMode
 
 public enum WindLoadApplicationMode
 {
-    DiaphragmUserLoads, // Native ETABS Auto Wind User Loads via DatabaseTables (+ centroidal fallback & readback)
+    DiaphragmUserLoads, // Native ETABS Auto Wind User Loads via DatabaseTables (+ readback)
     EqualJointLoads     // Equal share across every joint on the storey (+ per-joint readback)
 }
 

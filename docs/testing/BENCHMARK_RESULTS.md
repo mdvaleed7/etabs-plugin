@@ -79,6 +79,6 @@
 | Same block | Equal joint loads | 385.43 / 385.43 | 5468.90 / 5468.90 |
 | Two blocks, 8 m gap, separate diaphragms | Diaphragm User Loads, split by block | 547.59 / 547.60 | 7758.25 / 7758.26 |
 
-Two faults were found and corrected. The writer looked for an Auto Load column that ETABS 24 does not have, so native diaphragm loads always fell back to one joint per storey. Two separate diaphragms on a storey were treated as one. The solver had to run inside the ETABS process: with the separate process, `RunAnalysis` returned 0 on this PC without solving.
+Three faults were found and corrected. The writer looked for an Auto Load column that ETABS 24 does not have, so native diaphragm loads always fell back to one joint per storey. Two separate diaphragms on a storey were treated as one. A storey with no diaphragm put its whole force on one joint 3 m off centre, 21% low in torsion; the writer now refuses that before writing anything. The solver had to run inside the ETABS process: with the separate process, `RunAnalysis` returned 0 on this PC without solving.
 
 This checks that ETABS receives the calculated loads. It does not verify the IS 875 calculation itself; see the offline wind checks.

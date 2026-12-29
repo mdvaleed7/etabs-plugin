@@ -140,8 +140,8 @@ public sealed class EtabsLoadApplier
         WindReturnPeriodResult.Pattern[] patterns,
         LoadCombinationRule[] combinations)
     {
-        // Validate levels and discover storey diaphragm & centroidal point map
-        var storyDiaphragms = new Dictionary<string, (string Diaphragm, double Cx, double Cy, string CentroidJoint)>(StringComparer.OrdinalIgnoreCase);
+        // Validate levels and find each storey diaphragm
+        var storyDiaphragms = new Dictionary<string, (string Diaphragm, double Cx, double Cy)>(StringComparer.OrdinalIgnoreCase);
         var activeStories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pattern in patterns)
         {
@@ -159,10 +159,13 @@ public sealed class EtabsLoadApplier
                     !double.IsFinite(elevation) || Math.Abs(elevation - windBase - row.ElevationAboveBaseM) > .001)
                     throw new InvalidOperationException($"Story elevation mismatch on {row.StoryName}. Read ETABS again.");
 
-                storyDiaphragms[row.StoryName] = ResolveStoryDiaphragmAndCentroid(row.StoryName, row.DiaphragmName);
+                storyDiaphragms[row.StoryName] = ResolveStoryDiaphragm(row.StoryName, row.DiaphragmName);
             }
         }
         if (activeStories.Count == 0) throw new InvalidOperationException("No active wind loads.");
+        var missing = storyDiaphragms.Where(kv => string.IsNullOrWhiteSpace(kv.Value.Diaphragm)).Select(kv => kv.Key).ToArray();
+        if (missing.Length > 0)
+            throw new InvalidOperationException($"No diaphragm on {string.Join(", ", missing.Take(6))}. Nothing was written. Assign a diaphragm in ETABS or choose equal joint loads.");
 
         try
         {
@@ -172,38 +175,9 @@ public sealed class EtabsLoadApplier
                 CreateWindCase(pattern.Name);
             }
 
-            bool allHaveDiaphragm = storyDiaphragms.Values.All(v => !string.IsNullOrWhiteSpace(v.Diaphragm));
-            bool wroteUserLoads = false;
-            if (allHaveDiaphragm)
-            {
-                wroteUserLoads = TryWriteAndVerifyUserWindTable(patterns, storyDiaphragms);
-            }
-            else
-            {
-                var missing = storyDiaphragms.Where(kv => string.IsNullOrWhiteSpace(kv.Value.Diaphragm)).Select(kv => kv.Key).Take(6);
-                _log.AppendLine($"Diaphragm missing on storey(s): {string.Join(", ", missing)} — falling back to centroidal joint loads.");
-            }
-
-            if (!wroteUserLoads)
-            {
-                foreach (var pattern in patterns)
-                {
-                    CheckTarget(file);
-                    foreach (var row in pattern.Source.Stories)
-                    {
-                        double force = pattern.Force(row);
-                        if (force == 0) continue;
-                        if (row.DiaphragmShares is { Count: >= 2 })
-                            throw new InvalidOperationException($"{row.StoryName} has separate diaphragms and ETABS did not accept User Loads. One joint cannot carry them all.");
-                        var info = storyDiaphragms[row.StoryName];
-                        if (string.IsNullOrWhiteSpace(info.CentroidJoint))
-                            throw new InvalidOperationException($"No centroidal receiving joint found on {row.StoryName}.");
-                        SetAndVerifyPointWindForce(info.CentroidJoint, pattern.Name,
-                            pattern.GlobalX ? force : 0.0, pattern.GlobalX ? 0.0 : force, row.StoryName);
-                        _log.AppendLine($"Verified centroidal joint '{info.CentroidJoint}' for {pattern.Name} on {row.StoryName} ({force:F2} kN).");
-                    }
-                }
-            }
+            CheckTarget(file);
+            if (!TryWriteAndVerifyUserWindTable(patterns, storyDiaphragms))
+                throw new InvalidOperationException("ETABS did not accept the diaphragm User Loads. The new patterns are empty. Delete them, or use equal joint loads with a new prefix.");
 
             CheckTarget(file);
             CreateConfiguredCombinations(new WindSettings { CombinationRules = combinations }, requireNew: true);
@@ -215,7 +189,7 @@ public sealed class EtabsLoadApplier
         }
     }
 
-    private (string Diaphragm, double Cx, double Cy, string CentroidJoint) ResolveStoryDiaphragmAndCentroid(string storyName, string? preferredDiaphragm)
+    private (string Diaphragm, double Cx, double Cy) ResolveStoryDiaphragm(string storyName, string? preferredDiaphragm)
     {
         int ptCount = 0;
         string[] ptNames = [];
@@ -265,22 +239,17 @@ public sealed class EtabsLoadApplier
             : diaphCounts.OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault() ?? "";
 
         if (coords.Count == 0)
-            return (resolvedDiaph, 0.0, 0.0, "");
+            throw new InvalidOperationException($"Cannot read joint coordinates on {storyName}.");
 
         double cx = 0.5 * (coords.Min(c => c.X) + coords.Max(c => c.X));
         double cy = 0.5 * (coords.Min(c => c.Y) + coords.Max(c => c.Y));
 
-        // Prefer a joint explicitly assigned to the diaphragm closest to the geometric plan centroid
-        var candidates = !string.IsNullOrWhiteSpace(resolvedDiaph) && coords.Any(c => c.Diaph.Equals(resolvedDiaph, StringComparison.OrdinalIgnoreCase))
-            ? coords.Where(c => c.Diaph.Equals(resolvedDiaph, StringComparison.OrdinalIgnoreCase))
-            : coords;
-        var nearest = candidates.OrderBy(c => (c.X - cx) * (c.X - cx) + (c.Y - cy) * (c.Y - cy)).First();
-        return (resolvedDiaph, cx, cy, nearest.Id);
+        return (resolvedDiaph, cx, cy);
     }
 
     private bool TryWriteAndVerifyUserWindTable(
         WindReturnPeriodResult.Pattern[] patterns,
-        Dictionary<string, (string Diaphragm, double Cx, double Cy, string CentroidJoint)> storyDiaphragms)
+        Dictionary<string, (string Diaphragm, double Cx, double Cy)> storyDiaphragms)
     {
         try
         {
@@ -454,7 +423,7 @@ public sealed class EtabsLoadApplier
         }
         catch (Exception ex)
         {
-            _log.AppendLine($"Diaphragm User Loads table write skipped ({ex.Message}) — falling back to centroidal joint loads.");
+            _log.AppendLine($"Diaphragm User Loads table write skipped ({ex.Message})");
             return false;
         }
     }

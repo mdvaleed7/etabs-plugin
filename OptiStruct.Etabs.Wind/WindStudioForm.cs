@@ -1065,7 +1065,7 @@ internal sealed class WindStudioForm : Form
             }
             _btnApplyEtabs.Enabled = EtabsLoadApplier.CanTarget(_model, _sourceFile);
             _pushLog.Text = _btnApplyEtabs.Enabled
-                ? $"Target {_sourceFile}. New names only. Mode: {(applyMode == WindLoadApplicationMode.DiaphragmUserLoads ? "Native ETABS Diaphragm User Loads (with centroidal fallback & readback)" : "Equal joint share (legacy)")}. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify."
+                ? $"Target {_sourceFile}. New names only. Mode: {(applyMode == WindLoadApplicationMode.DiaphragmUserLoads ? "Native ETABS Diaphragm User Loads (with readback)" : "Equal joint share (legacy)")}. Click 'Apply Previewed Wind Loads to ETABS…' to write and verify."
                 : "Preview only. Applying wind loads requires the same saved, unlocked model in kN_m_C units.";
         }
         catch (ArgumentException ex) { _pushLog.Text = ex.Message; }
@@ -1089,7 +1089,7 @@ internal sealed class WindStudioForm : Form
                 throw new InvalidOperationException("Inputs changed. Calculate again.");
             var applyMode = (WindLoadApplicationMode)Math.Max(0, _cmbApplyMode.SelectedIndex);
             string modeNote = applyMode == WindLoadApplicationMode.DiaphragmUserLoads
-                ? "Storey forces will be written as native ETABS Diaphragm User Loads (or centroidal diaphragm joint loads if a floor lacks a diaphragm) and independently read back."
+                ? "Storey forces will be written as native ETABS Diaphragm User Loads (every loaded floor needs a diaphragm) and independently read back."
                 : "Every joint on a storey receives an equal share (legacy mode).";
             if (MessageBox.Show(this,
                 $"Create {plan.Patterns.Length} wind patterns and linear cases and {plan.Combinations.Length} combinations in {_sourceFile}?\r\n" +
