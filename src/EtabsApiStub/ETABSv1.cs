@@ -416,6 +416,7 @@ public interface cStory
     int GetHeight(string @Name, ref double @Height);
     int GetNameList(ref int @NumberNames, ref string[] @MyName);
     int GetStories_2(ref double @BaseElevation, ref int @NumberStories, ref string[] @StoryNames, ref double[] @StoryElevations, ref double[] @StoryHeights, ref bool[] @IsMasterStory, ref string[] @SimilarToStory, ref bool[] @SpliceAbove, ref double[] @SpliceHeight, ref int[] @color);
+    int SetHeight(string @Name, double @Height);
     int SetStories_2(double @BaseElevation, int @NumberStories, ref string[] @StoryNames, ref double[] @StoryHeights, ref bool[] @IsMasterStory, ref string[] @SimilarToStory, ref bool[] @SpliceAbove, ref double[] @SpliceHeight, ref int[] @color);
 }
 

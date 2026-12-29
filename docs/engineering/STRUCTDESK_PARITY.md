@@ -3,7 +3,7 @@
 > This earlier assessment reflects its own source revision. See the [current 22-tool comparison](STRUCTDESK_MENU_COMPARISON.md) for the local folder layout, newer features, tested differences and remaining gaps.
 
 **Reference Repository:** `https://github.com/mdvaleed7/StructDeskETABS` (HEAD `32adb15`, 22 toolkit modules in `ToolkitForm.cs`)  
-**Production Plugin:** **OptiStruct ETABS Helper** (`EtabsHelper.Plugin.dll` — 8 Hub categories, 45 unique routes)  
+**Production Plugin:** **OptiStruct ETABS Helper** (`EtabsHelper.Plugin.dll` — 8 Hub categories, 46 unique routes)  
 **Machine-Readable Ledger:** [`feature_parity_ledger.json`](feature_parity_ledger.json)
 
 > **Parity Methodology:** Functional parity is scored by **verified engineering workflow execution** across 8 independent evidence levels (`Documentation`, `DLL Signature`, `Compilation`, `Unit`, `Integration`, `Live Runtime`, `GUI Workflow`, `Engineering Validated`) — NOT by menu-item or file count. Features whose live ETABS model-write round trips or interactive desktop click-throughs have not yet been run on a disposable writable ETABS session remain explicitly marked `VALIDATION PENDING` for those levels.
@@ -57,4 +57,4 @@ ETABS Helper additionally provides capabilities absent from StructDeskETABS:
 ## 3. Parity Summary (Before vs After Consolidation)
 
 - **Before Consolidation (`main` `da35236`):** 7 categories, 31–39 Hub routes; slab detailing, grouped cages, wall assemblies, named mass sources, IS 16700 stability/backstay, and Foundation Handoff were missing or orphaned across 5 diverged branches; 15 dialogs suffered clipped, buried, or blocked Apply buttons; `AnalysisTables.VerticalForces` had a live ETABS 24 `Story Forces.P` sign bug (`-1383 kN` false error); `PluginFileInstaller` failed to build (`net10.0`).
-- **After Consolidation:** 8 categories, **45 unique verified Hub routes** covering **22/22 StructDeskETABS workflow areas** + 3 major beyond-StructDesk suites; **0 clipped Apply buttons** across all 15 write/handoff dialogs (`40/40` `ApplyUiOffline` PASS); **10/10 Release `.csproj` builds green (`0 warnings, 0 errors`)**; **11/11 offline verification suites PASS**; **11/12 live ETABS 24 read-only checks PASS** (12th check intentionally fail-closed on unselected `Modal` output case).
+- **After Consolidation:** 8 categories, **46 unique verified Hub routes** covering **22/22 StructDeskETABS workflow areas** + 3 major beyond-StructDesk suites; **0 clipped Apply buttons** across all 15 write/handoff dialogs (`40/40` `ApplyUiOffline` PASS); **10/10 Release `.csproj` builds green (`0 warnings, 0 errors`)**; **11/11 offline verification suites PASS**; **11/12 live ETABS 24 read-only checks PASS** (12th check intentionally fail-closed on unselected `Modal` output case).

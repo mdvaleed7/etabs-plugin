@@ -118,6 +118,12 @@ Live checks of the seismic, eccentricity and storey wind windows, and of staged 
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --staged-live C:\Temp\staged-check
 ```
 
+Live check of the project setup page, on the same terms:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --setup-live C:\Temp\setup-check
+```
+
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
 
 ## Documentation Index

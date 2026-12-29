@@ -25,7 +25,7 @@
 | 1 | `EtabsWindAutomation.SmokeTests.exe` | IS 875:2015 wind, IS/US/EC tall checks (`IS=48, US=40, EC=40`), IS 13920 confinement & wall BE, `fib MC2010` shortening, 9 diaphragm groups, 20 secondary-end guards, beam numbering, loading diagrams, slab & DPI fit | **PASS** | 50-yr `V_along = 3710.0 kN`, `V_across = 4124.6 kN`, `Mc` err `0.01%–0.11%`, 10-yr accel `0.199 m/s²`; 800 mm col `T12@100`, Wall BE `Lb = 1450 mm`, Col short `32.3 mm`, ResDiff `4.2 mm` |
 | 2 | `Etabs24Checks --typed-offline` | Full/Quarter/Not Run/mixed/step-envelope/zero-drift & restore guards | **PASS** | Exact fail-closed rejection on malformed/truncated/stale records |
 | 3 | `Etabs24Checks --structdesk-offline` | 86 seismic, stage, overwrite & BBS checks | **PASS** | 86 / 86 checks passed |
-| 4 | `Etabs24Checks --hub-offline` | 44 Hub navigation, 8 categories, 45 unique routes, Dark/Light offscreen PNG renders (`1040×660`, `1360×860`), `StiffnessUiChecks` | **PASS** | 44 / 44 checks passed; `stiffness-dark-offscreen.png`, `home-Dark`, `seismic-Dark`, `seismic-Light` visually inspected |
+| 4 | `Etabs24Checks --hub-offline` | 44 Hub navigation, 8 categories, 46 unique routes, Dark/Light offscreen PNG renders (`1040×660`, `1360×860`), `StiffnessUiChecks` | **PASS** | 44 / 44 checks passed; `stiffness-dark-offscreen.png`, `home-Dark`, `seismic-Dark`, `seismic-Light` visually inspected |
 | 5 | `Etabs24Checks --detail-report-offline` | Report provenance, HTML/DOCX/PDF shared-input integrity, beam numbering, per-end release preview, DXF guards | **PASS** | Zero XSS / provenance drift |
 | 6 | `Etabs24Checks --mesh-offline` | 10 mesh checks (floor & wall openings, local U/V, no-Apply read-only GUI guard, archived 17-element witness) | **PASS** | 10 / 10 checks passed |
 | 7 | `Etabs24Checks --foundation-offline` | 35 independent foundation benchmarks (`BM-F1..BM-F10`, see Section 3) | **PASS** | 35 / 35 checks passed |
@@ -166,3 +166,11 @@ Faults found and corrected:
 - `-SEQ` combinations report the maximum and minimum over every stage, including the unfinished building. The window now says this.
 
 Not covered: the size of creep and shrinkage (only that shortening increases and the reaction does not change), walls and slabs in stages, P-Delta, sequence generation, and the two file dialogs of the plan window (the writer behind the button was called directly).
+
+## 10. Project setup page, ETABS 24.0.0 (29 Dec 2026)
+
+*Model Tools > Project setup* records project data, design basis, modelling rules, load decisions, floor grades and special loads in `<model>.setup.json` beside the model. It reads storeys on request and never writes to ETABS. An item closes only with a valid value; starting values stay Open until someone confirms them; undecided items are left blank.
+
+`--apply-ui-offline` checks the rules, file handling and page. `--setup-live` presses the real buttons: storeys of 4.5, 3.3 and 3.3 m read as metres from a model shown in millimetres (11.1 m in total), the model file, units and lock did not change, a second model in the folder opened the same file, and only a storey whose height changed needed checking again.
+
+Not covered: the Open and Save as dialogs, models with several towers. Nothing compares the model with the file yet.

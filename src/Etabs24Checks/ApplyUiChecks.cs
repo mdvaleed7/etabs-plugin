@@ -86,6 +86,10 @@ internal static class ApplyUiChecks
         VerifyDialog("TimeMaterialForm", () => new TimeMaterialForm(null!), new Size(820, 540),
             "Apply Material Settings to ETABS", "Close");
 
+        VerifyDialog("ProjectSetupForm", () => new ProjectSetupForm(null), new Size(900, 560),
+            "Read floors from ETABS", "Save", "Save as", "Open", "Close");
+        AssignmentLiveChecks.SetupOffline(Must);
+
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!
         using (var main = new Form1())
         {
