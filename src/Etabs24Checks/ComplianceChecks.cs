@@ -156,7 +156,7 @@ internal static partial class AssignmentLiveChecks
     internal static int RunCompliance(string folder, int? pid = null)
     {
         using var answers = new DialogAnswers();
-        return Session(folder, pid, [("members", Members), ("american", American)]);
+        return Session(folder, pid, [("members", Members), ("american", American), ("eurocode", Eurocode)]);
     }
 
     /// <summary>Separate members with hand sums, and a small ductile frame designed by ETABS.</summary>
@@ -212,13 +212,15 @@ internal static partial class AssignmentLiveChecks
         Expect(alongX.Length == 4 && alongY.Length == 4, $"clear spans 5600 and 5400 mm between 400 x 600 columns: {string.Join(", ", beams.Select(b => $"{b.Clear:0}").Distinct())}");
         // 6.1.4 by hand: beam along X, column 600 across and 400 along: 600 + 2 min(600, 300) = 1200; along Y: 400 + 2 min(400, 450) = 1200; round 500: 500 + 2 min(500, 375) = 1250.
         Expect(alongX.Concat(alongY).All(b => Math.Abs(b.Widest - 1200) < 1), "width allowed by the 400 x 600 columns: 1200 mm"); var w = beams.Single(b => b.Name == Label(wide)); Expect(Math.Abs(w.Widest - 1250) < 1 && Math.Abs(w.Clear - 4750) < 1 && !w.Whole, $"on the round column: {w}");
+        // EN 1998-1 (5.6) by hand: along X min(600 + 500, 1200) = 1100, along Y min(400 + 500, 800) = 800, round min(500 + 500, 1000) = 1000.
+        var europe = Duct.Read(m, Check.Read(m), Duct.Code.Eurocode); double Wide(string b) => europe.Beams.Value.Single(q => q.Name == b).Widest; Expect(alongX.All(b => Math.Abs(Wide(b.Name) - 1100) < 1) && alongY.All(b => Math.Abs(Wide(b.Name) - 800) < 1) && Math.Abs(Wide(w.Name) - 1000) < 1, "beam widths allowed by EN 1998-1: 1100, 800 and 1000 mm"); Expect(Why(europe.Joints).Contains("not Eurocode 2-2004"), "joints of an IS 456 design are not taken for Eurocode 2");
         Expect(double.IsNaN(beams.Single(b => b.Name == Label(skew)).Widest), "a wide beam on a column at 30 degrees is not judged");
         var round = r.Columns.Value.Single(c => c.Round); Expect(Math.Abs(round.AreaMm2 - Math.PI * 62500) < 10 && round.Fck is > 39.9 and < 40.1, $"round column: {round}");
         double own = Math.PI / 16 * Hc * 25, beamEnd = 0; { int n = 0; string[] o = [], e = [], lc = [], st = []; double[] sn = [], fx = [], fy = [], fz = [], mx = [], my = [], mz = []; foreach (string c in new[] { "Dead", "QA_LL", "EQX" }) { Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Output"); Ok(m.Results.Setup.SetCaseSelectedForOutput(c), "Output"); Ok(m.Results.JointReact(post.I, eItemTypeElm.ObjectElm, ref n, ref o, ref e, ref lc, ref st, ref sn, ref fx, ref fy, ref fz, ref mx, ref my, ref mz), "Reaction"); beamEnd += 1.2 * fz[0]; } }
         // The gravity combination would give more, but only combinations with an earthquake count.
         Compare("axial force of the round column, U2 (kN)", r.AxialKN.Value[round.Name], beamEnd, beamEnd); Expect(beamEnd > 1.2 * (own + 2000) && beamEnd < 1.5 * (own + 2000) + 600, $"U2 of the combinations with an earthquake: {beamEnd:0}");
         var p1 = r.Piers.Value.Single(p => p.Name == "P1 Story1"); Expect(Math.Abs(p1.Length - 4000) < 1 && Math.Abs(p1.Thickness - 200) < .5, $"straight pier of two pieces: {p1}"); Expect(double.IsNaN(r.Piers.Value.Single(p => p.Name == "P2 Story1").Length), "an L-shaped pier is not judged");
-        Compare("pier shear (kN)", r.PierForces.Value["P1 Story1"].ShearKN, 1.5 * 400, 600); Expect(r.PierForces.Value["P1 Story1"].Tension, "tension in 0.9 dead + 1.5 earthquake is found"); Expect(!r.PierForces.Value["P2 Story1"].Tension, "a pier under its own weight has no tension");
+        Compare("pier shear (kN)", r.PierForces.Value["P1 Story1"].ShearKN, 1.5 * 400, 600); Expect(r.PierForces.Value["P1 Story1"].Tension, "tension in 0.9 dead + 1.5 earthquake is found"); Expect(!r.PierForces.Value["P2 Story1"].Tension, "a pier under its own weight has no tension"); Compare("greatest pier compression with an earthquake (kN)", r.PierForces.Value["P1 Story1"].CompressionKN, 1.5 * (4 * .2 * Hc * 25 + 900), 1470);
         var s1 = r.Couplings.Value.Single(); Expect(Math.Abs(s1.Clear - 1500) < 1 && Math.Abs(s1.Depth - 1000) < 1 && Math.Abs(s1.Thickness - 200) < .5 && Math.Abs(s1.Fck - 40) < .1, $"coupling beam: {s1}"); Compare("coupling beam shear (kN)", s1.ShearKN, 1.5 * (1.5 * .2 * 25 + 80), 131.25); // ETABS adds 1.5 dead + 1.5 earthquake when it designs
         Expect(r.Walls.Value.Length == 6 && r.Walls.Value.All(x => Math.Abs(x.Thickness - 200) < .5 && Math.Abs(x.StoreyMm - 1000 * Hc) < 1), $"walls: {r.Walls.Value.Length}");
 

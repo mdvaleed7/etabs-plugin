@@ -137,15 +137,14 @@ internal static partial class AssignmentLiveChecks
         using var form = new UsTallForm(null!); _ = form.Handle; foreach (var c in Tree(form)) _ = c.Handle; Press(form, "Check model"); must(Status(form).Contains("ULS or SLS") && !Named<Button>(form, "Export…").Enabled && Tree(form).All(c => c.Text != "Choose setup file…"), "US window: asks which model this is, and needs no Indian setup file");
     }
 
-    /// <summary>A five-storey special moment frame, stiffer on one side, with the ASCE 7-22 pattern and the ACI 318-19 design of ETABS.</summary>
-    private static void American(cSapModel m, string folder, string name)
+    /// <summary>Four columns on a square bay with rigid floors, one side with deep beams, wind and live loads. Returns the top joint of each column by storey and corner.</summary>
+    private static Dictionary<(int Storey, int Corner), string> FiveStoreys(cSapModel m, double[] columnK, double[] beamK)
     {
-        const int storeys = 5; const double r = 8, cd = 5.5, omega = 3, sds = 1, sd1 = .6, s1 = .5, tl = 8, hn = storeys * Hc;
+        const int storeys = 5; double[] slabK = [1, 1, 1, .25, .25, .25, 1, 1, 1, 1];
         Start(m, storeys); Ok(m.PropMaterial.SetWeightAndMass("QA_C", 1, 25), "Unit weight"); Ok(m.PropMaterial.SetOConcrete_1("QA_C", 40000, false, 0, 1, 1, .002, .0035, -.1, 0, 0), "Concrete strength");
-        const string steel = "QA_420"; Ok(m.PropMaterial.SetMaterial(steel, eMatType.Rebar), "Rebar"); Ok(m.PropMaterial.SetORebar_1(steel, 4.2e5, 5.5e5, 4.2e5, 5.5e5, 2, 1, .01, .09, -.1, false), "Rebar strength");
         Ok(m.PropFrame.SetRectangle("QA_C46", "QA_C", .4, .6), "Column 400 along X, 600 along Y"); Ok(m.PropFrame.SetRectangle("QA_DEEP", "QA_C", 1, .3), "Deep beam"); Ok(m.Diaphragm.SetDiaphragm(Dia, false), "Rigid diaphragm");
         foreach (var (p, type) in new[] { ("EQX", eLoadPatternType.Quake), ("EQY", eLoadPatternType.Quake), ("QA_LL", eLoadPatternType.Live), ("WX", eLoadPatternType.Wind), ("WY", eLoadPatternType.Wind) }) Ok(m.LoadPatterns.Add(p, type, 0, true), "Pattern " + p);
-        (double X, double Y)[] at = [(0, 0), (L, 0), (L, L), (0, L)]; var ends = new Dictionary<(int Storey, int Corner), string>(); double[] columnK = [1, 1, 1, .1, .7, .7, 1, 1], beamK = [1, 1, 1, .1, .35, .35, 1, 1], slabK = [1, 1, 1, .25, .25, .25, 1, 1, 1, 1];
+        (double X, double Y)[] at = [(0, 0), (L, 0), (L, L), (0, L)]; var ends = new Dictionary<(int Storey, int Corner), string>();
         for (int k = 1; k <= storeys; k++)
         {
             for (int i = 0; i < 4; i++)
@@ -155,6 +154,15 @@ internal static partial class AssignmentLiveChecks
             }
             double[] xs = [0, L, L, 0], ys = [0, 0, L, L], zs = [k * Hc, k * Hc, k * Hc, k * Hc]; string slab = ""; Ok(m.AreaObj.AddByCoord(4, ref xs, ref ys, ref zs, ref slab, "QA_SL"), "Slab"); Ok(m.AreaObj.SetDiaphragm(slab, Dia), "Slab diaphragm"); Ok(m.AreaObj.SetModifiers(slab, ref slabK), "Slab factors"); Ok(m.AreaObj.SetLoadUniform(slab, "QA_LL", -2, 6, true, "Global"), "Live load");
         }
+        return ends;
+    }
+
+    /// <summary>A five-storey special moment frame, stiffer on one side, with the ASCE 7-22 pattern and the ACI 318-19 design of ETABS.</summary>
+    private static void American(cSapModel m, string folder, string name)
+    {
+        const int storeys = 5; const double r = 8, cd = 5.5, omega = 3, sds = 1, sd1 = .6, s1 = .5, tl = 8, hn = storeys * Hc;
+        var ends = FiveStoreys(m, [1, 1, 1, .1, .7, .7, 1, 1], [1, 1, 1, .1, .35, .35, 1, 1]);
+        const string steel = "QA_420"; Ok(m.PropMaterial.SetMaterial(steel, eMatType.Rebar), "Rebar"); Ok(m.PropMaterial.SetORebar_1(steel, 4.2e5, 5.5e5, 4.2e5, 5.5e5, 2, 1, .01, .09, -.1, false), "Rebar strength");
         void Import(string table, string[] fields, params string[][] rows) => EccentricityWriteForm.Import(m, table, new(EccentricityWriteForm.ReadTable(m, table).Version, fields, [], [], []), rows);
         string[] Quake(string p, bool x, bool eccentric = true) { string e = eccentric ? "Yes" : "No", a = x ? "Yes" : "No", b = x ? "No" : "Yes", ae = x ? e : "No", be = x ? "No" : e; return [p, "No", a, ae, ae, b, be, be, "0.05", $"Story{storeys}", "Base", "Program Calculated", "0.016; 0.9", "1", "0.6", "8", "D", "0.5", "8", "1", "3", "5.5"]; }
         string[] quakeFields = ["Name", "IsAuto", "XDir", "XDirPlusE", "XDirMinusE", "YDir", "YDirPlusE", "YDirMinusE", "EccRatio", "TopStory", "BotStory", "PeriodType", "CtAndX", "Sds", "Sd1", "TL", "SiteClass", "S1", "R", "I", "Omega", "Cd"]; const string quakeTable = "Load Pattern Definitions - Auto Seismic - ASCE 7-22";
@@ -177,7 +185,7 @@ internal static partial class AssignmentLiveChecks
             return GridOf(form, "grid").Rows.Cast<DataGridViewRow>().Select(q => ($"{q.Cells["Item"].Value}", $"{q.Cells["In the model"].Value}", $"{q.Cells["Result"].Value}", $"{q.Cells["Note"].Value}")).ToArray();
         }
         Expect(Run().Length == 0 && !m.GetModelIsLocked(), "without results: nothing is judged and the analysis is not run");
-        Solve(m, file); int n = 0; string[] frames = []; Out.Cases pick = new("101", "Modal", "SPECX", "SPECY", "EQX", "EQY", "WX", "WY", $"Story{storeys}");
+        Solve(m, file); string[] frames = []; Out.Cases pick = new("101", "Modal", "SPECX", "SPECY", "EQX", "EQY", "WX", "WY", $"Story{storeys}");
         Expect(!Us.Read(m, pick).TwistX.Value.Eccentric && Us.Read(m, pick).TwistY.Value.Eccentric, "a pattern without eccentricity is noticed");
         // Scale the spectrum to 1.02 V, as an engineer would, and solve again.
         double w = storeys * (L * L * .15 + (2 * 5.5 + 5.4) * .15 + 5.4 * .3) * 25 /* beams between the column faces */ + (storeys - .5) * (2 * .36 + 2 * .24) * Hc * 25, ta = .0466 * Math.Pow(hn, .9), v;
@@ -185,7 +193,7 @@ internal static partial class AssignmentLiveChecks
         v = Math.Max(V(tx!.Value) / early.ShearX.Value.Spectrum, V(ty!.Value) / early.ShearY.Value.Spectrum); Ok(m.SetModelIsLocked(false), "Unlock the scratch model"); Import(quakeTable, quakeFields, Quake("EQX", true), Quake("EQY", false)); Spectrum(9.80665 * v * 1.02); SaveNew(m, file) /* ETABS will not analyse after a table edit until the model is saved and reopened */; Solve(m, file); Ok(m.DesignConcrete.StartDesign(), "Concrete frame design");
         string before = Setup.Hash(file); Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Output"); Ok(m.Results.Setup.SetCaseSelectedForOutput("Dead"), "Output"); string[] table = ["Modal"]; Ok(m.DatabaseTables.SetLoadCasesSelectedForDisplay(ref table), "Table cases");
 
-        var o = Out.Read(m, pick); var f = Us.Read(m, pick); var input = Check.Read(m); var d = Duct.Read(m, input, american: true); var cuts = Tall.Read(m, pick).Value;
+        var o = Out.Read(m, pick); var f = Us.Read(m, pick); var input = Check.Read(m); var d = Duct.Read(m, input, Duct.Code.American); var cuts = Tall.Read(m, pick).Value;
         var patterns = f.Patterns.Value; Expect(patterns.Length == 2 && patterns.All(q => q is { R: r, Cd: cd, Omega: omega, Ie: 1, Sds: sds, Tl: tl } && Math.Abs(q.Sd1 - sd1) < 1e-6 && Math.Abs(q.S1 - s1) < 1e-6) && patterns.Single(q => q.Name == "EQX").Direction == "X" && patterns.Single(q => q.Name == "EQY").Direction == "Y", "ASCE 7-22 patterns: " + string.Join("; ", patterns.Select(q => q.ToString())));
         foreach (var (p, t, shear) in new[] { ("EQX", tx.Value, o.ShearX.Value.Static), ("EQY", ty.Value, o.ShearY.Value.Static) })
         {
@@ -225,7 +233,8 @@ internal static partial class AssignmentLiveChecks
         Ok(m.SetPresentUnits(eUnits.kN_m_C), "Units"); foreach (var q in first!.Values) Console.WriteLine($"     {q.Result,-11} {q.Item}: {q.Model} | {q.Note}");
         void Is(string want, string item, string says = "") { var q = first[item]; Expect(q.Result == want && $"{q.Model} {q.Note}".Contains(says), $"{want}: {item} = {q.Result} {q.Model} {q.Note}"); } static string Text(double z, string format) => z.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
         Is(Check.Pass, "Height for the structural system", "no limit"); Is(Check.Pass, "Earthquake values in the model"); Is(Check.Pass, "Period in the earthquake patterns"); Is(Check.Pass, "Stiffness factors, ULS model"); foreach (string a in new[] { "X", "Y" }) { Is(Check.Pass, "Static base shear / V, " + a); Is(Check.Pass, "Spectrum base shear / V, " + a); Is(Check.Pass, "Soft storey, " + a); }
-        Is(Check.NotChecked, "Torsional irregularity ratio, Y", "Irregular"); Is(drift <= .02 / 1.3 ? Check.Pass : Check.NotChecked, "Design storey drift, X", Text(drift, "0.0000")); if (drift > .02 / 1.3) Is(Check.NotChecked, "Design storey drift, X", "unscaled spectrum"); // the test spectrum is scaled up to reach V Expect(first["Stability coefficient θ, X"].Model.StartsWith(Text(theta, "0.0000")), $"stability coefficient {theta:0.0000}: {first["Stability coefficient θ, X"]}");
+        Is(Check.NotChecked, "Torsional irregularity ratio, Y", "Irregular"); Is(drift <= .02 / 1.3 ? Check.Pass : Check.NotChecked, "Design storey drift, X", Text(drift, "0.0000")); if (drift > .02 / 1.3) Is(Check.NotChecked, "Design storey drift, X", "unscaled spectrum"); // the test spectrum is scaled up to reach V
+        Expect(first["Stability coefficient θ, X"].Model.StartsWith(Text(theta, "0.0000")), $"stability coefficient {theta:0.0000}: {first["Stability coefficient θ, X"]}");
         Is(Check.Pass, "Beam width / width allowed by the column"); Is(Check.Pass, "Least column size", "400"); Is(Check.NotNeeded, "Dual system: share of the moment frames"); Is(Check.NotChecked, "Wall shear / greatest strength", "no wall piers");
         Expect(Run(form => Named<TextBox>(form, "SDS").Text = "0.9").Single(q => q.Item == "Earthquake values in the model").Result == Check.Fail, "an SDS other than that of the model fails"); Expect(Run(form => Named<TextBox>(form, "S1").Text = "").Single(q => q.Item == "Spectrum base shear / V, X") is { Result: Check.NotChecked, Note: "Enter S1." }, "an empty S1 leaves the base shear NOT CHECKED");
         bool dead = false; int shown = 0; string[] cases = []; Ok(m.Results.Setup.GetCaseSelectedForOutput("Dead", ref dead), "Output"); Ok(m.DatabaseTables.GetLoadCasesSelectedForDisplay(ref shown, ref cases), "Table cases");

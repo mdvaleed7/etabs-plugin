@@ -103,6 +103,9 @@ internal static class ApplyUiChecks
         VerifyDialog("UsTallForm", () => new UsTallForm(null!), new Size(900, 560),
             "Check model", "Export", "Close");
         AssignmentLiveChecks.AmericanOffline(Must);
+        VerifyDialog("EuroTallForm", () => new EuroTallForm(null!), new Size(900, 560),
+            "Check model", "Export", "Close");
+        AssignmentLiveChecks.EurocodeOffline(Must);
 
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!
         using (var main = new Form1())

@@ -17,7 +17,9 @@ internal static class DuctileChecklist
     internal sealed record Wall(string Name, double Thickness, double StoreyMm, double Fck);
     /// <summary>Wall pier in one storey. Length and Thickness are NaN when its walls are not one straight piece of one thickness.</summary>
     internal sealed record Pier(string Name, double Length, double Thickness, double Fck);
-    internal sealed record Force(double ShearKN, bool Tension);
+    /// <summary>CompressionKN: greatest in the earthquake combinations.</summary>
+    internal sealed record Force(double ShearKN, bool Tension, double CompressionKN = double.NaN);
+    internal enum Code { Indian, American, Eurocode }
     internal sealed record Coupling(string Name, double Clear, double Depth, double Thickness, double Fck, double ShearKN);
     /// <summary>ETABS ratios at the top of a column, the worse of both directions: joint shear stress / strength and column / beam strength; NaN when ETABS gives none.</summary>
     internal sealed record Joint(string Name, double Shear, double ColumnBeam, bool Roof = false);
@@ -154,10 +156,10 @@ internal static class DuctileChecklist
     /// <summary>A combination down to its load cases. Quake: largest factor on an earthquake case, 0 without one.</summary>
     private sealed record Combo(string Name, HashSet<string> Cases, double Quake);
 
-    /// <summary>Forces need a solved model; sizes do not. American: earthquake at 1.0 (ASCE 7), wide beams and joint ratios by ACI 318.</summary>
-    internal static Facts Read(cSapModel model, InputChecklist.Facts input, bool american = false)
+    /// <summary>Forces need a solved model; sizes do not. American: earthquake at 1.0 (ASCE 7), wide beams and joint ratios by ACI 318. Eurocode: earthquake at 1.0, wide beams by EN 1998-1 (5.6), joint ratios by Eurocode 2-2004.</summary>
+    internal static Facts Read(cSapModel model, InputChecklist.Facts input, Code code = Code.Indian)
     {
-        double quakeFactor = american ? 1 : 1.2; string designCode = american ? "ACI 318" : "IS 456";
+        double quakeFactor = code == Code.Indian ? 1.2 : 1; string designCode = code switch { Code.American => "ACI 318", Code.Eurocode => "Eurocode 2-2004", _ => "IS 456" };
         using var selection = new KeepSelection(model);
         using var output = new OutputChecklist.KeepOutput(model);
         var units = GravityUnits.From(model.GetPresentUnits()); double mm = units.Metres * 1000, mpa = units.Kilonewtons / (units.Metres * units.Metres) / 1000;
@@ -241,7 +243,7 @@ internal static class DuctileChecklist
                     }).ToArray();
                     clear -= met.Max(c => c.Along) / 2;
                     // A beam no wider than the column is within the clause at any angle.
-                    double here = met.Min(c => c.Known || b.Size.T2 <= c.Across ? WidestBeam(c.Across, c.Along, american ? .7 : .75) : double.NaN); widest = double.IsNaN(here) || double.IsNaN(widest) ? double.NaN : Math.Min(widest, here);
+                    double here = met.Min(c => c.Known || b.Size.T2 <= c.Across ? code == Code.Eurocode ? Math.Min(c.Across + b.Size.T3, 2 * c.Across) : WidestBeam(c.Across, c.Along, code == Code.American ? .7 : .75) : double.NaN); widest = double.IsNaN(here) || double.IsNaN(widest) ? double.NaN : Math.Min(widest, here);
                 }
                 bool On(string end) => posts.Contains(end) || wall.Contains(end);
                 return b.Size.Round ? new Beam(b.Name, double.NaN, double.NaN, double.NaN, double.NaN, false) : new Beam(b.Name, b.Size.T2, b.Size.T3, clear, widest, On(b.I) && On(b.J));
@@ -296,9 +298,9 @@ internal static class DuctileChecklist
         var pierForces = Try(() =>
         {
             Select(_ => true); int n = 0; string[] s = [], q = [], lc = [], loc = []; double[] p = [], v2 = [], v3 = [], t = [], m2 = [], m3 = [];
-            if (piers.Value.Length == 0) return [];
+            if (piers.Value.Length == 0) return []; var quakes = combos.Value.Where(c => c.Quake > 0).Select(c => c.Name).ToHashSet();
             Ok(results.PierForce(ref n, ref s, ref q, ref lc, ref loc, ref p, ref v2, ref v3, ref t, ref m2, ref m3), "Pier forces");
-            return Enumerable.Range(0, n).Where(i => double.IsFinite(v2[i]) && double.IsFinite(p[i])).GroupBy(i => Place(s[i], q[i])).ToDictionary(g => g.Key, g => new Force(g.Max(i => Math.Abs(v2[i])) * units.Kilonewtons, g.Any(i => p[i] * units.Kilonewtons > .01)));
+            return Enumerable.Range(0, n).Where(i => double.IsFinite(v2[i]) && double.IsFinite(p[i])).GroupBy(i => Place(s[i], q[i])).ToDictionary(g => g.Key, g => new Force(g.Max(i => Math.Abs(v2[i])) * units.Kilonewtons, g.Any(i => p[i] * units.Kilonewtons > .01), g.Where(i => quakes.Contains(lc[i])).Select(i => Math.Max(0, -p[i]) * units.Kilonewtons).DefaultIfEmpty(double.NaN).Max()));
         });
         var couplings = Try(() =>
         {
@@ -321,7 +323,7 @@ internal static class DuctileChecklist
         });
         var joints = Try(() =>
         {
-            string code = ""; Ok(model.DesignConcrete.GetCode(ref code), "Read concrete design code"); ModelWriteGuard.Require(code.Contains(designCode, StringComparison.OrdinalIgnoreCase), $"The concrete frame design code is {code}, not {designCode}.");
+            string inUse = ""; Ok(model.DesignConcrete.GetCode(ref inUse), "Read concrete design code"); ModelWriteGuard.Require(inUse.Contains(designCode, StringComparison.OrdinalIgnoreCase), $"The concrete frame design code is {inUse}, not {designCode}.");
             ModelWriteGuard.Require(solved && model.DesignConcrete.GetResultsAvailable(), "Run the concrete frame design first. ETABS then gives this ratio.");
             string roof = input.Storeys.Value.Storeys.MaxBy(s => s.TopM)!.Name;
             return frames.Value.Where(c => c.Column).Select(c =>

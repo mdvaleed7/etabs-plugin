@@ -49,6 +49,7 @@ internal static class WindLiveChecks
     internal static int Session(string folder, int? pid, (string Name, Action<cSapModel, string, string> Run)[] scenarios)
     {
         folder = Path.GetFullPath(folder);
+        if (Environment.GetEnvironmentVariable("ETABS_ONLY") is { Length: > 0 } only) { scenarios = scenarios.Where(s => s.Name == only).ToArray(); Console.WriteLine($"Part run: only {only}, {scenarios.Length} scenario"); }
         if (Directory.Exists(folder)) { Console.Error.WriteLine("Give a folder that does not exist yet."); return 2; }
         Directory.CreateDirectory(folder);
         using var process = pid is int id ? Process.GetProcessById(id)

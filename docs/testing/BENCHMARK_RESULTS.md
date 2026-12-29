@@ -345,3 +345,37 @@ Not tested live with the American rules: walls, coupling beams, dual systems and
 | `--checklist-live` | 52 of 52 |
 
 All 20 offline suite runs pass.
+
+## 17. Eurocode 8 high-rise window (29 Dec 2026)
+
+New read-only window "Eurocode 8 high-rise", from EN 1998-1:2004. The structural system, ductility class, regularity, spectrum values, q, ν, αcc and γC are typed in, because National Annexes change them. A blank value gives NOT CHECKED.
+
+The live test solves the five-storey frame of section 16 as DCM with the Eurocode 8 pattern and spectrum of ETABS: ag 0.15 g, ground D, q 3.9. Compared with hand sums or the ETABS design table:
+
+| Quantity | By hand | Plugin |
+|---|---|---|
+| Effective weight | 1725.00 kN | 1725.00 kN |
+| Static base shear X / Y | 141.74 / 182.55 kN | 141.74 / 182.55 kN |
+| Load at the foot, dead + 0.3 live | 1893.00 kN | 1893.00 kN |
+| Joint shear and strength ratios, 20 joints | ETABS table | Same |
+
+The spectrum shear agrees with the complete quadratic combination worked out from the listed modes within 2 %. The rows are the same in kN-m, N-mm and kip-ft units. The model file, results, output choice and table choice stay unchanged. A spectrum case with half the scale factor fails, and so does an S that differs from the model.
+
+The axial force used for νd is the greatest of all design combinations with an earthquake. ETABS adds its own when it designs, so it can be higher than that of the project combinations (801.7 against 722.9 kN here).
+
+Found and corrected:
+
+- **Older Eurocode profile.** It named EN 1998-1 as the source of a 1.20 edge drift limit and a 70 % storey stiffness limit. The code gives neither number. Both are now labelled as screening values; the values themselves are unchanged.
+- **A test that did not run.** The θ check of the live test of section 16 stood behind a comment mark. It now runs and passes.
+
+ETABS facts: for Eurocode 2-2004 the joint value of the API is column / beam strength, while the table shows 1.3 × beam / column. At the roof the table gives joint shear but no strength ratio.
+
+Not tested live with the Eurocode rules: walls, coupling beams, DCH and wind drift. Their limits are tested offline. The wall reader, its earthquake compression and the beam widths of EN 1998-1 (5.6) are compared with hand sums in the separate member test.
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 1067 of 1067 |
+| `--foundation-offline` | 41 of 41 |
+| `--compliance-live` | 253 of 253 (Indian members, American and Eurocode) |
+
+All 20 offline suite runs pass. `--output-live` and `--checklist-live` were not run again; their windows did not change.

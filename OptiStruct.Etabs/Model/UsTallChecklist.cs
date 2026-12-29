@@ -288,22 +288,27 @@ internal static class UsTallChecklist
     }
 
     // ---------- ETABS ----------
+    internal static DataRow[] Table(cSapModel model, string key) { try { return [.. AnalysisTables.Read(model, key).Rows.Cast<DataRow>()]; } catch (InvalidOperationException) { return []; } } // a table without rows
+    internal static bool Yes(DataRow r, string field) => r.Table.Columns.Contains(field) && $"{r[field]}".Equals("Yes", StringComparison.OrdinalIgnoreCase);
+    internal static double Of(DataRow r, string field) => r.Table.Columns.Contains(field) && double.TryParse($"{r[field]}", NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : double.NaN;
+    /// <summary>A pattern with several positions of the load is solved as NAME(1/3), NAME(2/3) and so on; only those rows show the period.</summary>
+    internal static string Parent(DataRow r) => Yes(r, "IsAuto") && System.Text.RegularExpressions.Regex.Match($"{r["Name"]}", @"^(.+)\(\d+/\d+\)$") is { Success: true } m ? m.Groups[1].Value : "";
+    /// <summary>Whether every pattern of a static case holds 5 % eccentricity to both sides. Patterns: rows of the automatic earthquake tables.</summary>
+    internal static bool Eccentric(cSapModel model, string name, bool x, DataRow[] patterns)
+    {
+        string axis = x ? "X" : "Y"; int n = 0; string[] kinds = [], loads = []; double[] sf = []; ModelWriteGuard.Check(model.LoadCases.StaticLinear.GetLoads(name, ref n, ref kinds, ref loads, ref sf), "Read loads of " + name);
+        bool Both(string pattern) => patterns.Where(r => $"{r["Name"]}" == pattern).ToArray() is { Length: > 0 } own && own.Any(r => Yes(r, $"{axis}DirPlusE")) && own.Any(r => Yes(r, $"{axis}DirMinusE")) && own.Where(r => Yes(r, $"{axis}DirPlusE") || Yes(r, $"{axis}DirMinusE")).All(r => Of(r, "EccRatio") >= .05 - 1e-6);
+        return n > 0 && loads.Take(n).All(Both);
+    }
     internal static Facts Read(cSapModel model, OutputChecklist.Cases pick)
     {
         using var selection = new KeepSelection(model); double metres = GravityUnits.From(model.GetPresentUnits()).Metres;
         static Fact<T> Try<T>(Func<T> read) { try { return new(read()); } catch (Exception ex) { return new(ex.Message, false); } }
-        DataRow[] Table(string key) { try { return [.. AnalysisTables.Read(model, key).Rows.Cast<DataRow>()]; } catch (InvalidOperationException) { return []; } } // a table without rows
-        static bool Yes(DataRow r, string field) => r.Table.Columns.Contains(field) && $"{r[field]}".Equals("Yes", StringComparison.OrdinalIgnoreCase);
-        static double Of(DataRow r, string field) => r.Table.Columns.Contains(field) && double.TryParse($"{r[field]}", NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : double.NaN;
-        var auto = Table("Load Pattern Definitions - Auto Seismic - ASCE 7-22"); var plain = Table("Load Pattern Definitions - Auto Seismic - User Coefficient");
-        // A pattern with several positions of the load is solved as NAME(1/3), NAME(2/3) and so on; only those rows show the period.
-        static string Parent(DataRow r) => Yes(r, "IsAuto") && System.Text.RegularExpressions.Regex.Match($"{r["Name"]}", @"^(.+)\(\d+/\d+\)$") is { Success: true } m ? m.Groups[1].Value : "";
+        var auto = Table(model, "Load Pattern Definitions - Auto Seismic - ASCE 7-22"); var plain = Table(model, "Load Pattern Definitions - Auto Seismic - User Coefficient");
         Fact<Twist> Turning(string name, bool x) => Try(() =>
         {
             string axis = x ? "X" : "Y"; ModelWriteGuard.Require(model.GetModelIsLocked(), "Run the analysis first. The model has no results."); ModelWriteGuard.Require(name != "", $"Choose the static earthquake case {axis}.");
-            int n = 0; string[] kinds = [], loads = [], shown = []; double[] sf = []; ModelWriteGuard.Check(model.LoadCases.StaticLinear.GetLoads(name, ref n, ref kinds, ref loads, ref sf), "Read loads of " + name);
-            bool Both(string pattern) => auto.Concat(plain).Where(r => $"{r["Name"]}" == pattern).ToArray() is { Length: > 0 } own && own.Any(r => Yes(r, $"{axis}DirPlusE")) && own.Any(r => Yes(r, $"{axis}DirMinusE")) && own.Where(r => Yes(r, $"{axis}DirPlusE") || Yes(r, $"{axis}DirMinusE")).All(r => Of(r, "EccRatio") >= .05 - 1e-6);
-            bool eccentric = n > 0 && loads.Take(n).All(Both); var tables = model.DatabaseTables; int k = 0; ModelWriteGuard.Check(tables.GetLoadCasesSelectedForDisplay(ref k, ref shown), "Read table cases"); shown = k == 0 ? [] : shown;
+            string[] shown = []; bool eccentric = Eccentric(model, name, x, [.. auto, .. plain]); var tables = model.DatabaseTables; int k = 0; ModelWriteGuard.Check(tables.GetLoadCasesSelectedForDisplay(ref k, ref shown), "Read table cases"); shown = k == 0 ? [] : shown;
             try
             {
                 string[] only = [name]; ModelWriteGuard.Check(tables.SetLoadCasesSelectedForDisplay(ref only), "Choose table case");
@@ -351,6 +356,6 @@ internal sealed class UsTallForm : OutputChecklistForm
         }
         var project = new UsTallChecklist.Project(system.Text, risk.Text, Number("SDS"), Number("SD1"), Number("S1"), Number("TL (s)"), Number("Height hn (m)"), Number("ρ"), Number("Wind drift 1 /"));
         var input = InputChecklist.Read(Model);
-        return UsTallChecklist.Compare(project, input, OutputChecklist.Read(Model, Picked), DuctileChecklist.Read(Model, input, american: true), TallComplianceChecklist.Read(Model, Picked), UsTallChecklist.Read(Model, Picked), uls);
+        return UsTallChecklist.Compare(project, input, OutputChecklist.Read(Model, Picked), DuctileChecklist.Read(Model, input, DuctileChecklist.Code.American), TallComplianceChecklist.Read(Model, Picked), UsTallChecklist.Read(Model, Picked), uls);
     }
 }

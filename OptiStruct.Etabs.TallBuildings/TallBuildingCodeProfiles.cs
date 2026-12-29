@@ -230,9 +230,9 @@ public sealed record TallCodeProfile(
             TorsionUsesMaxOverMin: false,
             TorsionIrregularityLimit: 1.20,
             TorsionExtremeLimit: 1.40,
-            TorsionClause: "EN 1998-1 Cl. 4.2.3.2 (Plan regularity & edge drift screening Delta_max/Delta_avg <= 1.20)",
+            TorsionClause: "Screening value 1.20, not a limit of EN 1998-1. Cl. 4.2.3.2(6) asks for eo <= 0.30 r and r >= ls instead",
             SoftStoreyRatioLimit: 0.70,
-            SoftStoreyClause: "EN 1998-1 Cl. 4.2.3.3 (Elevation regularity: no abrupt stiffness reduction < 70% of adjacent)",
+            SoftStoreyClause: "Screening value 70%, not a limit of EN 1998-1. Cl. 4.2.3.3 asks for no abrupt change and gives no number",
             PDeltaNoAmpLimit: 0.10,
             PDeltaMaxLimit: 0.20, // <=0.10 ignore, 0.10-0.20 amplify 1/(1-theta), >0.20 nonlinear required, >0.30 prohibited
             PDeltaDriftFactor: behaviourFactorQ, // EN 1998-1 Cl. 4.4.2.2 Eq. 4.28: dr = qd * dre (without SLS nu reduction)
