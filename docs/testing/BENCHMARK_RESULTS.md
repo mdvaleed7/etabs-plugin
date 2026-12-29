@@ -280,3 +280,30 @@ Two rows can fail but never pass on ETABS values alone. For strong columns, ETAB
 | `--wind-live` | 216 of 216 |
 
 All 20 offline suite runs pass.
+
+## 15. Foundation codes (29 Dec 2026)
+
+Read for this section: IS 1892:2021, IS 1904:2021, IS 6403:1981 and IS 12070:1987 with Amendment 1. Tables 1 of IS 1904 and Amendment 1 of IS 12070 were checked by eye.
+
+Corrected:
+
+- **Settlement.** IS 16700 9.8.1 asks for IS 1904 and IS 12070 as well as its own 125 mm (50 mm on rock). A raft on sand or hard clay passed up to 125 mm; IS 1904 Table 1 gives 75 mm. On rock IS 12070 3.3 gives 12 mm. Values between the two limits are now NOT CHECKED, because the table is a guide and the designer decides.
+- **Footing screening, safety factors.** 1.5 was used in every service case. IS 1904 17.1 needs 1.75 for sliding and 2.0 for overturning without wind or earthquake. The reaction list does not say which cases include them, so a factor between the values is NOT CHECKED, and the footing can no longer pass overall.
+- The footing screening named the 1986 edition of IS 1904; it now names 2021.
+
+Added to the input checklist:
+
+| Item | Rule | Clause |
+|---|---|---|
+| Boreholes at the building | 3 above 50 m; otherwise 2, not more than 50 m apart | IS 1892 Table 2 |
+| Borehole depth, raft | 1 to 2 times the width, width not less than 6 m | IS 1892 5.6.3.2 b |
+| Borehole depth, footings | 2 to 3 times the width | IS 1892 5.6.3.2 a |
+| Borehole depth, piles | 5 m or 5 diameters below the tips | IS 1892 5.6.3.2 c |
+| Borehole depth, rock | 5 m into rock | IS 1892 5.6.3.2 f |
+| Settlement of footings | 60 mm on sand or hard clay, 75 mm on plastic clay | IS 1904 Table 1 |
+| Angular distortion of footings | 1 / 500 | IS 1904 Table 1 |
+| Least depth of footings | 0.5 m | IS 1904 7.2 |
+
+Not calculated: bearing capacity (IS 6403) and safe pressure on rock (IS 12070). IS 6403 6.1 gives no number for the factor of safety, so the geotechnical report must state it.
+
+`--apply-ui-offline`: 662 of 662. `--foundation-offline`: 41 of 41. All 20 offline suite runs pass. Live: `--setup-live` 6 of 6, `--checklist-live` 52 of 52, `--output-live` 125 of 125.

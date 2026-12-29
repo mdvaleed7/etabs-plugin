@@ -145,8 +145,9 @@ internal static class TallComplianceChecklist
         Calc("8.5.1", "Wall thickness", "≥ 160 mm and storey height / 20", () => DuctileChecklist.Every(members.Walls.Value.Select(w => { double need = Math.Max(160, w.StoreyMm / 20); return (w.Name, w.Thickness / need, w.Thickness >= need - .5); }), true, " of the least", "The model has no concrete walls.", "The storey height is used; the clause counts the unsupported height."));
         Calc("8.5.8", "Wall shear stress / limit", "τc,max, half with tension (IS 456 Table 20)", () => DuctileChecklist.WallShear(members, true), true);
         Calc("8.5.8", "Coupling beam shear stress / limit", "half τc,max (IS 456 Table 20)", () => DuctileChecklist.CouplingShear(members), true);
+        Calc("9.3.1", "Boreholes: number and depth", "IS 1892", () => From(inputs, "Boreholes at this building", "Least borehole depth below founding level, or below pile tips"));
         Calc("9.4", "Foundation depth", "≥ height / 15 raft, height / 20 piles", () => From(inputs, "Foundation depth below ground, without pile length"));
-        Calc("9.8.1", "Settlement and angular distortion", "raft 125 mm (rock 50 mm), 1 / 500", () => From(inputs, "Largest calculated settlement under gravity", "Angular distortion: 1 divided by"));
+        Calc("9.8.1", "Settlement and angular distortion", "raft 125 mm (rock 50 mm), 1 / 500, IS 1904, IS 12070", () => From(inputs, "Largest calculated settlement under gravity", "Angular distortion: 1 divided by"));
         Add("11.2", "Wind instruments", "above 150 m, optional", () => (NotNeeded, "", "The clause recommends them above 150 m but does not demand them."));
 
         foreach (var q in ProjectSetup.Questions) Add(q.Clause, q.Text, "Yes", () => q.Skip != null && q.Skip(Height(), Zone()) is string why ? (NotNeeded, "", why) : Answer(Item(q.Text)));

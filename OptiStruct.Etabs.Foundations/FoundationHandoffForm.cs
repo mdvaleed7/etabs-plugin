@@ -54,7 +54,7 @@ internal sealed class FoundationHandoffForm : Form
         StartPosition = FormStartPosition.CenterParent;
         Padding = new Padding(10);
 
-        _cmbCode.Items.AddRange(["IS 456:2000 & IS 1904:1986", "ACI 318-19 & ASCE 7 (SI)"]);
+        _cmbCode.Items.AddRange(["IS 456:2000 & IS 1904:2021", "ACI 318-19 & ASCE 7 (SI)"]);
         _cmbCode.SelectedIndex = 0;
 
         _tabs.TabPages.AddRange([BuildReactionsTab(), BuildScreeningTab(), BuildHandoffTab()]);

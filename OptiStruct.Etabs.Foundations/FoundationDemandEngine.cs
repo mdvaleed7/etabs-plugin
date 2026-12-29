@@ -146,7 +146,7 @@ internal static partial class FoundationDemandEngine
         if (!input.GrossBearingConfirmed)
         {
             return new(input, CheckStatus.NotChecked, "Gross allowable bearing capacity not confirmed", 0, 0, 0, 0, 0, "N/A", 0, 0, 0, 0, "—", "—",
-                [new("Geotechnical Bearing Basis", input.Code == FoundationCode.IS456_2000_IS1904 ? "IS 1904:1986" : "ASCE 7 / IBC", "—", "Unconfirmed", "Confirmed Gross SBC", 0, CheckStatus.NotChecked, "Confirm gross allowable bearing pressure (net bearing is not used).")],
+                [new("Geotechnical Bearing Basis", input.Code == FoundationCode.IS456_2000_IS1904 ? "IS 1904:2021" : "ASCE 7 / IBC", "—", "Unconfirmed", "Confirmed Gross SBC", 0, CheckStatus.NotChecked, "Confirm gross allowable bearing pressure (net bearing is not used).")],
                 ["Gross allowable bearing pressure must be explicitly confirmed before screening."], DefaultScopeLimits);
         }
 
@@ -171,9 +171,15 @@ internal static partial class FoundationDemandEngine
         double worstSlideUtil = 0, worstOtUtil = 0;
         string worstSlideCase = "N/A", worstOtCase = "N/A";
         bool hasH = false, hasOt = false;
+        // IS 1904:2021 17.1: sliding 1.75 and overturning 2.0; both 1.5 when wind or earthquake is included. A case does not say
+        // whether it includes them, so a factor between the two values is left to the engineer.
+        bool indian = input.Code == FoundationCode.IS456_2000_IS1904;
+        double slideNeed = indian ? 1.75 : 1.5, otNeed = indian ? 2.0 : 1.5;
+        CheckStatus Stability(bool applies, double fos, double need) => !applies ? CheckStatus.NotApplicable : fos >= need ? CheckStatus.Pass : fos >= 1.5 ? CheckStatus.NotChecked : CheckStatus.Fail;
+        string Between(CheckStatus s, double need) => s == CheckStatus.NotChecked ? $" Below {need:F2}: enough only if this case includes wind or earthquake (1.50)." : "";
         double area = input.LengthXM * input.WidthYM;
         double overburden = area * input.DepthOfFoundationM * 0.5 * (input.ConcreteDensityKnM3 + input.SoilDensityKnM3);
-        string geoCode = input.Code == FoundationCode.IS456_2000_IS1904 ? "IS 1904:1986" : "ASCE 7 / IBC 1806";
+        string geoCode = input.Code == FoundationCode.IS456_2000_IS1904 ? "IS 1904:2021" : "ASCE 7 / IBC 1806";
 
         if (sls.Length == 0)
         {
@@ -195,7 +201,7 @@ internal static partial class FoundationDemandEngine
                 {
                     hasH = true;
                     double fos = totalV > 0 ? (totalV * input.FrictionMu) / h : 0;
-                    double util = fos > 0 ? 1.5 / fos : 9.99;
+                    double util = fos > 0 ? slideNeed / fos : 9.99;
                     if (util > worstSlideUtil) { worstSlideUtil = util; worstSlideCase = s.CaseName; }
                 }
                 double otX = Math.Abs(bp.MxBaseKnM), otY = Math.Abs(bp.MyBaseKnM);
@@ -203,14 +209,14 @@ internal static partial class FoundationDemandEngine
                 {
                     hasOt = true;
                     double fos = totalV > 0 ? (totalV * input.WidthYM / 2.0) / otX : 0;
-                    double util = fos > 0 ? 1.5 / fos : 9.99;
+                    double util = fos > 0 ? otNeed / fos : 9.99;
                     if (util > worstOtUtil) { worstOtUtil = util; worstOtCase = s.CaseName; }
                 }
                 if (otY > 1e-6)
                 {
                     hasOt = true;
                     double fos = totalV > 0 ? (totalV * input.LengthXM / 2.0) / otY : 0;
-                    double util = fos > 0 ? 1.5 / fos : 9.99;
+                    double util = fos > 0 ? otNeed / fos : 9.99;
                     if (util > worstOtUtil) { worstOtUtil = util; worstOtCase = s.CaseName; }
                 }
             }
@@ -226,21 +232,21 @@ internal static partial class FoundationDemandEngine
                 $"q_max={maxSvcP:F1} kPa, q_min={minSvcP:F1} kPa", $"<= {input.GrossAllowableBearingKpa:F1} kPa (q_min >= 0)",
                 Math.Max(0, sbcUtil), sbcOk ? CheckStatus.Pass : CheckStatus.Fail, sbcNote));
 
-            double slideFos = worstSlideUtil > 0 ? 1.5 / worstSlideUtil : 0;
-            checks.Add(new($"Sliding Stability (mu={input.FrictionMu:F2})", $"{geoCode} (FOS >= 1.50)",
+            double slideFos = worstSlideUtil > 0 ? slideNeed / worstSlideUtil : 0; var slideStatus = Stability(hasH, slideFos, slideNeed);
+            checks.Add(new($"Sliding Stability (mu={input.FrictionMu:F2})", indian ? $"{geoCode} cl 17.1.1" : $"{geoCode} (FOS >= 1.50)",
                 hasH ? worstSlideCase : "N/A",
                 hasH ? $"FOS={slideFos:F2}" : "H = 0 kN",
-                "FOS >= 1.50", hasH ? worstSlideUtil : 0,
-                StatusIfApplicable(hasH, worstSlideUtil <= 1.0),
-                hasH ? "Checked using resultant horizontal base shear sqrt(Fx² + Fy²)." : "No horizontal base shear in SLS cases."));
+                $"FOS >= {slideNeed:F2}", hasH ? worstSlideUtil : 0,
+                slideStatus,
+                hasH ? "Checked using resultant horizontal base shear sqrt(Fx² + Fy²)." + Between(slideStatus, slideNeed) : "No horizontal base shear in SLS cases."));
 
-            double otFos = worstOtUtil > 0 ? 1.5 / worstOtUtil : 0;
-            checks.Add(new("Overturning Stability (X & Y)", $"{geoCode} (FOS >= 1.50)",
+            double otFos = worstOtUtil > 0 ? otNeed / worstOtUtil : 0; var otStatus = Stability(hasOt, otFos, otNeed);
+            checks.Add(new("Overturning Stability (X & Y)", indian ? $"{geoCode} cl 17.1.2" : $"{geoCode} (FOS >= 1.50)",
                 hasOt ? worstOtCase : "N/A",
                 hasOt ? $"FOS={otFos:F2}" : "M_base = 0 kN·m",
-                "FOS >= 1.50", hasOt ? worstOtUtil : 0,
-                StatusIfApplicable(hasOt, worstOtUtil <= 1.0),
-                hasOt ? "Checked about both X and Y footing edges using base-transferred moments." : "No overturning moment in SLS cases."));
+                $"FOS >= {otNeed:F2}", hasOt ? worstOtUtil : 0,
+                otStatus,
+                hasOt ? "Checked about both X and Y footing edges using base-transferred moments." + Between(otStatus, otNeed) : "No overturning moment in SLS cases."));
         }
 
         // ── ULS: Flexure, One-Way Shear, Two-Way Punching Shear ──────────────
@@ -430,7 +436,7 @@ internal static partial class FoundationDemandEngine
         var evaluated = checks.Where(c => c.Status is CheckStatus.Pass or CheckStatus.Fail).ToArray();
         CheckStatus overall;
         if (checks.Any(c => c.Status == CheckStatus.Fail)) overall = CheckStatus.Fail;
-        else if (sls.Length == 0 || uls.Length == 0) overall = CheckStatus.NotChecked;
+        else if (sls.Length == 0 || uls.Length == 0 || checks.Any(c => c.Status == CheckStatus.NotChecked && c.Name.Contains("Stability"))) overall = CheckStatus.NotChecked;
         else overall = CheckStatus.Pass;
         var governing = evaluated.OrderByDescending(c => c.Utilization).FirstOrDefault();
 

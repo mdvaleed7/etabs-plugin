@@ -218,6 +218,12 @@ internal sealed class ProjectSetup
         yield return Number("Angle of friction for retaining walls", "°", "Owner");
         yield return Text("Pile capacity and initial load tests", "Owner");
         yield return Text("Sulphate, chloride and pH of soil and ground water", "Owner");
+        // At the end, so the numbers of the items above stay as they are in saved files.
+        yield return Pick("Soil at founding level", "Owner", ["Sand or hard clay", "Plastic clay"]);
+        yield return Number("Boreholes at this building", "", "Owner");
+        yield return Number("Least borehole depth below founding level, or below pile tips", "m", "Owner");
+        yield return Number("Width of the raft, or of the largest footing", "m");
+        yield return Number("Largest pile diameter", "mm");
 
         Section("J", "Names and rules for the checks");
         yield return Pick("Period rule", "Structural", [.. PeriodRules.Select(r => r.Name), Other]);

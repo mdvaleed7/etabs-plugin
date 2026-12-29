@@ -274,20 +274,44 @@ internal static class InputChecklist
         Report("Foundation depth below ground, without pile length", value =>
         {
             string type = AgreedText("Foundation type"); double h = Agreed("Building height used for the period"), need = h / (type == "Raft" ? 15 : 20);
-            if (type.StartsWith("Isolated")) return new(null, "", "IS 16700 9.4 covers rafts and piles only.");
+            if (type.StartsWith("Isolated")) return new(Num(value) >= .5 ? true : AgreedText("Foundation on hard rock") == "Yes" ? null : false, $"{Show(Num(value))} m; needed 0.5 m (IS 1904 7.2)", "On rock, clearing and stepping the surface may be enough (IS 1904 7.2). IS 16700 9.4 covers rafts and piles only.");
             string found = $"{Show(Num(value))} m; needed {need.ToString("0.00", CultureInfo.InvariantCulture)} m (height / {(type == "Raft" ? 15 : 20)}, IS 16700 9.4)";
             if (Num(value) >= need - 1e-9) return new(true, found);
             return h <= 50 ? new(null, found, "IS 16700 covers buildings above 50 m.") : Item("Foundation on hard rock") is { Status: ProjectSetup.Closed, Value: "Yes" } ? new(null, found, "The clause may be relaxed on hard rock. Record the reason.") : new(false, found, "May be relaxed only on hard rock, or with no uplift in any service combination.");
         });
+        // IS 16700 9.8.1 asks for IS 1904 and IS 12070 as well as its own limits. IS 1904 Table 1 (multi-storeyed framed building) is a guide, so a value above it is left to the engineer.
+        const string noPiles = "IS 1904 16.4 leaves the limits of deep foundations to the designer.";
         Report("Largest calculated settlement under gravity", value =>
         {
-            if (AgreedText("Foundation type") is not ("Raft" or "Piled raft")) return new(null, "", "IS 16700 9.8.1 covers rafts and piled rafts. Use IS 1904 for other footings.");
-            double limit = AgreedText("Foundation on hard rock") == "Yes" ? 50 : 125; return new(Num(value) <= limit, $"{Show(Num(value))} mm; limit {limit} mm (IS 16700 9.8.1)");
+            string type = AgreedText("Foundation type"); double s = Num(value); bool raft = type is "Raft" or "Piled raft"; if (type == "Piles") return new(null, "", noPiles);
+            bool rock = AgreedText("Foundation on hard rock") == "Yes"; double most = !raft ? double.PositiveInfinity : rock ? 50 : 125;
+            if (s > most) return new(false, $"{Show(s)} mm; limit {Show(most)} mm (IS 16700 9.8.1)");
+            double guide = rock ? 12 : s <= (raft ? 75 : 60) ? (raft ? 75 : 60) : AgreedText("Soil at founding level") == "Plastic clay" ? (raft ? 125 : 75) : (raft ? 75 : 60);
+            string found = $"{Show(s)} mm; {Show(guide)} mm in {(rock ? "IS 12070 3.3" : "IS 1904 Table 1")}";
+            return s <= guide ? new(true, found, rock ? "" : "On sand and gravel IS 1904 16.3.1 also counts wind or earthquake load.") : new(null, found, "Above this value. The code leaves a higher one to the designer; record the reason.");
         });
-        Report("Angular distortion: 1 divided by", value => AgreedText("Foundation type") is "Raft" or "Piled raft" ? new(Num(value) >= 500, $"1 / {Show(Num(value))}; limit 1 / 500 (IS 16700 9.8.1)") : new(null, "", "IS 16700 9.8.1 covers rafts and piled rafts. Use IS 1904 for other footings."));
+        Report("Angular distortion: 1 divided by", value =>
+        {
+            string type = AgreedText("Foundation type"); if (type == "Piles") return new(null, "", noPiles);
+            bool raft = type is "Raft" or "Piled raft"; double a = Num(value);
+            return new(a >= 500 ? true : raft ? false : null, $"1 / {Show(a)}; limit 1 / 500 ({(raft ? "IS 16700 9.8.1" : "IS 1904 Table 1")})", a >= 500 || raft ? "" : "Above this value. The code leaves a higher one to the designer; record the reason.");
+        });
+        Report("Boreholes at this building", value =>
+        {
+            double n = Num(value); bool tall = Agreed("Building height used for the period") > 50; int need = tall ? 3 : 2; string found = $"{Show(n)}; needed {need} (IS 1892 Table 2)";
+            return n < need ? new(false, found) : tall ? new(true, found, "Add boreholes where the strata vary much (IS 1892 5.6.2).") : new(null, found, "Also not more than 50 m apart and covering the built-up area. Confirm on the layout.");
+        });
+        Report("Least borehole depth below founding level, or below pile tips", value =>
+        {
+            double depth = Num(value); string type = AgreedText("Foundation type"); const string stress = "Confirm that the added stress there is below 10 % of the stress in the ground (IS 1892 5.6.3.1).";
+            if (AgreedText("Foundation on hard rock") == "Yes") return new(depth >= 5, $"{Show(depth)} m; needed 5 m into rock (IS 1892 5.6.3.2 f)");
+            if (type.StartsWith("Pile")) { double least = Math.Max(5, 5 * Agreed("Largest pile diameter") / 1000); return new(depth < least ? false : type == "Piles" ? true : null, $"{Show(depth)} m; needed {Show(least)} m below the pile tips (IS 1892 5.6.3.2 c)", type == "Piles" ? "" : "The raft has its own rule, 1 to 2 times its width below founding level (IS 1892 5.6.3.2 b)."); }
+            double b = Agreed("Width of the raft, or of the largest footing"), low = type == "Raft" ? Math.Max(6, b) : 2 * b, high = type == "Raft" ? 2 * low : 3 * b;
+            return new(depth >= high ? true : depth >= low ? null : false, $"{Show(depth)} m; {Show(low)} to {Show(high)} m (IS 1892 5.6.3.2 {(type == "Raft" ? "b" : "a")})", depth >= high ? "" : stress);
+        });
         Report("Liquefaction expected", value => value == "No" ? new(null, value, "From the geotechnical report. IS 1893 Annex F gives a method.") : new(false, value, "Improve the ground, or use piles anchored well below these layers (IS 1893 6.3.5.3)."));
         foreach (string name in new[] { "Boreholes: number, spacing and layout (IS 1892)", "Strata met", "Water table, highest expected depth below ground", "Foundation on hard rock", "Net allowable bearing pressure", "Bearing pressure governed by",
-            "Modulus of subgrade reaction, by zone", "Angle of friction for retaining walls", "Pile capacity and initial load tests", "Sulphate, chloride and pH of soil and ground water" })
+            "Modulus of subgrade reaction, by zone", "Angle of friction for retaining walls", "Pile capacity and initial load tests", "Soil at founding level", "Width of the raft, or of the largest footing", "Largest pile diameter", "Sulphate, chloride and pH of soil and ground water" })
             ByHand(name, "From the geotechnical report; ETABS does not hold it.");
 
         // ---------- floors ----------

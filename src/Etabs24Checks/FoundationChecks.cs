@@ -115,6 +115,15 @@ internal static class FoundationChecks
         var resSlideFail = EvaluateIsolatedFooting(fIs, [rHighSlide, ulsPass]);
         Must(resSlideFail.Checks.Single(c => c.Name.Contains("Sliding")).Status == CheckStatus.Fail,
             "BM-F8 sliding fails when FOS < 1.50");
+        // IS 1904:2021 17.1. V = 798.4375 + 201.5625 = 1000 kN: friction 450 kN, and 1000 x 1.25 = 1250 kNm against overturning about each edge.
+        foreach (var (h, m, slide, turn) in new[] { (450 / 1.75, 0d, CheckStatus.Pass, CheckStatus.Pass), (450 / 1.74, 0d, CheckStatus.NotChecked, CheckStatus.Pass), (450 / 1.49, 0d, CheckStatus.Fail, CheckStatus.Pass),
+            (0d, 1250 / 2.0, CheckStatus.NotApplicable, CheckStatus.Pass), (0d, 1250 / 1.99, CheckStatus.NotApplicable, CheckStatus.NotChecked), (0d, 1250 / 1.49, CheckStatus.NotApplicable, CheckStatus.Fail) })
+        {
+            // A hair on the safe side, so rounding does not decide; the base shear also turns the footing by h x 1.5 m.
+            var got = EvaluateIsolatedFooting(fIs, [new SignedReaction("J1", "SLS", LimitState.Service, h * (1 - 1e-9), 0, 798.4375, 0, m * (1 - 1e-9), 0, "Single Value", 0, "J1", true, true), ulsPass]);
+            Must(got.Checks.Single(c => c.Name.Contains("Sliding")).Status == slide && got.Checks.Single(c => c.Name.Contains("Overturning")).Status == turn && (slide != CheckStatus.NotChecked && turn != CheckStatus.NotChecked || got.OverallStatus != CheckStatus.Pass),
+                $"BM-F8 IS 1904 17.1: H {h:F1} kN and M {m:F1} kNm give sliding {slide}, overturning {turn}");
+        }
 
         // BM-F9: Unconfirmed gross bearing or missing SLS/ULS MUST return NOT CHECKED (never PASS)
         var resUnconfirmed = EvaluateIsolatedFooting(fIs with { GrossBearingConfirmed = false }, [slsPass, ulsPass]);

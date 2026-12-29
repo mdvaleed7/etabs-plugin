@@ -22,11 +22,12 @@ internal static partial class AssignmentLiveChecks
         // Short base dimensions, so that 0.09 h / √d is just above the periods 0.8 and 0.6 s: 0.813 and 0.601 s for 7 m.
         ["Period rule"] = "0.09 h / √d, other buildings (IS 1893)", ["Base dimension along X"] = "0.6", ["Base dimension along Y"] = "1.1", ["ETABS group that holds the retaining walls"] = "QA_RET",
         ["Corrected N, weighted average of the top 30 m"] = "20", ["Liquefaction expected"] = "No", ["Foundation type"] = "Raft", ["Foundation on hard rock"] = "No", ["Foundation depth below ground, without pile length"] = "2",
-        ["Largest calculated settlement under gravity"] = "40", ["Angular distortion: 1 divided by"] = "750"
+        ["Largest calculated settlement under gravity"] = "40", ["Angular distortion: 1 divided by"] = "750", ["Boreholes at this building"] = "2", ["Least borehole depth below founding level, or below pile tips"] = "40", ["Width of the raft, or of the largest footing"] = "20",
+        ["Soil at founding level"] = "Sand or hard clay", ["Largest pile diameter"] = "1200"
     };
     /// <summary>Items ETABS cannot confirm, whatever the model holds.</summary>
     private static readonly string[] ByHand = ["Period formula", "Base dimension along X", "Base dimension along Y", "Earth pressure load patterns, separated by commas", "Fire tender load patterns, separated by commas",
-        "Liquefaction expected", "Foundation type", "Foundation on hard rock"];
+        "Liquefaction expected", "Foundation type", "Foundation on hard rock", "Boreholes at this building", "Width of the raft, or of the largest footing", "Soil at founding level", "Largest pile diameter"];
     private static bool Compared(Setup.Definition d) => "DEFJ".Contains(d.Ref[0]) || d.Description.Contains("concrete grade") || d.Ref[0] == 'H' && Agreed.ContainsKey(d.Description);
 
     private static Setup AgreedSetup(params Setup.Floor[] floors) => new()
@@ -135,8 +136,19 @@ internal static partial class AssignmentLiveChecks
         Row(Check.Fail, Say(n30, "9"), n30, "N 9 is soft soil but type II is agreed");
         Row(Check.Pass, Change(Say(n30, "9"), "Soil type", i => i with { Value = "III (soft)" }), n30, "N 9 with type III");
         Row(Check.NotChecked, Change(setup, "Soil type", i => i with { Value = "I (hard)" }), n30, "type I with N 20 needs the strata");
-        Row(Check.Pass, Say(settle, "125"), settle, "125 mm raft"); Row(Check.Fail, Say(settle, "126"), settle, "126 mm raft");
-        Row(Check.Fail, Change(Say(settle, "51"), "Foundation on hard rock", i => i with { Value = "Yes" }), settle, "51 mm on rock");
+        // IS 1904:2021 Table 1 iii a, IS 12070 3.3 and IS 16700 9.8.1: value, foundation, soil, result.
+        const string kind = "Foundation type", onRock = "Foundation on hard rock", soilAt = "Soil at founding level", holes = "Boreholes at this building", bore = "Least borehole depth below founding level, or below pile tips", footings = "Isolated or strip footings";
+        foreach (var (mm, type, ground, want) in new[] { ("75", "Raft", "sand", Check.Pass), ("76", "Raft", "sand", Check.NotChecked), ("126", "Raft", "sand", Check.Fail), ("125", "Raft", "clay", Check.Pass), ("126", "Raft", "clay", Check.Fail), ("125", "Piled raft", "clay", Check.Pass),
+            ("60", footings, "sand", Check.Pass), ("61", footings, "sand", Check.NotChecked), ("75", footings, "clay", Check.Pass), ("76", footings, "clay", Check.NotChecked), ("12", "Raft", "rock", Check.Pass), ("13", "Raft", "rock", Check.NotChecked), ("51", "Raft", "rock", Check.Fail), ("40", "Piles", "sand", Check.NotChecked) })
+            Row(want, Change(Change(Change(Say(settle, mm), kind, i => i with { Value = type }), soilAt, i => i with { Value = ground == "clay" ? "Plastic clay" : "Sand or hard clay" }), onRock, i => i with { Value = ground == "rock" ? "Yes" : "No" }), settle, $"{mm} mm, {type}, {ground}");
+        Row(Check.NotChecked, Change(Say(settle, "76"), soilAt, i => i with { Status = Setup.Open }), settle, "76 mm raft, soil not agreed");
+        Row(Check.Pass, Change(Say(angle, "500"), kind, i => i with { Value = footings }), angle, "1 / 500 between footings"); Row(Check.NotChecked, Change(Say(angle, "499"), kind, i => i with { Value = footings }), angle, "1 / 499 between footings");
+        Row(Check.Pass, Change(Say(deep, "0.5"), kind, i => i with { Value = footings }), deep, "footing 0.5 m deep"); Row(Check.Fail, Change(Say(deep, "0.49"), kind, i => i with { Value = footings }), deep, "footing 0.49 m deep");
+        // IS 1892:2021 Table 2 and 5.6.3.2.
+        foreach (var (high, n, want) in new[] { ("50", "1", Check.Fail), ("50", "2", Check.NotChecked), ("51", "2", Check.Fail), ("51", "3", Check.Pass) }) Row(want, Change(Say(holes, n), "Building height used for the period", i => i with { Value = high }), holes, $"{n} boreholes, {high} m high");
+        foreach (var (m, type, wide, rock, want) in new[] { ("40", "Raft", "20", "No", Check.Pass), ("39", "Raft", "20", "No", Check.NotChecked), ("19", "Raft", "20", "No", Check.Fail), ("5.9", "Raft", "4", "No", Check.Fail), ("6", "Raft", "4", "No", Check.NotChecked),
+            ("9", footings, "3", "No", Check.Pass), ("6", footings, "3", "No", Check.NotChecked), ("5.9", footings, "3", "No", Check.Fail), ("6", "Piles", "20", "No", Check.Pass), ("5.9", "Piles", "20", "No", Check.Fail), ("6", "Piled raft", "20", "No", Check.NotChecked), ("5", "Raft", "20", "Yes", Check.Pass), ("4.9", "Raft", "20", "Yes", Check.Fail) })
+            Row(want, Change(Change(Change(Say(bore, m), kind, i => i with { Value = type }), "Width of the raft, or of the largest footing", i => i with { Value = wide }), onRock, i => i with { Value = rock }), bore, $"{m} m, {type} {wide} m wide, rock {rock}");
         Row(Check.Pass, Say(angle, "500"), angle, "1 / 500"); Row(Check.Fail, Say(angle, "499"), angle, "1 / 499");
         Setup tall = Change(setup, "Building height used for the period", i => i with { Value = "150" });
         Row(Check.Pass, Change(tall, deep, i => i with { Value = "10" }), deep, "150 / 15 = 10 m raft"); Row(Check.Fail, Change(tall, deep, i => i with { Value = "9.9" }), deep, "9.9 m raft");
