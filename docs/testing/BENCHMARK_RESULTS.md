@@ -416,3 +416,34 @@ Not tested live: two diaphragms with the new wind window, snow, rain, roof live 
 | `--wind-live` | 216 of 216 |
 
 All 20 offline suite runs pass. `--compliance-live`, `--output-live` and `--checklist-live` were not run again; only notes changed in those windows.
+
+## 19. IS 800:2026 steel members (29 Dec 2026)
+
+Scratch models in ETABS 24.0.0: a 20 m gable frame with tapered columns and rafters, a 6 m simple beam and a 3 m cantilever. The real buttons are pressed.
+
+| Quantity | Expected | Window or ETABS |
+|---|---|---|
+| Self weight of the tapered frame | 16.78 kN | 16.78 kN |
+| Rafter depth 4 m from the joint | 425.73 mm | 425.73 mm |
+| Simple beam, bending, 67.5 kN·m | 0.1036 | 0.104 |
+| Cantilever, lateral torsional buckling, 135 kN·m, 3 m unbraced | 0.2680 | 0.268 |
+| Cantilever, shear, 45 kN | 0.1365 | 0.136 |
+| Column at the knee, from the base reactions | 0.6649 | 0.665 |
+| Column sway, H/150 | 0.9414 | 0.941 |
+| Rafter deflection, L/180 | 0.4698 | 0.470 |
+
+ETABS gave the knee automatic end offsets of 0.343 m and 0.686 m. It spreads a taper between those faces, not between the joints, weighs a beam only between them, and reports forces only up to them. The first live run failed because the test expected joint-to-joint values; the window was right and the expected values were corrected from statics.
+
+Also proved live: a concrete beam is left out and named; no results, an empty selection and an envelope are refused; blank lengths give NOT CHECKED; a P-Delta setting of none is reported; a catalogue ISMB400 is taken as hot rolled; the model stays locked and unchanged.
+
+Offline, the design compressive stresses agree with the printed Table 9 and one value of Table 8, and every section class limit is tested at and past the limit. Section properties, critical moments and three whole members were worked separately.
+
+Not tested live: P-Delta switched on, a taper longer than its member, material overwrites, stiffened webs, units other than kN and m, and frames out of the global X direction.
+
+| Command | Passed |
+|---|---|
+| `--steel-offline` | 69 of 69 |
+| `--apply-ui-offline` (includes the 69) | 1357 of 1357 |
+| `--steel-live` | 29 of 29 |
+
+All 20 offline suite runs pass. The other live checks were not run again, because their windows did not change.

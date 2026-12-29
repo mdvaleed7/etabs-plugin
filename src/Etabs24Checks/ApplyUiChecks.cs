@@ -112,6 +112,8 @@ internal static class ApplyUiChecks
         CodeActionChecks.Wind(Must);
         VerifyDialog("CodeDetailingForm", () => new CodeDetailingForm(null), new Size(900, 560), "Read from ETABS", "Check bars", "Export", "Close");
         CodeActionChecks.Detailing(Must);
+        VerifyDialog("SteelMemberForm", () => new SteelMemberForm(null!), new Size(960, 600), "Read selected members", "Copy first row down", "Check strength", "Check deflection", "Export", "Close");
+        SteelChecks.Members(Must);
 
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!
         using (var main = new Form1())

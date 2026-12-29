@@ -25,6 +25,8 @@ internal static class Program
         if(args is ["--mesh-offline"]) return MeshDesignerChecks.Run();
         if(args is ["--foundation-offline"]) return FoundationChecks.Run();
         if(args is ["--apply-ui-offline"]) return ApplyUiChecks.Run();
+        if(args is ["--steel-offline"]) { int done = 0; SteelChecks.Members((ok, what) => { if (!ok) throw new InvalidOperationException("FAIL: " + what); done++; Console.WriteLine("OK " + what); }); Console.WriteLine($"Passed {done} steel checks."); return 0; }
+        if(args is ["--steel-live", var steelFolder, ..] && LivePid(args, out int? steelPid)) return AssignmentLiveChecks.RunSteel(steelFolder, steelPid);
         if(args is ["--parity-gaps-offline"]) return ParityGapsChecks.Run();
         if(args is ["--wind-live", var windFolder]) return WindLiveChecks.Run(windFolder);
         if(args is ["--wind-live", var windScratch, var windPid] && int.TryParse(windPid, out int etabsPid)) return WindLiveChecks.Run(windScratch, etabsPid);

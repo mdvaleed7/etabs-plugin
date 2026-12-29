@@ -250,6 +250,7 @@ public interface cFrameObj
     int GetPoints(string @Name, ref string @Point1, ref string @Point2);
     int GetReleases(string @Name, ref bool[] @II, ref bool[] @JJ, ref double[] @StartValue, ref double[] @EndValue);
     int GetSection(string @Name, ref string @PropName, ref string @SAuto);
+    int GetSectionNonPrismatic(string @Name, ref string @PropName, ref double @SVarTotalLength, ref double @SVarRelStartLoc);
     int GetSelected(string @Name, ref bool @Selected);
     int GetTransformationMatrix(string @Name, ref double[] @Value, bool @IsGlobal = true);
     int SetGroupAssign(string @Name, string @GroupName, bool @Remove = false, eItemType @ItemType = (eItemType)0);
@@ -257,6 +258,7 @@ public interface cFrameObj
     int SetLocalAxes(string @Name, double @Ang, eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int SetReleases(string @Name, ref bool[] @II, ref bool[] @JJ, ref double[] @StartValue, ref double[] @EndValue, eItemType @ItemType = (eItemType)0);
+    int SetSection(string @Name, string @PropName, eItemType @ItemType = (eItemType)0, double @SVarRelStartLoc = 0, double @SVarTotalLength = 0);
     int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
 }
 
@@ -374,15 +376,21 @@ public interface cPropArea
 public interface cPropFrame
 {
     int GetCircle(string @Name, ref string @FileName, ref string @MatProp, ref double @T3, ref int @Color, ref string @Notes, ref string @GUID);
+    int GetISection_1(string @Name, ref string @FileName, ref string @MatProp, ref double @T3, ref double @T2, ref double @Tf, ref double @Tw, ref double @T2b, ref double @Tfb, ref double @FilletRadius, ref int @Color, ref string @Notes, ref string @GUID);
     int GetMaterial(string @Name, ref string @MatProp);
     int GetModifiers(string @Name, ref double[] @Value);
+    int GetNameInPropFile(string @Name, ref string @NameInFile, ref string @FileName, ref string @MatProp, ref eFramePropType @PropType);
     int GetNameList(ref int @NumberNames, ref string[] @MyName, eFramePropType @PropType = (eFramePropType)0);
+    int GetNonPrismatic(string @Name, ref int @NumberItems, ref string[] @StartSec, ref string[] @EndSec, ref double[] @MyLength, ref int[] @MyType, ref int[] @EI33, ref int[] @EI22, ref int @Color, ref string @Notes, ref string @GUID);
     int GetRebarBeam(string @Name, ref string @MatPropLong, ref string @MatPropConfine, ref double @CoverTop, ref double @CoverBot, ref double @TopLeftArea, ref double @TopRightArea, ref double @BotLeftArea, ref double @BotRightArea);
     int GetRebarColumn(string @Name, ref string @MatPropLong, ref string @MatPropConfine, ref int @Pattern, ref int @ConfineType, ref double @Cover, ref int @NumberCBars, ref int @NumberR3Bars, ref int @NumberR2Bars, ref string @RebarSize, ref string @TieSize, ref double @TieSpacingLongit, ref int @Number2DirTieBars, ref int @Number3DirTieBars, ref bool @ToBeDesigned);
     int GetRectangle(string @Name, ref string @FileName, ref string @MatProp, ref double @T3, ref double @T2, ref int @Color, ref string @Notes, ref string @GUID);
     int GetTypeOAPI(string @Name, ref eFramePropType @PropType);
+    int ImportProp(string @Name, string @MatProp, string @FileName, string @PropName, int @Color = -1, string @Notes = "", string @GUID = "");
     int SetCircle(string @Name, string @MatProp, double @T3, int @Color = -1, string @Notes = "", string @GUID = "");
+    int SetISection(string @Name, string @MatProp, double @T3, double @T2, double @Tf, double @Tw, double @T2b, double @Tfb, int @Color = -1, string @Notes = "", string @GUID = "");
     int SetModifiers(string @Name, ref double[] @Value);
+    int SetNonPrismatic(string @Name, int @NumberItems, ref string[] @StartSec, ref string[] @EndSec, ref double[] @MyLength, ref int[] @MyType, ref int[] @EI33, ref int[] @EI22, int @Color = -1, string @Notes = "", string @GUID = "");
     int SetRebarBeam(string @Name, string @MatPropLong, string @MatPropConfine, double @CoverTop, double @CoverBot, double @TopLeftArea, double @TopRightArea, double @BotLeftArea, double @BotRightArea);
     int SetRebarColumn(string @Name, string @MatPropLong, string @MatPropConfine, int @Pattern, int @ConfineType, double @Cover, int @NumberCBars, int @NumberR3Bars, int @NumberR2Bars, string @RebarSize, string @TieSize, double @TieSpacingLongit, int @Number2DirTieBars, int @Number3DirTieBars, bool @ToBeDesigned);
     int SetRectangle(string @Name, string @MatProp, double @T3, double @T2, int @Color = -1, string @Notes = "", string @GUID = "");
@@ -395,6 +403,7 @@ public interface cPropMaterial
     int GetNameList(ref int @NumberNames, ref string[] @MyName, eMatType @MatType = (eMatType)0);
     int GetOConcrete_1(string @Name, ref double @Fc, ref bool @IsLightweight, ref double @FcsFactor, ref int @SSType, ref int @SSHysType, ref double @StrainAtFc, ref double @StrainUltimate, ref double @FinalSlope, ref double @FrictionAngle, ref double @DilatationalAngle, double @Temp = 0);
     int GetORebar_1(string @Name, ref double @Fy, ref double @Fu, ref double @EFy, ref double @EFu, ref int @SSType, ref int @SSHysType, ref double @StrainAtHardening, ref double @StrainUltimate, ref double @FinalSlope, ref bool @UseCaltransSSDefaults, double @Temp = 0);
+    int GetOSteel_1(string @Name, ref double @Fy, ref double @Fu, ref double @EFy, ref double @EFu, ref int @SSType, ref int @SSHysType, ref double @StrainAtHardening, ref double @StrainAtMaxStress, ref double @StrainAtRupture, ref double @FinalSlope, double @Temp = 0);
     int GetTypeOAPI(string @Name, ref eMatType @MatType, ref int @SymType);
     int GetWeightAndMass(string @Name, ref double @W, ref double @M, double @Temp = 0);
     int SetMPIsotropic(string @Name, double @E, double @U, double @A, double @Temp = 0);
@@ -402,6 +411,7 @@ public interface cPropMaterial
     int SetMaterial(string @Name, eMatType @MatType, int @Color = -1, string @Notes = "", string @GUID = "");
     int SetOConcrete_1(string @Name, double @Fc, bool @IsLightweight, double @FcsFactor, int @SSType, int @SSHysType, double @StrainAtFc, double @StrainUltimate, double @FinalSlope, double @FrictionAngle = 0, double @DilatationalAngle = 0, double @Temp = 0);
     int SetORebar_1(string @Name, double @Fy, double @Fu, double @EFy, double @EFu, int @SSType, int @SSHysType, double @StrainAtHardening, double @StrainUltimate, double @FinalSlope, bool @UseCaltransSSDefaults, double @Temp = 0);
+    int SetOSteel_1(string @Name, double @Fy, double @Fu, double @EFy, double @EFu, int @SSType, int @SSHysType, double @StrainAtHardening, double @StrainAtMaxStress, double @StrainAtRupture, double @FinalSlope, double @Temp = 0);
     int SetWeightAndMass(string @Name, int @MyOption, double @Value, double @Temp = 0);
 }
 

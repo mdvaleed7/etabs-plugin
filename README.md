@@ -45,7 +45,7 @@ All 12 direct offline suites passed. The pinned AutoVerify runner stopped for re
 | **Home** | — | Live model identity, units, lock status, analysis case roster, dark/light theme toggle, Classic Workspace launcher |
 | **Seismic** | 16 | Mass source & named mass source editor, multi-code stiffness modifiers (IS/ACI/EC + reviewed custom DOF), Eigen/Ritz modal setup, modal participation & period checks, principal axes CQC/SRSS sweep, response spectrum & base shear scaling, torsional irregularity, drift & displacement, base shear share, wall density, diaphragm CM/CR, automatic seismic loads, native IS 1893 patterns, floor-wise eccentricity overwrites |
 | **Loads** | 4 | IS 875 Part 3:2015 Wind Design Studio (static, gust factor, across-wind Figs. 10–11, IS 16700 accelerations, charts & readback-verified ETABS apply) + static storey wind + JSON batch runner; ASCE 7-22 and EN 1991-1-4 wind loads; numbered load combinations (IS, ASCE 7-22, EN 1990); floor/wall loading diagrams (manual and automatic grouping, direct multi-sheet PDF, DXF, printable HTML, and calibrated underlays); equivalent gravity loads & thickness review |
-| **Model Tools** | 4 | Read-only Mesh Designer / QA studio (floor & wall openings, local U/V, schedule export); Member Selection & End Releases (secondary-beam detector + guarded preview & apply); Model Evidence Review (mass overlap, effective modifiers, modal & scaling audit); native Model Tables explorer |
+| **Model Tools** | 5 | IS 800:2026 checks of steel I-section columns and rafters, prismatic or tapered; Read-only Mesh Designer / QA studio (floor & wall openings, local U/V, schedule export); Member Selection & End Releases (secondary-beam detector + guarded preview & apply); Model Evidence Review (mass overlap, effective modifiers, modal & scaling audit); native Model Tables explorer |
 | **Detailing** | 9 | RC beam plans, numbering, continuous multilayer reinforcement & DXF/SVG; column & wall boundary schedules; IS 13920 confinement & wall boundary studio; ACI 318 / Eurocode 8 detailing of beams, columns and wall boundaries; plan & joint detailing (3D joint cage DXF); grouped column & wall cages (Share/Split/Regroup + JSON save/open + action import); grouped full wall assemblies; slab detailing & strips (mat/openings, cantilever, flat-slab punching, native strips); Bar Bending Schedule (BBS) |
 | **Foundations** | 1 | **Foundation Demands & SAFE Handoff**: read-only ETABS 24 `Results.JointReact` extraction (uplift-safe, global-axis verified), strictly isolated IS 456:2000 / ACI 318-19 rigid isolated footing screening (exact IS 456 Table 19 & ACI 318-19 Table 22.5.5.1(c)/22.6.5.2 size effect), and JSON/CSV handoff to **Foundation Designer** & **CSI SAFE 22** (flexible raft/pile cap explicitly `NOT CHECKED`) |
 | **Advanced** | 10 | Multi-jurisdiction Tall Building Code Review (IS 16700:2023, ACI 318-19/ASCE 7-22, Eurocode 2/8); IS 16700 stability & backstay upper/lower-bound plans; construction sequence planner; staged setup writes & staged case/material plan; differential shortening; time-dependent axial shortening (`fib MC2010` / IS 456 AAEM); slab screening; legacy building config & load definition |
@@ -140,6 +140,12 @@ Live check of the IS 13920 member checks and the ASCE 7 / ACI 318 and Eurocode 8
 
 ```powershell
 .\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --compliance-live C:\Temp\compliance-check
+```
+
+Live check of the IS 800 steel member window, on the same terms:
+
+```powershell
+.\src\Etabs24Checks\bin\Release\net8.0-windows\Etabs24Checks.exe --steel-live C:\Temp\steel-check
 ```
 
 Live checks require a separately approved ETABS model and process ID. No live model is needed for the offline suites.
