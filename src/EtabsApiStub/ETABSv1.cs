@@ -81,6 +81,7 @@ public interface cAreaObj
     int SetDiaphragm(string @Name, string @DiaphragmName);
     int SetGroupAssign(string @Name, string @GroupName, bool @Remove = false, eItemType @ItemType = (eItemType)0);
     int SetLoadUniform(string @Name, string @LoadPat, double @Value, int @Dir, bool @Replace = true, string @CSys = "Global", eItemType @ItemType = (eItemType)0);
+    int SetMaterialOverwrite(string @Name, string @PropName, eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int SetProperty(string @Name, string @PropName, eItemType @ItemType = (eItemType)0);
     int SetSelected(string @Name, bool @Selected, eItemType @ItemType = (eItemType)0);
@@ -334,6 +335,7 @@ public interface cPointObj
 
 public interface cPropArea
 {
+    int GetDeck(string @Name, ref eDeckType @DeckType, ref eShellType @ShellType, ref string @MatProp, ref double @Thickness, ref int @color, ref string @notes, ref string @GUID);
     int GetModifiers(string @Name, ref double[] @Value);
     int GetNameList(ref int @NumberNames, ref string[] @MyName, int @PropType = 0);
     int GetSlab(string @Name, ref eSlabType @SlabType, ref eShellType @ShellType, ref string @MatProp, ref double @Thickness, ref int @color, ref string @notes, ref string @GUID);
@@ -349,10 +351,13 @@ public interface cPropFrame
     int GetMaterial(string @Name, ref string @MatProp);
     int GetModifiers(string @Name, ref double[] @Value);
     int GetNameList(ref int @NumberNames, ref string[] @MyName, eFramePropType @PropType = (eFramePropType)0);
+    int GetRebarBeam(string @Name, ref string @MatPropLong, ref string @MatPropConfine, ref double @CoverTop, ref double @CoverBot, ref double @TopLeftArea, ref double @TopRightArea, ref double @BotLeftArea, ref double @BotRightArea);
     int GetRebarColumn(string @Name, ref string @MatPropLong, ref string @MatPropConfine, ref int @Pattern, ref int @ConfineType, ref double @Cover, ref int @NumberCBars, ref int @NumberR3Bars, ref int @NumberR2Bars, ref string @RebarSize, ref string @TieSize, ref double @TieSpacingLongit, ref int @Number2DirTieBars, ref int @Number3DirTieBars, ref bool @ToBeDesigned);
     int GetRectangle(string @Name, ref string @FileName, ref string @MatProp, ref double @T3, ref double @T2, ref int @Color, ref string @Notes, ref string @GUID);
     int GetTypeOAPI(string @Name, ref eFramePropType @PropType);
     int SetModifiers(string @Name, ref double[] @Value);
+    int SetRebarBeam(string @Name, string @MatPropLong, string @MatPropConfine, double @CoverTop, double @CoverBot, double @TopLeftArea, double @TopRightArea, double @BotLeftArea, double @BotRightArea);
+    int SetRebarColumn(string @Name, string @MatPropLong, string @MatPropConfine, int @Pattern, int @ConfineType, double @Cover, int @NumberCBars, int @NumberR3Bars, int @NumberR2Bars, string @RebarSize, string @TieSize, double @TieSpacingLongit, int @Number2DirTieBars, int @Number3DirTieBars, bool @ToBeDesigned);
     int SetRectangle(string @Name, string @MatProp, double @T3, double @T2, int @Color = -1, string @Notes = "", string @GUID = "");
 }
 
@@ -362,21 +367,26 @@ public interface cPropMaterial
     int GetMassSource_1(ref bool @IncludeElements, ref bool @IncludeAddedMass, ref bool @IncludeLoads, ref int @NumberLoads, ref string[] @LoadPat, ref double[] @sf);
     int GetNameList(ref int @NumberNames, ref string[] @MyName, eMatType @MatType = (eMatType)0);
     int GetOConcrete_1(string @Name, ref double @Fc, ref bool @IsLightweight, ref double @FcsFactor, ref int @SSType, ref int @SSHysType, ref double @StrainAtFc, ref double @StrainUltimate, ref double @FinalSlope, ref double @FrictionAngle, ref double @DilatationalAngle, double @Temp = 0);
+    int GetORebar_1(string @Name, ref double @Fy, ref double @Fu, ref double @EFy, ref double @EFu, ref int @SSType, ref int @SSHysType, ref double @StrainAtHardening, ref double @StrainUltimate, ref double @FinalSlope, ref bool @UseCaltransSSDefaults, double @Temp = 0);
     int GetTypeOAPI(string @Name, ref eMatType @MatType, ref int @SymType);
     int GetWeightAndMass(string @Name, ref double @W, ref double @M, double @Temp = 0);
     int SetMPIsotropic(string @Name, double @E, double @U, double @A, double @Temp = 0);
     int SetMassSource_1(ref bool @IncludeElements, ref bool @IncludeAddedMass, ref bool @IncludeLoads, int @NumberLoads, ref string[] @LoadPat, ref double[] @sf);
     int SetMaterial(string @Name, eMatType @MatType, int @Color = -1, string @Notes = "", string @GUID = "");
+    int SetOConcrete_1(string @Name, double @Fc, bool @IsLightweight, double @FcsFactor, int @SSType, int @SSHysType, double @StrainAtFc, double @StrainUltimate, double @FinalSlope, double @FrictionAngle = 0, double @DilatationalAngle = 0, double @Temp = 0);
+    int SetORebar_1(string @Name, double @Fy, double @Fu, double @EFy, double @EFu, int @SSType, int @SSHysType, double @StrainAtHardening, double @StrainUltimate, double @FinalSlope, bool @UseCaltransSSDefaults, double @Temp = 0);
     int SetWeightAndMass(string @Name, int @MyOption, double @Value, double @Temp = 0);
 }
 
 public interface cSapModel
 {
+    int GetMergeTol(ref double @MergeTol);
     string GetModelFilename(bool @IncludePath = true);
     bool GetModelIsLocked();
     eUnits GetPresentUnits();
     int GetVersion(ref string @Version, ref double @MyVersionNumber);
     int InitializeNewModel(eUnits @Units = (eUnits)3);
+    int SetMergeTol(double @MergeTol);
     int SetModelIsLocked(bool @Lockit);
     int SetPresentUnits(eUnits @Units);
     cAnalyze Analyze { get; }
@@ -428,6 +438,8 @@ public interface cView
 public enum eAreaDesignOrientation { Wall = 1, Floor = 2, Ramp_DO_NOT_USE = 3, Null = 4, Other = 5 }
 
 public enum eCNameType { LoadCase = 0, LoadCombo = 1 }
+
+public enum eDeckType { Filled = 1, Unfilled = 2, SolidSlab = 3 }
 
 public enum eDiaphragmOption { Disconnect = 1, FromShellObject = 2, DefinedDiaphragm = 3 }
 

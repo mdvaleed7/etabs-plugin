@@ -89,6 +89,9 @@ internal static class ApplyUiChecks
         VerifyDialog("ProjectSetupForm", () => new ProjectSetupForm(null), new Size(900, 560),
             "Read floors from ETABS", "Save", "Save as", "Open", "Close");
         AssignmentLiveChecks.SetupOffline(Must);
+        VerifyDialog("InputChecklistForm", () => new InputChecklistForm(null!), new Size(900, 560),
+            "Check model", "Choose setup file", "Export", "Close");
+        AssignmentLiveChecks.ChecklistOffline(Must);
 
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!
         using (var main = new Form1())

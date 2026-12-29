@@ -1,0 +1,96 @@
+using System.Data;
+using ETABSv1;
+
+namespace CSiNET8PluginExample1;
+
+/// <summary>Runs <see cref="InputChecklist"/> on the open model. Reads only.</summary>
+internal sealed class InputChecklistForm : Form
+{
+    private readonly cSapModel model;
+    private readonly ComboBox kind = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90, AccessibleName = "This model is" };
+    private readonly ComboBox show = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, AccessibleName = "Show" };
+    private readonly DataGridView grid = new() { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, RowHeadersVisible = false,
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells };
+    private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 46, TextAlign = ContentAlignment.MiddleLeft, Padding = new(8, 0, 8, 0) };
+    private readonly Label file = new() { AutoSize = true, Margin = new(12, 9, 4, 0) };
+    private readonly Button export;
+    private string? path;
+    private DataTable? result, basis;
+
+    internal InputChecklistForm(cSapModel model)
+    {
+        this.model = model;
+        Text = "Input checklist"; Size = new(1180, 720); MinimumSize = new(900, 560); StartPosition = FormStartPosition.CenterParent;
+        grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+        foreach (var (name, weight) in new[] { ("Ref", 6), ("Item", 20), ("Agreed", 20), ("In the model", 24), ("Result", 9), ("Note", 32) })
+            grid.Columns.Add(new DataGridViewTextBoxColumn { Name = name, HeaderText = name, FillWeight = weight, SortMode = DataGridViewColumnSortMode.NotSortable });
+        kind.Items.AddRange(["", "ULS", "SLS"]); show.Items.AddRange(["All", InputChecklist.Fail, InputChecklist.NotChecked, InputChecklist.Pass]); show.SelectedIndex = 0;
+
+        Button Press(string text, Action action)
+        {
+            var button = new Button { Text = text, AutoSize = true, MinimumSize = new(80, 32) };
+            button.Click += (_, _) => { try { action(); } catch (Exception ex) { status.Text = ex.Message; } };
+            return button;
+        }
+        Label Caption(string text) => new() { Text = text, AutoSize = true, Margin = new(8, 9, 2, 0) };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new(8) };
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new(8, 6, 8, 6) };
+        bar.Controls.AddRange([Caption("This model is"), kind, Press("Check model", Run), Caption("Show"), show, Press("Choose setup file…", Choose), file]);
+        bottom.Controls.AddRange([export = Press("Export…", () => ScheduleExport.Save(this, result!, basis!)), Press("Close", Close)]);
+        export.Enabled = false;
+        Controls.AddRange([grid, status, bar, bottom]);
+        kind.SelectedIndexChanged += (_, _) => Clear("Press Check model.");
+        show.SelectedIndexChanged += (_, _) => { foreach (DataGridViewRow r in grid.Rows) r.Visible = show.SelectedIndex == 0 || r.Cells["Result"].Value is string s && s == show.Text; };
+        UiTheme.Apply(this);
+        status.Text = "Choose whether this is the ULS or the SLS model, then press Check model. Nothing is changed in ETABS.";
+        if (model != null) try { Use(ProjectSetup.Find(ReportSource.ModelFile(model))); } catch (Exception ex) { status.Text = ex.Message; } else Use(null);
+    }
+
+    private void Use(string? found)
+    {
+        path = found; file.Text = found == null ? "No project setup file found" : Path.GetFileName(found);
+    }
+    private void Choose()
+    {
+        using var dialog = new OpenFileDialog { Filter = $"Project setup (*{ProjectSetup.Extension})|*{ProjectSetup.Extension}" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        Use(dialog.FileName); Clear("Press Check model.");
+    }
+    private void Clear(string message)
+    {
+        grid.Rows.Clear(); result = basis = null; export.Enabled = false; status.Text = message;
+    }
+
+    private void Run()
+    {
+        Clear("Reading the model…");
+        ModelWriteGuard.Require(kind.Text != "", "Choose ULS or SLS first. The agreed stiffness factors differ.");
+        ModelWriteGuard.Require(path != null, "Save a project setup beside this model, or choose the setup file.");
+        status.Refresh(); UseWaitCursor = true;
+        try
+        {
+            var (setup, hash) = ProjectSetup.Load(path!);
+            var before = ReportSource.Read(model);
+            var rows = InputChecklist.Compare(setup, InputChecklist.Read(model), kind.Text == "ULS");
+            var table = new DataTable($"Input checklist, {kind.Text} model");
+            foreach (DataGridViewColumn c in grid.Columns) table.Columns.Add(c.HeaderText);
+            foreach (var r in rows) table.Rows.Add(r.Ref, r.Item, r.Expected, r.Model, r.Result, r.Note);
+            ReportSource.Stamp(table, before, ReportSource.Read(model), DateTimeOffset.Now, "Input checklist");
+            foreach (DataRow r in table.Rows)
+            {
+                var row = grid.Rows[grid.Rows.Add(r.ItemArray!)];
+                (row.Cells["Result"].Style.BackColor, row.Cells["Result"].Style.ForeColor) = $"{r["Result"]}" switch
+                {
+                    InputChecklist.Pass => (UiTheme.PassBg, UiTheme.PassFg), InputChecklist.Fail => (UiTheme.FailBg, UiTheme.FailFg), _ => (UiTheme.WarnBg, UiTheme.WarnFg)
+                };
+            }
+            var source = new DataTable("Basis"); source.Columns.Add("Item"); source.Columns.Add("Value");
+            source.Rows.Add("Model", ReportSource.Describe(table)); source.Rows.Add("Project setup file", path); source.Rows.Add("Setup file SHA-256", hash);
+            source.Rows.Add("Scope", "Compares the model with the agreed project setup. It does not check that the agreed values satisfy a code.");
+            (result, basis) = (table, source); export.Enabled = true; show.SelectedIndex = 0; grid.ClearSelection();
+            int Count(string s) => rows.Count(r => r.Result == s);
+            status.Text = $"{kind.Text} model: {Count(InputChecklist.Pass)} pass, {Count(InputChecklist.Fail)} fail, {Count(InputChecklist.NotChecked)} not checked. PASS means the model matches the agreed value, not that the value meets a code.";
+        }
+        finally { UseWaitCursor = false; }
+    }
+}

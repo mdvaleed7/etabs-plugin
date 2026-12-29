@@ -116,8 +116,10 @@ internal sealed class ProjectSetup
         yield return Factor("Wall in-plane, SLS model", "0.9");
         yield return Factor("Beam bending, ULS model", "0.35");
         yield return Factor("Beam bending, SLS model", "0.7");
-        yield return Factor("Slab, ULS model (note whether in-plane or bending)", "0.25");
-        yield return Factor("Slab, SLS model (note whether in-plane or bending)", "0.35");
+        yield return Factor("Slab in-plane, ULS model", "0.25");
+        yield return Factor("Slab in-plane, SLS model", "0.35");
+        yield return Factor("Slab bending, ULS model");
+        yield return Factor("Slab bending, SLS model");
         yield return Factor("Retaining wall, ULS model", "0.7");
         yield return Factor("Retaining wall, SLS model");
 

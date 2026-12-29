@@ -25,7 +25,7 @@
 | 1 | `EtabsWindAutomation.SmokeTests.exe` | IS 875:2015 wind, IS/US/EC tall checks (`IS=48, US=40, EC=40`), IS 13920 confinement & wall BE, `fib MC2010` shortening, 9 diaphragm groups, 20 secondary-end guards, beam numbering, loading diagrams, slab & DPI fit | **PASS** | 50-yr `V_along = 3710.0 kN`, `V_across = 4124.6 kN`, `Mc` err `0.01%–0.11%`, 10-yr accel `0.199 m/s²`; 800 mm col `T12@100`, Wall BE `Lb = 1450 mm`, Col short `32.3 mm`, ResDiff `4.2 mm` |
 | 2 | `Etabs24Checks --typed-offline` | Full/Quarter/Not Run/mixed/step-envelope/zero-drift & restore guards | **PASS** | Exact fail-closed rejection on malformed/truncated/stale records |
 | 3 | `Etabs24Checks --structdesk-offline` | 86 seismic, stage, overwrite & BBS checks | **PASS** | 86 / 86 checks passed |
-| 4 | `Etabs24Checks --hub-offline` | 44 Hub navigation, 8 categories, 46 unique routes, Dark/Light offscreen PNG renders (`1040×660`, `1360×860`), `StiffnessUiChecks` | **PASS** | 44 / 44 checks passed; `stiffness-dark-offscreen.png`, `home-Dark`, `seismic-Dark`, `seismic-Light` visually inspected |
+| 4 | `Etabs24Checks --hub-offline` | 44 Hub navigation, 8 categories, 47 unique routes, Dark/Light offscreen PNG renders (`1040×660`, `1360×860`), `StiffnessUiChecks` | **PASS** | 44 / 44 checks passed; `stiffness-dark-offscreen.png`, `home-Dark`, `seismic-Dark`, `seismic-Light` visually inspected |
 | 5 | `Etabs24Checks --detail-report-offline` | Report provenance, HTML/DOCX/PDF shared-input integrity, beam numbering, per-end release preview, DXF guards | **PASS** | Zero XSS / provenance drift |
 | 6 | `Etabs24Checks --mesh-offline` | 10 mesh checks (floor & wall openings, local U/V, no-Apply read-only GUI guard, archived 17-element witness) | **PASS** | 10 / 10 checks passed |
 | 7 | `Etabs24Checks --foundation-offline` | 35 independent foundation benchmarks (`BM-F1..BM-F10`, see Section 3) | **PASS** | 35 / 35 checks passed |
@@ -173,4 +173,16 @@ Not covered: the size of creep and shrinkage (only that shortening increases and
 
 `--apply-ui-offline` checks the rules, file handling and page. `--setup-live` presses the real buttons: storeys of 4.5, 3.3 and 3.3 m read as metres from a model shown in millimetres (11.1 m in total), the model file, units and lock did not change, a second model in the folder opened the same file, and only a storey whose height changed needed checking again.
 
-Not covered: the Open and Save as dialogs, models with several towers. Nothing compares the model with the file yet.
+Not covered: the Open and Save as dialogs, models with several towers.
+
+## 11. Input checklist, ETABS 24.0.0 (29 Dec 2026)
+
+*Model Tools > Input checklist* compares the open model with its project setup file and marks each item PASS, FAIL or NOT CHECKED. It only reads. PASS means the model matches the agreed value, not that the value meets a code. An item that is open, not needed, undecided, unreadable or not stored by ETABS is NOT CHECKED, with the reason.
+
+`--apply-ui-offline` checks every rule on a matching model, then with one fault at a time, then with missing evidence. `--checklist-live` builds a small model: every readable item passes with the model shown in kN-m, N-mm and kip-ft, 11 faults made in ETABS are all found, five untouched items still pass, and the selection, units, lock and model file do not change.
+
+ETABS behaviour found on the way: `FrameObj.GetMaterialOverwrite` returns 1 for every frame when no frame has an overwrite, so overwrites are read from the tables; `Diaphragm.SetDiaphragm` returns 1 on an existing diaphragm although it changes it.
+
+Always NOT CHECKED: period formula, temperature change, wall cover, retaining wall factors, and earth pressure and fire tender factors in combinations. Limits: I and R come from static patterns only; bar strengths and covers from beams and columns only; wall in-plane compares F11 and F22, not F12; a wall that matches the retaining wall factor instead is left NOT CHECKED.
+
+Not covered live: models with several towers, large models, the file dialogs and the export.

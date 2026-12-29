@@ -33,6 +33,7 @@ internal static class Program
         if(args is ["--seismic-live", var seismicFolder, ..] && LivePid(args, out int? seismicPid)) return AssignmentLiveChecks.RunSeismic(seismicFolder, seismicPid);
         if(args is ["--staged-live", var stagedFolder, ..] && LivePid(args, out int? stagedPid)) return AssignmentLiveChecks.RunStaged(stagedFolder, stagedPid);
         if(args is ["--setup-live", var setupFolder, ..] && LivePid(args, out int? setupPid)) return AssignmentLiveChecks.RunSetup(setupFolder, setupPid);
+        if(args is ["--checklist-live", var listFolder, ..] && LivePid(args, out int? listPid)) return AssignmentLiveChecks.RunChecklist(listFolder, listPid);
         if(args.Length>0&&args[0]=="--tall-archive-replay") return TallArchiveChecks.Replay(args);
         if(args.Length>0&&args[0]=="--tall-fixture-generate") return TallFixtureNativeChecks.Generate(args);
         if(args.Length>0&&args[0]=="--tall-fixture-read") return TallFixtureNativeChecks.Read(args);
