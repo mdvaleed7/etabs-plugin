@@ -30,7 +30,8 @@ internal static partial class AssignmentLiveChecks
         Out.Load dead = new("Dead", "self-weight", 1, 600), live = new("Live", "live", 1, 300);
         var good = new Out.Facts(Fact(new Out.Deflection(100, "S1")), Fact(Modes((2, .7, 0, 0), (1.7, 0, .7, 0), (1.5, 0, 0, .7), (.5, .25, 0, 0), (.4, 0, .25, 0))), level, level, level, level,
             Fact(new Out.Shear(100, 100, 9.81)), Fact(new Out.Shear(100, 120, 9.81)), Fact<Out.Stiffness[]>([new("S3", [100]), new("S2", [100]), new("S1", [150])]), Fact<Out.Stiffness[]>([new("S3", [100]), new("S2", [110]), new("S1", [150])]),
-            Fact<Out.Drift[]>([new("S3", .001), new("S2", .004), new("S1", .002)]), Fact<Out.Drift[]>([new("S3", .001), new("S2", .003), new("S1", .002)]), Fact<string[]>(["S3", "S2", "S1"]), Fact(new Out.Loading(90, 900, [dead, live], [])));
+            Fact<Out.Drift[]>([new("S3", .001), new("S2", .004), new("S1", .002)]), Fact<Out.Drift[]>([new("S3", .001), new("S2", .003), new("S1", .002)]), Fact<string[]>(["S3", "S2", "S1"]), Fact(new Out.Loading(90, 900, [dead, live], [])),
+            Fact<Out.Floor[]>([new("S3 T1", [[10, 10, 10, 10]]), new("S3 T2", [[8, 8, 8, 8]])]), Fact<Out.Floor[]>([new("S3 T1", [[10, 10, 10, 10]])]), Fact<Out.Drift[]>([new("S3", .001), new("S2", .002), new("S1", .001)]), Fact<Out.Drift[]>([new("S3", .001), new("S2", .001), new("S1", .001)]), Fact(10000d));
         void Is(string want, string item, Out.Facts f, string why, bool uls = true, Setup? s = null, string says = "")
         {
             var row = Out.Compare(s ?? setup, f, uls).Single(r => r.Item == item);
@@ -94,11 +95,42 @@ internal static partial class AssignmentLiveChecks
         Is(Check.Fail, complete, good with { Loading = Fact(new Out.Loading(90, 1050, [dead, live with { Factor = 1.5 }], [])) }, "live load factor 1.5", says: "factor 1.5");
         Is(Check.Fail, complete, good with { Loading = Fact(new Out.Loading(90, 900, [dead, live], ["Wall load"])) }, "a load left out", says: "Wall load");
         Is(Check.Fail, complete, good with { Loading = Fact(new Out.Loading(90, 910, [dead, live], [])) }, "loads that do not add up");
+        // Every floor and every tower.
+        const string every = "Twist at every floor, spectrum X", total = "Load in the gravity combination";
+        Out.Facts F(params Out.Floor[] floors) => good with { FloorsX = Fact(floors) };
+        Is(Check.Pass, every, good, "no twist on two towers");
+        Is(Check.Fail, every, F(new("S3 T1", [[10, 10, 10, 10]]), new("S1 T2", [[24, 24, 10, 10]])), "a lower floor of the second tower twists", says: "S1 T2");
+        Is(Check.NotChecked, every, F(new("S3 T1", [[10, 10, 10, 10]]), new("S1 T2", null)), "a floor that could not be measured", says: "S1 T2");
+        Is(Check.Pass, every, F(new("S3 T1", [[10, 10, 10, 10]]), new("B2", [[.001, .004, .004, .001]])), "a held basement does not move");
+        Is(Check.NotChecked, every, F(new Out.Floor("B2", [[0, 0, 0, 0]])), "nothing moves");
+        Is(Check.NotChecked, twist, good with { SpecX = Fact(At([16, 16, 10, 10]) with { Diaphragms = 2 }) }, "corners of two towers are not one floor", says: "2 separate floors");
+
+        // IS 16700:2023, limits typed from 5.4.1, 5.5.1, 5.5.2 and Table 4.
+        const string ratio = "Twisting period / shorter sideways period", longest = "Longest sideways period", least = "Least base shear X, spectrum", sway = "Storey drift, wind X";
+        Setup High(string h, string z = "III") => Change(Zone(z), "Building height used for the period", i => i with { Value = h });
+        foreach (string item in new[] { ratio, longest, least, sway }) foreach (bool uls in new[] { true, false }) Is(Check.NotChecked, item, good, "a 7 m building", uls);
+        Is(Check.Pass, ratio, good, "1.5 / 1.7", s: High("60")); // 0.882
+        Is(Check.Fail, ratio, good with { Modes = Fact(Modes((2, .7, 0, 0), (1.7, 0, .7, 0), (1.54, 0, 0, .7))) }, "1.54 / 1.7 = 0.906", s: High("60"));
+        Is(Check.Pass, longest, good with { Modes = Fact(Modes((8, .7, 0, 0), (7, 0, .7, 0), (5, 0, 0, .7))) }, "8 s", false, High("60"));
+        Is(Check.Fail, longest, good with { Modes = Fact(Modes((8.1, .7, 0, 0), (7, 0, .7, 0), (5, 0, 0, .7))) }, "8.1 s", false, High("60"));
+        foreach (var (z, h, percent) in new[] { ("II", "100", .7), ("III", "120", 1.1), ("IV", "160", 1.425), ("V", "200", 1.75), ("II", "240", .5), ("III", "140", 1.0125) })
+        {
+            Is(Check.Pass, least, good with { ShearX = Fact(new Out.Shear(1, 100.1 * percent, 9.81)) }, $"zone {z}, {h} m, {percent} %", s: High(h, z));
+            Is(Check.Fail, least, good with { ShearX = Fact(new Out.Shear(1, 99 * percent, 9.81)) }, $"zone {z}, {h} m, under {percent} %", s: High(h, z));
+        }
+        Is(Check.Pass, sway, good, "1 / 500", false, High("60"));
+        Is(Check.Pass, sway, good with { WindDriftX = Fact<Out.Drift[]>([new("S3", .001), new("S2", .0025), new("S1", .001)]) }, "one storey at 1 / 400", false, High("60"), "Only S2");
+        Is(Check.Fail, sway, good with { WindDriftX = Fact<Out.Drift[]>([new("S3", .001), new("S2", .0026), new("S1", .001)]) }, "one storey over 1 / 400", false, High("60"));
+        Is(Check.Fail, sway, good with { WindDriftX = Fact<Out.Drift[]>([new("S3", .001), new("S2", .0021), new("S1", .0021)]) }, "two storeys over 1 / 500", false, High("60"));
+        Is(Check.NotChecked, sway, good with { WindDriftX = Fact<Out.Drift[]>([new("S1", .001)]) }, "storeys without drift", false, High("60"));
+
+        Setup Range(string a, string b) => Change(Change(setup, "Lowest expected gravity load on the floors", i => i with { Value = a, Status = Setup.Closed }), "Highest expected gravity load on the floors", i => i with { Value = b, Status = Setup.Closed });
+        Is(Check.NotChecked, total, good, "no agreed range"); Is(Check.Pass, total, good, "900 / 90 = 10 kN/m²", s: Range("10", "14")); Is(Check.Fail, total, good, "10 kN/m² under 10.1", s: Range("10.1", "14")); Is(Check.Fail, total, good, "10 kN/m² over 9.9", s: Range("8", "9.9"));
         must(Out.Compare(setup, good, true).Single(r => r.Item.StartsWith("Load Dead")).Model == "600 kN = 6.67 kN/m²", "output checklist: load per square metre");
 
         Check.Fact<T> None<T>() => new("Choose the case.", false);
         var empty = new Out.Facts(None<Out.Deflection>(), None<Mode[]>(), None<Out.Terrace>(), None<Out.Terrace>(), None<Out.Terrace>(), None<Out.Terrace>(), None<Out.Shear>(), None<Out.Shear>(), None<Out.Stiffness[]>(), None<Out.Stiffness[]>(),
-            None<Out.Drift[]>(), None<Out.Drift[]>(), None<string[]>(), None<Out.Loading>());
+            None<Out.Drift[]>(), None<Out.Drift[]>(), None<string[]>(), None<Out.Loading>(), None<Out.Floor[]>(), None<Out.Floor[]>(), None<Out.Drift[]>(), None<Out.Drift[]>(), None<double>());
         foreach (bool uls in new[] { true, false }) must(Out.Compare(setup, empty, uls).All(r => r.Result == Check.NotChecked && r.Note != ""), "output checklist: nothing read, nothing passes");
         must(Out.Compare(AgreedSetup(), good, true).Length == Out.Compare(AgreedSetup(), good, false).Length, "output checklist: same rows for both models");
 
@@ -108,11 +140,18 @@ internal static partial class AssignmentLiveChecks
         {
             string file = Path.Combine(folder, "a.setup.json"); setup.Save(file);
             var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!; var items = json["Items"]!.AsArray();
-            foreach (var g in items.Where(i => $"{i!["Ref"]}"[0] == 'G').ToArray()) items.Remove(g);
-            File.WriteAllText(file, json.ToJsonString());
-            var old = Setup.Load(file).Setup;
-            must(old.Items.Length == Setup.Definitions.Length && old.Items.Where(i => i.Ref[0] == 'G').All(i => i.Status == Setup.Open && i.Value == "") && old.Items.Where(i => i.Ref[0] != 'G').SequenceEqual(setup.Items.Where(i => i.Ref[0] != 'G')),
-                "project setup: an older file opens, keeps its items and gets the output limits as open items");
+            void Older(Func<string, bool> gone, string what)
+            {
+                foreach (var g in items.Where(i => gone($"{i!["Ref"]}")).ToArray()) items.Remove(g);
+                File.WriteAllText(file, json.ToJsonString());
+                var old = Setup.Load(file).Setup;
+                must(old.Items.Select(i => i.Ref).SequenceEqual(Setup.Definitions.Select(d => d.Ref)) && old.Items.Where(i => gone(i.Ref)).All(i => i.Status == Setup.Open) && old.Items.Where(i => !gone(i.Ref)).SequenceEqual(setup.Items.Where(i => !gone(i.Ref))),
+                    $"project setup: a file {what} opens, keeps its items and gets the later ones as open items");
+            }
+            Older(r => r[0] is 'H' or 'J' || r is "G4" or "G5", "with only the first three output limits"); Older(r => r[0] is 'G' or 'H' or 'J', "from before the output limits");
+            items.Remove(items.Single(i => $"{i!["Ref"]}" == "D2")); File.WriteAllText(file, json.ToJsonString()); string refused = "";
+            try { Setup.Load(file); } catch (Exception ex) { refused = ex.Message; }
+            must(refused.Contains("expected list"), "project setup: a file without an earlier item is refused: " + refused);
         }
         finally { Directory.Delete(folder, true); }
 
@@ -125,7 +164,52 @@ internal static partial class AssignmentLiveChecks
     internal static int RunOutput(string folder, int? pid = null)
     {
         using var answers = new DialogAnswers();
-        return Session(folder, pid, [("output checklist", OutputLive)]);
+        return Session(folder, pid, [("output checklist", OutputLive), ("two towers", Towers)]);
+    }
+
+    /// <summary>Two towers of 20 storeys, the second with walls along one edge only: every floor of each, the time it takes, and the exported file.</summary>
+    private static void Towers(cSapModel m, string folder, string name)
+    {
+        const int storeys = 20, bays = 3; const double b = 6, side = bays * b, gap = 40;
+        Start(m, storeys); Ok(m.PropMaterial.SetWeightAndMass("QA_C", 1, 25), "Unit weight");
+        foreach (string d in new[] { "T1", "T2" }) Ok(m.Diaphragm.SetDiaphragm(d, true), "Semi-rigid diaphragm");
+        for (int t = 0; t < 2; t++) for (int k = 0; k < storeys; k++)
+        {
+            double z = Hc * (k + 1), x0 = t * gap;
+            for (int i = 0; i <= bays; i++) for (int j = 0; j <= bays; j++) { string id = "", p = "", q = ""; Ok(m.FrameObj.AddByCoord(x0 + i * b, j * b, z - Hc, x0 + i * b, j * b, z, ref id, "QA_COL"), "Column"); if (k == 0) { Ok(m.FrameObj.GetPoints(id, ref p, ref q), "Joints"); Fix(m, p); } }
+            for (int i = 0; i < bays; i++) for (int j = 0; j < bays; j++)
+            {
+                double xa = x0 + i * b, ya = j * b; double[] xs = [xa, xa + b, xa + b, xa], ys = [ya, ya, ya + b, ya + b], zs = [z, z, z, z]; string slab = "";
+                Ok(m.AreaObj.AddByCoord(4, ref xs, ref ys, ref zs, ref slab, "QA_SL"), "Slab"); Ok(m.AreaObj.SetDiaphragm(slab, t == 0 ? "T1" : "T2"), "Slab diaphragm");
+            }
+            for (int i = 0; t == 1 && i < bays; i++) { double[] xs = [x0 + i * b, x0 + i * b + b, x0 + i * b + b, x0 + i * b], ys = [0, 0, 0, 0], zs = [z - Hc, z - Hc, z, z]; string wall = ""; Ok(m.AreaObj.AddByCoord(4, ref xs, ref ys, ref zs, ref wall, "QA_WL"), "Wall"); }
+        }
+        foreach (var (c, u) in new[] { ("SPECX", "U1"), ("SPECY", "U2") })
+        {
+            string[] d = [u], fn = ["UnifRS"], axes = ["Global"]; double[] sf = [1], ang = [0];
+            Ok(m.LoadCases.ResponseSpectrum.SetCase(c), "Spectrum case"); Ok(m.LoadCases.ResponseSpectrum.SetLoads(c, 1, ref d, ref fn, ref sf, ref axes, ref ang), "Spectrum load");
+        }
+        string file = Path.Combine(folder, "NOT_FOR_CONSTRUCTION_towers.EDB"); SaveNew(m, file); Change(AgreedSetup(), "Building height used for the period", i => i with { Value = "80" }).Save(Setup.PathFor(file));
+        Solve(m, file);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using var form = Shown(new OutputChecklistForm(m)); Named<ComboBox>(form, "This model is").SelectedItem = "ULS"; Press(form, "Check model"); clock.Stop();
+        Expect(Status(form).StartsWith("ULS model:"), $"two towers of {storeys} storeys read in {clock.Elapsed.TotalSeconds:0.0} s: {Status(form)}");
+        var rows = GridOf(form, "grid").Rows.Cast<DataGridViewRow>().ToDictionary(q => $"{q.Cells["Item"].Value}", q => (Model: $"{q.Cells["In the model"].Value}", Result: $"{q.Cells["Result"].Value}", Note: $"{q.Cells["Note"].Value}"));
+        Expect(rows["Twist at terrace, spectrum X"].Note.Contains("2 separate floors"), "terrace: " + rows["Twist at terrace, spectrum X"].Note);
+        var twist = rows["Twist at every floor, spectrum X"]; Expect(twist.Result == Check.Fail && twist.Model.EndsWith("T2") && twist.Note.Contains("floors") && !twist.Note.Contains("T1"), $"every floor along X: {twist}");
+        var other = rows["Twist at every floor, spectrum Y"]; Expect(other.Result == Check.Pass, $"every floor along Y, both towers symmetric: {other}");
+        var r = Out.Read(m, new("", "Modal", "SPECX", "SPECY", "", "", "", "", "Story20"));
+        Expect(r.FloorsX.Value.Length == 2 * storeys && r.FloorsX.Value.All(p => p.Steps != null), "all 40 floors measured");
+        double weight = 2 * storeys * side * side * .15 * 25 + 2 * 16 * .36 * Hc * (storeys - .5) * 25 + side * .2 * Hc * (storeys - .5) * 25;
+        Compare("weight of both towers above the base (kN)", r.WeightKN.Value, weight, weight);
+
+        // What Export writes, and the save window closed without a choice.
+        var any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
+        var table = (System.Data.DataTable)typeof(ChecklistForm).GetField("result", any)!.GetValue(form)!; var basis = (System.Data.DataTable)typeof(ChecklistForm).GetField("basis", any)!.GetValue(form)!;
+        using var stream = new MemoryStream(); typeof(ScheduleExport).GetMethod("WriteExcel", any)!.Invoke(null, [stream, table, basis, null]);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(stream.ToArray())); string all = string.Concat(zip.Entries.Where(e => e.Name.EndsWith(".xml")).Select(e => { using var text = new StreamReader(e.Open()); return text.ReadToEnd(); }));
+        Expect(table.Rows.Count == rows.Count && rows.Keys.All(k => all.Contains(System.Security.SecurityElement.Escape(k))) && all.Contains("SHA-256"), $"exported workbook holds all {rows.Count} rows and the basis");
+        int files = Directory.GetFiles(folder).Length; Press(form, "Export…"); Expect(Directory.GetFiles(folder).Length == files && Named<Button>(form, "Export…").Enabled, "save window cancelled: nothing written, the result stays");
     }
 
     private static void OutputLive(cSapModel m, string folder, string name)
@@ -203,6 +287,12 @@ internal static partial class AssignmentLiveChecks
             double first = Corners("SPEC" + axis, x, 1).Max() / Hc;
             Expect(Math.Abs((x ? r.DriftX : r.DriftY).Value.Single(s => s.Storey == "Story1").Ratio / first - 1) < 1e-3, $"spectrum drift Story1 {axis}: {first:0.000000}");
         }
+
+        // One floor per storey here, so the top one repeats the terrace; weight above the base by hand; wind drift = movement / height.
+        Expect(r.FloorsX.Value.Select(p => p.Place).SequenceEqual(["Story2 " + Dia, "Story1 " + Dia]) && r.FloorsX.Value[0].Steps!.Single().SequenceEqual(r.SpecX.Value.Steps.Single()), "floors found: " + string.Join(", ", r.FloorsX.Value.Select(p => p.Place)));
+        Compare("weight above the base (kN)", r.WeightKN.Value, self - 4 * .36 * Hc / 2 * 25, self);
+        double sway = Corners("WX", true, 1).Max() / Hc;
+        Expect(Math.Abs(r.WindDriftX.Value.Single(s => s.Storey == "Story1").Ratio / sway - 1) < 1e-3, $"wind drift Story1 X: {sway:0.000000}");
 
         Dictionary<string, (string Model, string Result, string Note)> Run(string kind)
         {

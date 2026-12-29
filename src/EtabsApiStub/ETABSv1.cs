@@ -161,6 +161,7 @@ public interface cCombo
     int GetCaseList(string @Name, ref int @NumberItems, ref eCNameType[] @CNameType, ref string[] @CName, ref double[] @SF);
     int GetNameList(ref int @NumberNames, ref string[] @MyName);
     int GetTypeCombo(string @Name, ref int @ComboType);
+    int GetTypeOAPI(string @name, ref int @ComboType);
     int SetCaseList(string @Name, ref eCNameType @CNameType, string @CName, double @SF);
 }
 

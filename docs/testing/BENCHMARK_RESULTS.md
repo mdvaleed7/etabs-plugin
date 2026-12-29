@@ -183,7 +183,7 @@ Not covered: the Open and Save as dialogs, models with several towers.
 
 ETABS behaviour found on the way: `FrameObj.GetMaterialOverwrite` returns 1 for every frame when no frame has an overwrite, so overwrites are read from the tables; `Diaphragm.SetDiaphragm` returns 1 on an existing diaphragm although it changes it.
 
-Always NOT CHECKED: period formula, temperature change, wall cover, retaining wall factors, and earth pressure and fire tender factors in combinations. Limits: I and R come from static patterns only; bar strengths and covers from beams and columns only; wall in-plane compares F11 and F22, not F12; a wall that matches the retaining wall factor instead is left NOT CHECKED.
+Section 13 adds the items that were always NOT CHECKED here. Limits: bar strengths and covers from beams and columns only; wall in-plane compares F11 and F22, not F12; a wall that matches the retaining wall factor instead is left NOT CHECKED.
 
 Not covered live: models with several towers, large models, the file dialogs and the export.
 
@@ -208,4 +208,34 @@ Limits the code leaves open are new items G1 to G3 of the project setup. Setup f
 
 `--apply-ui-offline` checks each rule at its limit, beyond it and with missing evidence. `--output-live` solves a two-storey model: cantilever deflection, floor area, loads, static base shears and storey stiffness agree with hand sums within 0.1 %; edge loads twist the floor by 2.16 and 4.67 against 2 and 5 for rigid beams. The results are the same in kN-m, N-mm and kip-ft. The scale factors the checklist gives bring the spectrum to the static base shear after a new analysis. A wrong load factor, a load left out and a soft first storey are found.
 
-Limits: twist is checked at the chosen terrace storey only and from the largest spectrum movement at each corner; the corners are the joints nearest the corners of the storey's outline box; the gravity combination must be made of linear static cases; IS 1893:2025 is not covered. Not covered live: models with several towers, large models, the file dialogs and the export.
+Limits: twist uses the largest spectrum movement at each corner (section 13 adds every floor); the corners are the joints nearest the corners of the storey's outline box; the gravity combination must be made of linear static cases; IS 1893:2025 is not covered. Section 13 adds two towers and the export.
+
+## 13. Semi-rigid floors and code-based checks, ETABS 24.0.0 (29 Dec 2026)
+
+Codes read for this section: IS 456:2000, IS 875 (Parts 2 and 5), IS 1893 (Part 1):2016 and IS 16700:2023. The 2016 edition of IS 1893 is used because the 2025 edition was withdrawn by a gazette notification of 3 March 2026.
+
+**Semi-rigid diaphragms.** *Eccentricity overwrites* accepts them. *Equivalent static seismic* writes their forces as ETABS seismic User Loads, which ETABS spreads over the floor, and reads them back. `--seismic-live` compares storey shear and torsion on semi-rigid floors with the same hand sums as rigid ones: 98 of 98 pass, for example 34.56 and 51.84 kNm of torsion for the two eccentricities along X.
+
+A fault was found and corrected before release: in *Auto Seismic - User Loads*, ETABS accepts the pattern settings only on the first row of a pattern. Repeating them starts the pattern again and drops the storeys above. The read-back refused the result; rows are now grouped by pattern.
+
+**Input checklist.** Now checked:
+
+| Item | Rule | Basis |
+|---|---|---|
+| Period | six formulas, chosen on the setup page | IS 1893 7.6.2, IS 16700 6.3.4 |
+| I and R | from spectrum functions as well as static patterns | |
+| Temperature change, wall cover, retaining wall factors | as agreed; retaining walls are found by a named group | |
+| Earth pressure in strength combinations | factored with the other loads: 1.5, 1.2 or 0.9 | IS 456 Table 18, IS 875-5 8.1 |
+| Fire tender in strength combinations | 1.5 | IS 456 Table 18 |
+| P-Delta loads | 1.2 all dead including self-weight + 0.5 live | IS 16700 7.2 (d), gravity part |
+| Beam torsion factor | all beams at 1 fails; some at 1 is left for the engineer | IS 456 41.1 |
+| Geotechnical report | soil type against N, depth, settlement, distortion, liquefaction, foundation type | IS 1893 Table 4, 6.3.5.3 and 7.12.1, IS 16700 9.4 and 9.8.1 |
+| Wind speed | when wind is written as user loads, from a `<model>.wind.json` record that must still match the loads. `--wind-live` checks the record against the ETABS table | |
+
+**Output checklist.** Twist is checked at every floor of every tower. Above 50 m these are added: torsion period ratio 0.9 (IS 16700 5.5.1), longest period 8 s (5.5.2), least base shear (Table 4) and wind storey drift 1/400 (5.4.1). Starting limits for G1 to G3 are 20 mm, height / 250 and height / 500; they stay Open until someone closes them.
+
+`--output-live` also solves two 20-storey towers, one with walls along one edge only. All 40 floors are measured, the twisting tower fails, the symmetric direction passes, and the weight above the base is 78 084 kN by hand and in ETABS. The exported workbook holds every row and the basis, and cancelling the save window writes nothing. 107 of 107 pass. `--checklist-live`: 52 of 52. `--apply-ui-offline`: 396 of 396.
+
+ETABS behaviour found on the way: a wall design code imported through *Program Control* is ignored without an error, so the test model gets IS 456 through its text file. A wall pier keeps a clear cover only as *Uniform Reinforcing Section*; ETABS shows 0 where none was set, and the checklist reports that as not in the overwrites.
+
+Not covered: storeys with several diaphragms in the equivalent static window, models larger than 640 columns, and choosing a file in the save window.

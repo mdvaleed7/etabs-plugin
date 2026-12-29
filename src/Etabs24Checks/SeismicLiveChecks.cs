@@ -108,11 +108,16 @@ internal static partial class AssignmentLiveChecks
         Ok(m.AreaObj.GetNameList(ref na, ref slabs), "Slabs");
         Ok(m.Diaphragm.SetDiaphragm("QA_SEMI", true), "Semi-rigid diaphragm");
         foreach (string s in slabs) Ok(m.AreaObj.SetDiaphragm(s, "QA_SEMI"), "Slab diaphragm");
-        using (var semi = Open("QA_BAD", joints[1]))
+        using (var semi = Open("QA_U", joints[1]))
         {
             string said = Say(semi, "Preview forces");
-            Expect(!Field<Button>(semi, "apply").Enabled && said.Contains("rigid diaphragm"), "semi-rigid diaphragm refused: " + said);
+            Expect(Field<Label>(semi, "status").Text.Contains("User Loads"), "semi-rigid floors: the window says how it writes them");
+            Field<CheckBox>(semi, "reviewed").Checked = true; said = Say(semi, "Apply Seismic Patterns");
+            Expect(said.StartsWith("Assignments read back"), "semi-rigid window: " + said);
         }
+        // Storey forces of ETABS on semi-rigid floors against the same hand values as the rigid ones below.
+        Solve(m, file); Hand("QA_U");
+        Ok(m.SetModelIsLocked(false), "Unlock scratch model");
         foreach (string s in slabs) Ok(m.AreaObj.SetDiaphragm(s, Dia), "Slab diaphragm");
         using (var form = Open("QA_S", joints[1]))
         {
@@ -122,14 +127,17 @@ internal static partial class AssignmentLiveChecks
             Expect(said.StartsWith("Assignments read back"), "window: " + said);
         }
 
-        Solve(m, file);
+        Solve(m, file); Hand("QA_S");
+        void Hand(string p)
+        {
         // Zone III 0.16, I 1.2, R 5, hard soil: Sa/g = 1/T beyond 0.40 s. Y falls below the Table 7 minimum of 1.1% W.
         double vx = 500 * .16 / 2 * 1.2 / 5 * (1 / .5), vy = 500 * .011;
         // Static offset 0.6 m between CM and CR; accidental 5% of 6 m: 1.5e + 0.05b and e - 0.05b.
-        Storeys(m, "QA_SX1", true, Share(vx, 300, 200), [3 - 1.2, 3 - 1.2]);
-        Storeys(m, "QA_SX2", true, Share(vx, 300, 200), [3 - .3, 3 - .3]);
-        Storeys(m, "QA_SY1", false, Share(vy, 300, 200), [3 + 1.2, 3 + 1.2]);
-        Storeys(m, "QA_SY2", false, Share(vy, 300, 200), [3 + .3, 3 + .3]);
+        Storeys(m, p + "X1", true, Share(vx, 300, 200), [3 - 1.2, 3 - 1.2]);
+        Storeys(m, p + "X2", true, Share(vx, 300, 200), [3 - .3, 3 - .3]);
+        Storeys(m, p + "Y1", false, Share(vy, 300, 200), [3 + 1.2, 3 + 1.2]);
+        Storeys(m, p + "Y2", false, Share(vy, 300, 200), [3 + .3, 3 + .3]);
+        }
     }
 
     // ---------- ETABS's own IS 1893 patterns, their periods and eccentricity overwrites ----------
@@ -183,6 +191,7 @@ internal static partial class AssignmentLiveChecks
         Ok(m.LoadCases.ResponseSpectrum.SetCase("QA_RS"), "Spectrum case");
         string[] dir = ["U1"], fun = ["UnifRS"], csys = ["Global"]; double[] sf = [1], ang = [0];
         Ok(m.LoadCases.ResponseSpectrum.SetLoads("QA_RS", 1, ref dir, ref fun, ref sf, ref csys, ref ang), "Spectrum load");
+        string floorName = Dia;
         string Overwrite(string table, string target, params (string Story, string Metres)[] rows)
         {
             using var form = Shown(new EccentricityWriteForm(m));
@@ -191,7 +200,7 @@ internal static partial class AssignmentLiveChecks
             tables.SelectedItem = table;
             string said = Say(form, "Read schema");
             if (Field<ComboBox>(form, "target").Text == "" || Field<ComboBox>(form, "length").Text == "") return "Fields not found: " + Field<TextBox>(form, "previewText").Text.ReplaceLineEndings("; ");
-            foreach (var (s, v) in rows) Field<DataGridView>(form, "grid").Rows.Add(target, s, Dia, v);
+            foreach (var (s, v) in rows) Field<DataGridView>(form, "grid").Rows.Add(target, s, floorName, v);
             said = Say(form, "Preview edits");
             return Field<Button>(form, "apply").Enabled ? Say(form, "Apply Reviewed") : said;
         }
@@ -204,6 +213,15 @@ internal static partial class AssignmentLiveChecks
         Storeys(m, "QA_NX", true, Q(.16, 1.2, .8), [Mid + .5, Mid + .9]);
         Storeys(m, "QA_NY", false, Q(.36, 1.5, 1.6), [Mid - .6, Mid - .6]);
         Storeys(m, "QA_TX", true, Q(.16, 1.2, 1), [Mid + .3, Mid + .3]);
+
+        // The same on semi-rigid floors.
+        Ok(m.SetModelIsLocked(false), "Unlock scratch model");
+        Ok(m.Diaphragm.SetDiaphragm("QA_SEMI", true), "Semi-rigid diaphragm"); int na = 0; string[] slabs = [];
+        Ok(m.AreaObj.GetNameList(ref na, ref slabs), "Slabs"); foreach (string s in slabs) Ok(m.AreaObj.SetDiaphragm(s, "QA_SEMI"), "Slab diaphragm");
+        floorName = "QA_SEMI";
+        answer = Overwrite(Auto, "QA_NY", ("Story1", "0.4"), ("Story2", "0.7")); Expect(answer.StartsWith("Eccentricity lengths read back"), "semi-rigid window: " + answer);
+        Solve(m, file);
+        Storeys(m, "QA_NY", false, Q(.36, 1.5, 1.6), [Mid - .4, Mid - .7]);
     }
 
     // ---------- static storey wind ----------

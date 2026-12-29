@@ -32,8 +32,17 @@ internal static partial class AssignmentLiveChecks
             }
             must(Setup.Definitions.Select(d => d.Ref).Distinct().Count() == Setup.Definitions.Length, "project setup: unique item references");
             must(Setup.New().Items.All(i => i.Status == Setup.Open), "project setup: starting values stay open until confirmed");
-            foreach (string undecided in new[] { "Earth pressure in ULS combinations", "Fire tender factor in ULS combinations", "Beam torsion, ULS model", "Loads in P-Delta", "Retaining wall, SLS model", "Seismic zone" })
-                must(Setup.New().Items.Single(i => i.Ref == Setup.Definitions.Single(d => d.Description == undecided).Ref).Value == "", $"project setup: '{undecided}' is not assumed");
+            string Start(string text) => Setup.New().Items.Single(i => i.Ref == Setup.Definitions.Single(d => d.Description == text).Ref).Value;
+            foreach (string undecided in new[] { "Seismic zone", "Soil type", "Response reduction factor R", "Period rule", "Base dimension along X", "Net allowable bearing pressure", "Lowest expected gravity load on the floors" })
+                must(Start(undecided) == "", $"project setup: '{undecided}' is not assumed");
+            // Typed from IS 456 Table 18, 20.5, 23.2 and IS 16700 Table 5, 5.4.1, 7.2.
+            foreach (var (item, value) in new[] { ("Earth pressure in ULS combinations", "Factored with the combination"), ("Fire tender factor in ULS combinations", "1.5"), ("Loads in P-Delta", "1.2 dead + 0.5 live (IS 16700 7.2 d)"),
+                ("Column bending, ULS model", "0.7"), ("Column bending, SLS model", "0.9"), ("Wall in-plane, ULS model", "0.7"), ("Wall in-plane, SLS model", "0.9"), ("Beam bending, ULS model", "0.35"), ("Beam bending, SLS model", "0.7"),
+                ("Slab bending, ULS model", "0.25"), ("Slab bending, SLS model", "0.35"), ("Slab in-plane, ULS model", "1"), ("Slab in-plane, SLS model", "1"),
+                ("Gravity deflection limit", "20"), ("Terrace movement limit in earthquake: height divided by", "250"), ("Terrace movement limit in wind: height divided by", "500") })
+                must(Setup.Definitions.Single(d => d.Description == item) is { } && double.TryParse(value, out double v) ? Setup.Parse(Start(item)) == v : Start(item) == value, $"project setup: starting value of '{item}' is {Start(item)}, code {value}");
+            foreach (var (rule, h, d, seconds) in new[] { ("0.075", 30d, 0d, .9614), ("0.080", 30, 0, 1.0255), ("0.085", 30, 0, 1.0896), ("0.09", 30, 16, .675), ("0.0644", 100, 0, 4.0634), ("0.0672", 100, 0, 2.1250) })
+                must(Math.Abs(Setup.PeriodRules.Single(r => r.Name.StartsWith(rule)).Seconds(h, d) - seconds) < 1e-3, $"project setup: period rule {rule} for {h} m gives {Setup.PeriodRules.Single(r => r.Name.StartsWith(rule)).Seconds(h, d):0.0000} s");
 
             Refused(() => With("Seismic zone", i => i with { Status = Setup.Closed }).Validate(), "enter a value", "closing an empty item refused");
             Refused(() => With("Seismic zone", i => i with { Value = "VI" }).Validate(), "not one of the choices", "unknown zone refused");

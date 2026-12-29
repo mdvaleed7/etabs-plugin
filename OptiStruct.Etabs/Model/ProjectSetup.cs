@@ -24,6 +24,14 @@ internal sealed class ProjectSetup
     public Item[] Items { get; init; } = [];
     public Floor[] Floors { get; init; } = [];
 
+    internal const string DeltaIs16700 = "1.2 dead + 0.5 live (IS 16700 7.2 d)";
+    /// <summary>Approximate period in seconds from height h and base dimension d in metres: IS 1893 (Part 1):2016 7.6.2 a and c, IS 16700:2023 6.3.4.</summary>
+    internal static readonly (string Name, Func<double, double, double> Seconds)[] PeriodRules =
+    [
+        ("0.075 h^0.75, concrete frame (IS 1893)", (h, _) => .075 * Math.Pow(h, .75)), ("0.080 h^0.75, composite frame (IS 1893)", (h, _) => .08 * Math.Pow(h, .75)),
+        ("0.085 h^0.75, steel frame (IS 1893)", (h, _) => .085 * Math.Pow(h, .75)), ("0.09 h / √d, other buildings (IS 1893)", (h, d) => .09 * h / Math.Sqrt(d)),
+        ("0.0644 h^0.9, concrete frame of 50 m and more (IS 16700)", (h, _) => .0644 * Math.Pow(h, .9)), ("0.0672 h^0.75, other concrete building of 50 m and more (IS 16700)", (h, _) => .0672 * Math.Pow(h, .75))
+    ];
     internal static readonly Definition[] Definitions = Define().ToArray();
 
     private static IEnumerable<Definition> Define()
@@ -100,7 +108,8 @@ internal sealed class ProjectSetup
         yield return Number("Temperature change", "°C");
         yield return Pick("Staged construction analysed", "Structural", yesNo);
 
-        // Starting values are a common office basis. They stay Open until someone confirms them.
+        // Starting values come from the codes where a code gives one, else from common office practice. They stay Open until someone confirms them.
+        // Factors of gross: IS 16700:2023 Table 5 (serviceability and strength design).
         Section("E", "Modelling rules");
         yield return Number("Merge tolerance", "mm", start: "1");
         yield return Pick("Floor diaphragms", "Structural", ["Semi-rigid", "Rigid"], "Semi-rigid");
@@ -116,24 +125,55 @@ internal sealed class ProjectSetup
         yield return Factor("Wall in-plane, SLS model", "0.9");
         yield return Factor("Beam bending, ULS model", "0.35");
         yield return Factor("Beam bending, SLS model", "0.7");
-        yield return Factor("Slab in-plane, ULS model", "0.25");
-        yield return Factor("Slab in-plane, SLS model", "0.35");
-        yield return Factor("Slab bending, ULS model");
-        yield return Factor("Slab bending, SLS model");
+        yield return Factor("Slab in-plane, ULS model", "1");
+        yield return Factor("Slab in-plane, SLS model", "1");
+        yield return Factor("Slab bending, ULS model", "0.25");
+        yield return Factor("Slab bending, SLS model", "0.35");
         yield return Factor("Retaining wall, ULS model", "0.7");
-        yield return Factor("Retaining wall, SLS model");
+        yield return Factor("Retaining wall, SLS model", "0.9");
 
         Section("F", "Load decisions");
-        yield return Pick("Earth pressure in ULS combinations", "Structural", ["1.0", "Factored with the combination", Other]);
-        yield return Pick("Fire tender factor in ULS combinations", "Structural", ["0.9 and 1.05", "1.5", Other]);
-        yield return Factor("Beam torsion, ULS model");
-        yield return Pick("Loads in P-Delta", "Structural", ["Gravity with self-weight", Other]);
+        // Earth pressure is a characteristic load (IS 456 19.6 c) and Table 18 gives no load a collapse factor of 1.0 in these combinations.
+        yield return Pick("Earth pressure in ULS combinations", "Structural", ["1.0", "Factored with the combination", Other], "Factored with the combination");
+        // An imposed load: 1.5 (IS 456 Table 18). IS 875-2 3.2.1.1 allows no reduction for garages.
+        yield return Pick("Fire tender factor in ULS combinations", "Structural", ["0.9 and 1.05", "1.5", Other], "1.5");
+        // IS 456 41.1: torsion may be left out where it is not needed for equilibrium, if its stiffness is neglected in the analysis.
+        yield return Factor("Beam torsion, ULS model", "0.01");
+        yield return Pick("Loads in P-Delta", "Structural", ["Gravity with self-weight", DeltaIs16700, Other], DeltaIs16700);
 
         // Added after version 1 was published. Older files get these as open items when they are read.
         Section("G", "Output limits");
-        yield return Number("Gravity deflection limit", "mm");
-        yield return Number("Terrace movement limit in earthquake: height divided by", "");
-        yield return Number("Terrace movement limit in wind: height divided by", "");
+        yield return Number("Gravity deflection limit", "mm", start: "20");   // IS 456 23.2 b, whatever the span
+        yield return Number("Terrace movement limit in earthquake: height divided by", "", start: "250");   // storey limit of IS 1893 7.11.1.1 at every storey
+        yield return Number("Terrace movement limit in wind: height divided by", "", start: "500");   // IS 456 20.5, IS 16700 5.4.1
+        yield return Number("Lowest expected gravity load on the floors", "kN/m²");
+        yield return Number("Highest expected gravity load on the floors", "kN/m²");
+
+        Section("H", "Geotechnical report");
+        yield return Text("Boreholes: number, spacing and layout (IS 1892)", "Owner");
+        yield return Text("Strata met", "Owner");
+        yield return Number("Water table, highest expected depth below ground", "m", "Owner");
+        yield return Number("Corrected N, weighted average of the top 30 m", "", "Owner");
+        yield return Pick("Liquefaction expected", "Owner", yesNo);
+        yield return Pick("Foundation type", "Structural", ["Raft", "Piled raft", "Piles", "Isolated or strip footings"]);
+        yield return Pick("Foundation on hard rock", "Structural", yesNo);
+        yield return Number("Foundation depth below ground, without pile length", "m");
+        yield return Number("Net allowable bearing pressure", "kN/m²", "Owner");
+        yield return Pick("Bearing pressure governed by", "Owner", ["Shear", "Settlement"]);
+        yield return Number("Largest calculated settlement under gravity", "mm");
+        yield return Number("Angular distortion: 1 divided by", "");
+        yield return Text("Modulus of subgrade reaction, by zone", "Owner");
+        yield return Number("Angle of friction for retaining walls", "°", "Owner");
+        yield return Text("Pile capacity and initial load tests", "Owner");
+        yield return Text("Sulphate, chloride and pH of soil and ground water", "Owner");
+
+        Section("J", "Names and rules for the checks");
+        yield return Pick("Period rule", "Structural", [.. PeriodRules.Select(r => r.Name), Other]);
+        yield return Number("Base dimension along X", "m");
+        yield return Number("Base dimension along Y", "m");
+        yield return Text("Earth pressure load patterns, separated by commas", "Structural", start: "EP");
+        yield return Text("Fire tender load patterns, separated by commas", "Structural", start: "FTL");
+        yield return Text("ETABS group that holds the retaining walls", "Structural");
     }
 
     internal static ProjectSetup New() => new() { Items = Definitions.Select(d => new Item(d.Ref, d.Start, d.ActionBy, Open, "")).ToArray() };
@@ -205,8 +245,9 @@ internal sealed class ProjectSetup
         ProjectSetup setup;
         try { setup = JsonSerializer.Deserialize<ProjectSetup>(bytes, Json) ?? throw new InvalidDataException("The setup file is empty."); }
         catch (JsonException ex) { throw new InvalidDataException("This is not a readable setup file. " + ex.Message, ex); }
-        var older = Definitions.Where(d => d.Ref[0] != 'G').Select(d => d.Ref);
-        if (setup.Items != null && setup.Items.Select(i => i?.Ref).SequenceEqual(older)) setup = new() { Version = setup.Version, Items = [.. setup.Items, .. New().Items.Where(i => i.Ref[0] == 'G')], Floors = setup.Floors };
+        // Sections G to J came later. A file without them gets those items as open; anything else missing is an error.
+        if (setup.Items != null && setup.Items.All(i => i?.Ref != null) && setup.Items.Select(i => i.Ref).SequenceEqual(Definitions.Select(d => d.Ref).Where(r => r[0] < 'G' || r[0] == 'P' || setup.Items.Any(i => i.Ref == r))))
+            setup = new() { Version = setup.Version, Items = New().Items.Select(n => setup.Items.FirstOrDefault(i => i.Ref == n.Ref) ?? n).ToArray(), Floors = setup.Floors };
         setup.Validate();
         return (setup, Convert.ToHexString(SHA256.HashData(bytes)));
     }

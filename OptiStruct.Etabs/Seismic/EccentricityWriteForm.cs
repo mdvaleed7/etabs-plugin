@@ -209,13 +209,12 @@ internal sealed class EccentricityWriteForm : Form
             }
             else throw new InvalidOperationException("The table does not identify a supported target type.");
             bool semi=false;ModelWriteGuard.Check(model.Diaphragm.GetDiaphragm(e.Diaphragm,ref semi),"Read diaphragm");
-            ModelWriteGuard.Require(!semi,"Only rigid diaphragms are supported.");
             int n=0;string[] areas=[];ModelWriteGuard.Check(model.AreaObj.GetNameListOnStory(e.Story,ref n,ref areas),"Read floor areas");
             ModelWriteGuard.Require(n==areas.Length&&areas.Any(a=>{string d="";return model.AreaObj.GetDiaphragm(a,ref d)==0&&Equal(d,e.Diaphragm);}),
                 "Cannot verify diaphragm on the requested story.");
         }
     }
-    internal static Table ReadTable(cSapModel model,string table)
+    internal static Table ReadTable(cSapModel model,string table,bool canBeEmpty=false)
     {
         int version=0,n=0;string[] fields=[],labels=[],desc=[],units=[],flat=[];bool[] imp=[];
         ModelWriteGuard.Check(model.DatabaseTables.GetAllFieldsInTable(table,ref version,ref n,ref fields,ref labels,ref desc,ref units,ref imp),"Read field metadata");
@@ -223,6 +222,7 @@ internal sealed class EccentricityWriteForm : Form
         var meta=fields.Select((f,i)=>(f,i)).ToDictionary(x=>x.f,x=>x.i);
         string[] included=[];int records=0,v=0;
         ModelWriteGuard.Check(model.DatabaseTables.GetTableForEditingArray(table,"",ref v,ref included,ref records,ref flat),"Read table for editing");
+        if(canBeEmpty&&records==0&&included is not{Length:>0}){included=fields.Where((_,i)=>imp[i]).ToArray();flat=[];}
         ModelWriteGuard.Require(included.Length>0&&records>=0&&flat.Length==checked(records*included.Length)&&included.All(meta.ContainsKey),"Incomplete table.");
         var indices=included.Select(f=>meta[f]).ToArray();
         return new(v,included,indices.Select(i=>units[i]).ToArray(),indices.Select(i=>imp[i]).ToArray(),

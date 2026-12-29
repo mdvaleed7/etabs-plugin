@@ -23,10 +23,10 @@ internal static partial class AssignmentLiveChecks
     }
 
     // ---------- shared model pieces ----------
-    private static void Start(cSapModel m)
+    private static void Start(cSapModel m, int storeys = 2)
     {
         Ok(m.InitializeNewModel(eUnits.kN_m_C), "InitializeNewModel");
-        Ok(m.File.NewGridOnly(2, Hc, Hc, 2, 2, L, L), "NewGridOnly");
+        Ok(m.File.NewGridOnly(storeys, Hc, Hc, 2, 2, L, L), "NewGridOnly");
         Ok(m.PropMaterial.SetMaterial("QA_C", eMatType.Concrete), "Material");
         Ok(m.PropMaterial.SetMPIsotropic("QA_C", E, .2, 1e-5), "Material stiffness");
         Ok(m.PropFrame.SetRectangle("QA_COL", "QA_C", .6, .6), "Column");

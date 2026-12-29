@@ -47,11 +47,14 @@ internal sealed class SeismicWriteForm : Form
     private readonly ComboBox zone=Choice<SeismicZone>(),soil=Choice<SiteClass>(),importance=Choice<ImportanceFactor>();
     private readonly NumericUpDown r=Number(5,.1m,100),tx=Number(1,.001m,100),ty=Number(1,.001m,100);
     private readonly TextBox prefix=new(){Text="EQ_REVIEW_",Width=130};
-    private readonly CheckBox reviewed=new(){Text="Reviewed weights, rigid diaphragms, centres, periods and code applicability",AutoSize=true,Margin=new(6,7,8,2)};
+    private readonly CheckBox reviewed=new(){Text="Reviewed weights, diaphragms, centres, periods and code applicability",AutoSize=true,Margin=new(6,7,8,2)};
     private readonly Button apply=new(){Text="Apply Seismic Patterns & Cases to ETABS…",AutoSize=true,MinimumSize=new Size(240,32),Enabled=false,Font=new Font("Segoe UI",9f,FontStyle.Bold)};
     private readonly Label status=new(){Dock=DockStyle.Bottom,Height=46,TextAlign=ContentAlignment.MiddleLeft};
     private SeismicConstructionPlans.Action[]? plan;
     private SeismicConstructionPlans.Floor[] floors=[];
+    /// <summary>Per receiving joint: its floor diaphragm and place in metres. SemiRigid decides how the forces are written.</summary>
+    internal sealed record Spot(string Diaphragm,double X,double Y,bool SemiRigid);
+    private readonly Dictionary<string,Spot> spots=[];
     private ReportSource? source;
     private string stem="";
     private static ComboBox Choice<T>() where T:struct,Enum
@@ -107,7 +110,8 @@ internal sealed class SeismicWriteForm : Form
             var t=new DataTable("Equivalent static seismic forces");foreach(string c in new[]{"Pattern","Story","Joint","Fx kN","Fy kN","Mz kNm"})t.Columns.Add(c);
             foreach(var p in plan)t.Rows.Add(p.Pattern,p.Story,p.Joint,p.Fx,p.Fy,p.Mz);
             output.DataSource=t;tabs.SelectedIndex=1;
-            status.Text=$"Vx={vx:G8} kN, Vy={vy:G8} kN. Four positive-direction cases, two eccentricity branches each. Review before writing.";
+            status.Text=$"Vx={vx:G8} kN, Vy={vy:G8} kN. Four positive-direction cases, two eccentricity branches each. Review before writing."+
+                (spots.Values.Any(s=>s.SemiRigid)?" Semi-rigid floors: written as ETABS seismic User Loads, which spread each force over the floor. Take the centres of rigidity from a copy with rigid floors; ETABS gives none for semi-rigid ones.":"");
             ModelWriteGuard.Require(source==ReportSource.Read(model),"Model changed during preview.");
         });
         apply.Click+=(_,_)=>Run(()=>
@@ -119,10 +123,10 @@ internal sealed class SeismicWriteForm : Form
             ModelWriteGuard.Require(p.SequenceEqual(Build(vx,vy,stem)),"Joint geometry changed. Preview again.");
             var names=ModelWriteGuard.Names(model);string[] patterns=p.Select(a=>a.Pattern).Distinct().ToArray();
             ModelWriteGuard.Require(patterns.All(n=>!names.Contains(n)),"A target name already exists.");
-            if(MessageBox.Show(this,"Create four quake patterns, linear cases and joint forces/moments? Review diaphragm assumptions and load paths. Partial edits can remain on failure. No analysis or save will run.",
+            if(MessageBox.Show(this,"Create four quake patterns, linear cases and storey forces/moments? Review diaphragm assumptions and load paths. Partial edits can remain on failure. No analysis or save will run.",
                 Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             apply.Enabled=false;plan=null;reviewed.Checked=false;
-            SeismicForceWriter.Apply(model,s,p,patterns);
+            SeismicForceWriter.Apply(model,s,p,patterns,spots.Values.Any(q=>q.SemiRigid)?spots:null);
             status.Text="Assignments read back. Review and analyse the model in ETABS.";
         });
         UiTheme.Apply(this);
@@ -132,6 +136,7 @@ internal sealed class SeismicWriteForm : Form
         var units=GravityUnits.From(model.GetPresentUnits());
         var byStory=GravityInventory.Floors(model).ToDictionary(f=>f.Name);
         var jointStory=floors.ToLookup(f=>f.Joint,f=>f.Story,StringComparer.Ordinal); // StaticForces reports blank or repeated joints
+        spots.Clear();
         return SeismicConstructionPlans.StaticForces(floors,vx,vy,name,id=>
         {
             string story=jointStory[id].Single();int n=0;string[] ids=[];
@@ -151,17 +156,18 @@ internal sealed class SeismicWriteForm : Form
                 ModelWriteGuard.Check(model.AreaObj.GetOpening(area,ref opening),"Read floor opening");if(opening)continue;
                 ModelWriteGuard.Check(model.AreaObj.GetDiaphragm(area,ref diaphragm),"Read floor diaphragm");
                 ModelWriteGuard.Require(!string.IsNullOrWhiteSpace(diaphragm)&&!diaphragm.Equals("None",StringComparison.OrdinalIgnoreCase),
-                    "Every floor area must have the same rigid diaphragm.");
+                    "Every floor area must have the same diaphragm.");
                 diaphragms.Add(diaphragm);int np=0;string[] pts=[];
                 ModelWriteGuard.Check(model.AreaObj.GetPoints(area,ref np,ref pts),"Read floor joints");
                 ModelWriteGuard.Require(np==pts.Length,"Incomplete floor joints.");bounds|=pts.Contains(id);
             }
-            ModelWriteGuard.Require(diaphragms.Count==1,"Only one rigid diaphragm per story is supported.");
+            ModelWriteGuard.Require(diaphragms.Count==1,"Only one diaphragm per storey is supported.");
             string expected=diaphragms.Single(),assigned="";bool semi=false; eDiaphragmOption option=default;
             ModelWriteGuard.Check(model.Diaphragm.GetDiaphragm(expected,ref semi),"Read diaphragm type");
             ModelWriteGuard.Check(model.PointObj.GetDiaphragm(id,ref option,ref assigned),"Read joint diaphragm");
-            ModelWriteGuard.Require(!semi&&(option==eDiaphragmOption.DefinedDiaphragm&&assigned.Equals(expected,StringComparison.OrdinalIgnoreCase)||
-                option==eDiaphragmOption.FromShellObject&&bounds),"The receiving joint must belong to the floor's rigid diaphragm.");
+            ModelWriteGuard.Require(option==eDiaphragmOption.DefinedDiaphragm&&assigned.Equals(expected,StringComparison.OrdinalIgnoreCase)||
+                option==eDiaphragmOption.FromShellObject&&bounds,"The receiving joint must belong to the floor's diaphragm.");
+            spots[id]=new(expected,x*units.Metres,y*units.Metres,semi);
             return(x*units.Metres,y*units.Metres);
         });
     }
@@ -175,7 +181,7 @@ internal sealed class SeismicWriteForm : Form
 
 internal static class SeismicForceWriter
 {
-    internal static void Apply(cSapModel model,ReportSource source,SeismicConstructionPlans.Action[] plan,string[] patterns)
+    internal static void Apply(cSapModel model,ReportSource source,SeismicConstructionPlans.Action[] plan,string[] patterns,Dictionary<string,SeismicWriteForm.Spot>? spots=null)
     {
         var u=GravityUnits.From(model.GetPresentUnits());int completed=0;
         try
@@ -194,7 +200,7 @@ internal static class SeismicForceWriter
                     model.LoadPatterns.GetSelfWTMultiplier(name,ref self)==0&&self==0&&
                     model.LoadCases.StaticLinear.GetLoads(name,ref n,ref types,ref loads,ref factors)==0&&n==1&&
                     types.Length==1&&loads.Length==1&&factors.Length==1&&types[0]=="Load"&&loads[0]==name&&factors[0]==1,"Case readback failed.");
-                foreach(var a in plan.Where(a=>a.Pattern==name))
+                foreach(var a in plan.Where(a=>spots==null&&a.Pattern==name))
                 {
                     ModelWriteGuard.Model(model,source);
                     double[] vector=[a.Fx/u.Kilonewtons,a.Fy/u.Kilonewtons,0,0,0,a.Mz/(u.Kilonewtons*u.Metres)];
@@ -210,7 +216,41 @@ internal static class SeismicForceWriter
                     completed++;
                 }
             }
+            if(spots!=null){ModelWriteGuard.Model(model,source);completed=UserLoads(model,plan,patterns,spots,u);}
         }
-        catch(Exception ex){throw new InvalidOperationException($"Stopped after {completed} verified joint loads. Inspect partial ETABS edits. {ex.Message}",ex);}
+        catch(Exception ex){throw new InvalidOperationException($"Stopped after {completed} verified loads. Inspect partial ETABS edits. {ex.Message}",ex);}
+    }
+    private const string UserKey="Load Pattern Definitions - Auto Seismic - User Loads";
+    /// <summary>A force on one joint would strain a semi-rigid floor locally. ETABS spreads User Loads over the diaphragm.</summary>
+    private static int UserLoads(cSapModel model,SeismicConstructionPlans.Action[] plan,string[] patterns,Dictionary<string,SeismicWriteForm.Spot> spots,GravityUnits u)
+    {
+        var table=EccentricityWriteForm.ReadTable(model,UserKey,true);
+        ModelWriteGuard.Require(new[]{"Name","NumberSets","SetNumber","LoadAtCM","Story","Diaphragm","Fx","Fy","Mz","X","Y"}.All(table.Fields.Contains),"ETABS changed its table of seismic User Loads.");
+        double[] Values(SeismicConstructionPlans.Action a)=>[a.Fx/u.Kilonewtons,a.Fy/u.Kilonewtons,a.Mz/(u.Kilonewtons*u.Metres),spots[a.Joint].X/u.Metres,spots[a.Joint].Y/u.Metres];
+        string[] numbers=["Fx","Fy","Mz","X","Y"];
+        plan=plan.GroupBy(a=>a.Pattern).SelectMany(g=>g).ToArray(); // the set is described on the first row of each pattern; repeating that starts the pattern again
+        var rows=plan.Select((a,i)=>
+        {
+            bool first=i==0||plan[i-1].Pattern!=a.Pattern;
+            var d=new Dictionary<string,string>{["Name"]=a.Pattern,["NumberSets"]=first?"1":"",["SetNumber"]="1",["LoadAtCM"]=first?"No":"",["Story"]=a.Story,["Diaphragm"]=spots[a.Joint].Diaphragm};
+            foreach(var (f,v) in numbers.Zip(Values(a)))d[f]=v.ToString("R",CultureInfo.InvariantCulture);
+            return table.Fields.Select(f=>d.GetValueOrDefault(f,"")).ToArray();
+        });
+        EccentricityWriteForm.Import(model,UserKey,table,[..table.Rows,..rows]);
+        var back=EccentricityWriteForm.ReadTable(model,UserKey,true);int At(string f)=>Array.IndexOf(back.Fields,f);
+        ModelWriteGuard.Require(back.Rows.Length==table.Rows.Length+plan.Length,"The seismic User Loads were not read back in full.");
+        foreach(string name in patterns)
+        {
+            string code="";ModelWriteGuard.Check(model.LoadPatterns.GetAutoSeismicCode(name,ref code),"Read auto seismic code");
+            ModelWriteGuard.Require(code=="User Loads",$"ETABS did not mark {name} as User Loads.");
+        }
+        foreach(var a in plan)
+        {
+            var row=back.Rows.Single(r=>r[At("Name")]==a.Pattern&&r[At("Story")]==a.Story);
+            // ETABS returns table values with fewer digits than it holds.
+            ModelWriteGuard.Require(row[At("Diaphragm")]==spots[a.Joint].Diaphragm&&numbers.Zip(Values(a)).All(p=>
+                double.TryParse(row[At(p.First)],NumberStyles.Float,CultureInfo.InvariantCulture,out double v)&&Math.Abs(v-p.Second)<=Math.Max(1e-3,1e-4*Math.Abs(p.Second))),$"User Loads readback mismatch: {a.Pattern}, {a.Story}.");
+        }
+        return plan.Length;
     }
 }

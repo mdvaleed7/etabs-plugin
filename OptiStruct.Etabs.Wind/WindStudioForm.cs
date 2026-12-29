@@ -1076,6 +1076,9 @@ internal sealed class WindStudioForm : Form
         }
     }
 
+    internal static WindRecord RecordOf(double speed, IEnumerable<WindReturnPeriodResult.Pattern> patterns) => new(speed, patterns.SelectMany(p => p.Source.Stories.Where(s => p.Force(s) != 0)
+        .Select(s => new WindRecord.Load(p.Name, s.StoryName, p.GlobalX ? p.Force(s) : 0, p.GlobalX ? 0 : p.Force(s)))).ToArray());
+
     private void ApplyWindLoadsToEtabs()
     {
         try
@@ -1101,6 +1104,8 @@ internal sealed class WindStudioForm : Form
             var log = new StringBuilder();
             var applier = new EtabsLoadApplier(_model, log);
             applier.ApplyStudio(_sourceFile, _lastReport.Input.BaseElevationM, plan.Patterns, plan.Combinations, applyMode);
+            if (applyMode == WindLoadApplicationMode.DiaphragmUserLoads)
+                RecordOf(_lastReport.Input.ResolvedVbMps, plan.Patterns).Save(_sourceFile);
             _pushLog.Text = log.ToString();
             MessageBox.Show(this, "Wind loads applied. Verify in ETABS before rerunning analysis.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

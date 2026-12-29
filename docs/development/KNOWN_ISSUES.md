@@ -8,7 +8,7 @@ All items below are explicitly tracked with honest statuses (`VALIDATION PENDING
    remains `VALIDATION PENDING` on a dedicated unlocked disposable `.EDB` copy.
    - Tested live on 29 Dec 2026: load combinations and mass source (BENCHMARK_RESULTS section 7), seismic, eccentricity and static storey wind (section 8), staged construction (section 9). Each section lists what is not covered.
    - `StagedGeometryForm` cannot be used in ETABS 24.0.0: `ModifyUndeformedGeometry` ignores the case and stage it is given. The window detects this and restores the geometry.
-   - The eccentricity and equivalent static seismic windows accept rigid diaphragms only. ETABS itself also accepts overwrites on semi-rigid ones.
+   - The eccentricity and equivalent static seismic windows accept semi-rigid diaphragms since section 13. The equivalent static window still needs exactly one diaphragm on each storey.
    - Stiffness modifiers and member releases were tested live on 29 Dec 2026 (BENCHMARK_RESULTS section 6). Not covered: reviewed exact IS factors, the storey filter, and the secondary beam finder.
    - ETABS 24 clears the selection on every `GetTableForDisplayArray` call. Wrap any new call in `KeepSelection`.
 2. **Native ETABS 24 Tools-Menu Plugin Load & Unload Test:** `EtabsHelper.Plugin.dll` compiles cleanly (`0 warnings, 0 errors`) with verified `EtabsHelper.Plugin.cPlugin : cPluginContract`, STA check, and single-fire `cPluginCallback.Finish`, but interactive loading via ETABS 24 **Tools → Add/Show Plugins** remains `VALIDATION PENDING`.

@@ -8,8 +8,8 @@ internal sealed class OutputChecklistForm : ChecklistForm
     private readonly Dictionary<string, ComboBox> picks = [];
 
     internal OutputChecklistForm(cSapModel model) : base(model, "Output checklist",
-        "IS 1893 (Part 1):2016 with Amendments 1 and 2, and the limits agreed in the project setup. It does not replace member design or the tall building checks.",
-        "Limits are from IS 1893:2016 or the project setup; this does not replace member design.")
+        "IS 1893 (Part 1):2016 with Amendments 1 and 2, the limits of IS 16700:2023 on periods, drift and least base shear, and those agreed in the project setup. It does not replace member design or the tall building checks.",
+        "Limits are from IS 1893:2016, IS 16700:2023 or the project setup; this does not replace member design.")
     {
         string[] cases = [], combos = [], storeys = [];
         if (model != null) try { (cases, combos, storeys) = OutputChecklist.Lists(model); } catch (Exception ex) { Clear(ex.Message); }

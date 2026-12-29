@@ -189,6 +189,17 @@ internal static class WindLiveChecks
             Console.WriteLine("     writer: " + line);
         if (mode == WindLoadApplicationMode.DiaphragmUserLoads && diaphragms > 0 && !log.ToString().Contains("Verified native ETABS Diaphragm User Loads"))
         { _failed++; Console.WriteLine("FAIL native diaphragm User Loads were not accepted by ETABS"); }
+        if (mode == WindLoadApplicationMode.DiaphragmUserLoads)
+        {
+            // The record kept beside the model, read by the input checklist from ETABS's own table.
+            double speed = report.Input.ResolvedVbMps; WindStudioForm.RecordOf(speed, plan.Patterns).Save(file);
+            var same = InputChecklist.Read(m).WindRecord.Value;
+            var full = WindStudioForm.RecordOf(speed, plan.Patterns); (full with { Loads = [full.Loads[0] with { Fx = full.Loads[0].Fx + 5 }, .. full.Loads[1..]] }).Save(file);
+            var other = InputChecklist.Read(m).WindRecord.Value; full.Save(file);
+            bool good = same.Ok == true && same.Speed == speed && other.Ok == null && other.Text.Contains(full.Loads[0].Pattern);
+            if (!good) _failed++;
+            Console.WriteLine($"{(good ? "OK  " : "FAIL")} wind record: {full.Loads.Length} storey loads at {same.Speed} m/s, {same.Text}; after a 5 kN difference: {other.Text}");
+        }
 
         Solve(m, file);
         var setup = m.Results.Setup;

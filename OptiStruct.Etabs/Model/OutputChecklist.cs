@@ -5,7 +5,7 @@ using static CSiNET8PluginExample1.InputChecklist;
 namespace CSiNET8PluginExample1;
 
 /// <summary>
-/// Checks the analysis results of one ULS or SLS model. Code limits are from IS 1893 (Part 1):2016 with Amendments 1 and 2;
+/// Checks the analysis results of one ULS or SLS model. Code limits are from IS 1893 (Part 1):2016 with Amendments 1 and 2, and IS 16700:2023;
 /// limits the code leaves open come from <see cref="ProjectSetup"/>. No result, no agreed limit or incomplete evidence is NOT CHECKED.
 /// </summary>
 internal static class OutputChecklist
@@ -14,7 +14,9 @@ internal static class OutputChecklist
     internal sealed record Cases(string Gravity, string Modal, string SpecX, string SpecY, string EqX, string EqY, string WindX, string WindY, string Terrace);
     internal sealed record Deflection(double Mm, string Storey);
     /// <summary>Movement in mm along the load at corners 1 to 4 (anticlockwise from least X, least Y), one row per result step.</summary>
-    internal sealed record Terrace(string Corners, double[][] Steps);
+    internal sealed record Terrace(string Corners, double[][] Steps, int Diaphragms = 1);
+    /// <summary>One diaphragm of one storey, measured like the terrace. Steps is null when it has no four corner joints.</summary>
+    internal sealed record Floor(string Place, double[][]? Steps);
     internal sealed record Shear(double Static, double Spectrum, double ScaleFactor);
     /// <summary>Storeys from the top down; one value per result step.</summary>
     internal sealed record Stiffness(string Storey, double[] Steps);
@@ -23,7 +25,8 @@ internal static class OutputChecklist
     internal sealed record Loading(double AreaM2, double ComboKN, Load[] Loads, string[] LeftOut);
 
     internal sealed record Facts(Fact<Deflection> Deflection, Fact<SeismicReviewEngine.Mode[]> Modes, Fact<Terrace> SpecX, Fact<Terrace> SpecY, Fact<Terrace> WindX, Fact<Terrace> WindY,
-        Fact<Shear> ShearX, Fact<Shear> ShearY, Fact<Stiffness[]> StiffX, Fact<Stiffness[]> StiffY, Fact<Drift[]> DriftX, Fact<Drift[]> DriftY, Fact<string[]> Storeys, Fact<Loading> Loading);
+        Fact<Shear> ShearX, Fact<Shear> ShearY, Fact<Stiffness[]> StiffX, Fact<Stiffness[]> StiffY, Fact<Drift[]> DriftX, Fact<Drift[]> DriftY, Fact<string[]> Storeys, Fact<Loading> Loading,
+        Fact<Floor[]> FloorsX, Fact<Floor[]> FloorsY, Fact<Drift[]> WindDriftX, Fact<Drift[]> WindDriftY, Fact<double> WeightKN);
 
     private static string Show(double v, string format = "0.###") => v.ToString(format, CultureInfo.InvariantCulture);
 
@@ -84,6 +87,29 @@ internal static class OutputChecklist
         });
 
         var height = Agreed("Building height used for the period");
+        // Ends that a twist moves by different amounts: same X, different Y for a load along X, and the other way round. Below 0.01 mm is no movement.
+        static double Ratio(double[][] steps, bool x)
+        {
+            double worst = 1;
+            foreach (var s in steps) foreach (var (a, b) in x ? new[] { (0, 3), (1, 2) } : [(0, 1), (2, 3)])
+            {
+                double p = Math.Abs(s[a]), q = Math.Abs(s[b]);
+                // Opposite movement or a still end is more twist than any ratio can show.
+                if (Math.Max(p, q) >= .01) worst = Math.Max(worst, s[a] * s[b] < 0 || Math.Min(p, q) == 0 ? double.PositiveInfinity : Math.Max(p, q) / Math.Min(p, q));
+            }
+            return worst;
+        }
+        static bool Still(double[][] steps) => steps.All(s => s.All(v => Math.Abs(v) < .01));
+        static string Twist(double ratio) => double.IsInfinity(ratio) ? "ends move in opposite directions" : Show(ratio);
+        // Largest / average of 1.2 and 1.4 in the code are largest / smallest of 1.5 and 7/3.
+        (bool? Ok, string Note) Judge(double ratio)
+        {
+            if (ratio <= 1.5 + 1e-9) return (true, "");
+            if (ratio > 7 / 3d) return (false, "Above 1.4 times the average: the code asks for a revised layout.");
+            var (tx, ty, twist) = SeismicReviewEngine.Fundamental(f.Modes.Value);
+            return twist < tx && twist < ty ? (null, $"Irregular in twist. The twisting period {Show(twist.Value)} s is the shorter one, as required; confirm the design uses a 3D dynamic analysis.")
+                : (false, "Irregular in twist, and the twisting period is not shown to be shorter than both sideways periods.");
+        }
         void AtTerrace(string name, bool x, Fact<Terrace> fact, bool wind)
         {
             var divisor = Agreed($"Terrace movement limit in {(wind ? "wind" : "earthquake")}: height divided by");
@@ -94,30 +120,30 @@ internal static class OutputChecklist
                 var worst = t.Steps.MaxBy(s => s.Max(Math.Abs))!;
                 return (limit == null ? null : largest <= limit, string.Join(" / ", worst.Select(v => Show(Math.Abs(v), "0.0"))) + " mm", $"{divisor.Why} {height.Why} Corners 1 to 4: {t.Corners}".Trim());
             });
-            // Ends that a twist moves by different amounts: same X, different Y for a load along X, and the other way round.
-            var pairs = x ? new[] { (0, 3), (1, 2) } : [(0, 1), (2, 3)];
             Add("3", $"Twist at terrace, {name}", wind ? "" : "Largest / smallest ≤ 1.5 (IS 1893 Table 5 i)", !wind, () =>
             {
-                double worst = 1;
-                foreach (var s in fact.Value.Steps) foreach (var (a, b) in pairs)
-                {
-                    double p = Math.Abs(s[a]), q = Math.Abs(s[b]);
-                    // Opposite movement or a still end is more twist than any ratio can show.
-                    if (Math.Max(p, q) > 0) worst = Math.Max(worst, s[a] * s[b] < 0 || Math.Min(p, q) == 0 ? double.PositiveInfinity : Math.Max(p, q) / Math.Min(p, q));
-                }
-                if (fact.Value.Steps.All(s => s.All(v => v == 0))) return (null, "", "No movement in this direction.");
-                string value = double.IsInfinity(worst) ? "ends move in opposite directions" : Show(worst);
-                if (wind) return (null, value, "For review. The code limit is for earthquake.");
-                // Largest / average of 1.2 and 1.4 in the code are largest / smallest of 1.5 and 7/3.
-                if (worst <= 1.5 + 1e-9) return (true, value, "This storey only.");
-                if (worst > 7 / 3d) return (false, value, "Above 1.4 times the average: the code asks for a revised layout.");
-                var (tx, ty, twist) = SeismicReviewEngine.Fundamental(f.Modes.Value);
-                return twist < tx && twist < ty ? (null, value, $"Irregular in twist. The twisting period {Show(twist.Value)} s is the shorter one, as required; confirm the design uses a 3D dynamic analysis.")
-                    : (false, value, "Irregular in twist, and the twisting period is not shown to be shorter than both sideways periods.");
+                var steps = fact.Value.Steps;
+                if (Still(steps)) return (null, "", "No movement in this direction.");
+                if (fact.Value.Diaphragms > 1) return (null, "", $"This storey has {fact.Value.Diaphragms} separate floors. {(wind ? "Its corners belong to different ones." : "Each is measured under 'Twist at every floor'.")}");
+                double worst = Ratio(steps, x);
+                if (wind) return (null, Twist(worst), "For review. The code limit is for earthquake.");
+                var (ok, note) = Judge(worst); return (ok, Twist(worst), note);
             });
         }
         AtTerrace("spectrum X", true, f.SpecX, false); AtTerrace("spectrum Y", false, f.SpecY, false);
         AtTerrace("wind X", true, f.WindX, true); AtTerrace("wind Y", false, f.WindY, true);
+        foreach (bool x in new[] { true, false })
+            Add("3", $"Twist at every floor, spectrum {(x ? "X" : "Y")}", "Largest / smallest ≤ 1.5 (IS 1893 Table 5 i)", true, () =>
+            {
+                var all = (x ? f.FloorsX : f.FloorsY).Value; var measured = all.Where(p => p.Steps != null && !Still(p.Steps)).Select(p => (p.Place, Ratio: Ratio(p.Steps!, x))).ToArray();
+                if (measured.Length == 0) return (null, "", "No floor moves in this direction.");
+                var top = measured.MaxBy(p => p.Ratio); var over = measured.Where(p => p.Ratio > 1.5 + 1e-9).OrderByDescending(p => p.Ratio).Select(p => $"{p.Place} ({Twist(p.Ratio)})").ToArray();
+                var unread = all.Where(p => p.Steps == null).Select(p => p.Place).ToArray();
+                var (ok, note) = Judge(top.Ratio);
+                if (over.Length > 0) note = $"Over at {over.Length} of {measured.Length} floors: {List(over)}. {note}";
+                if (unread.Length > 0) { ok = ok == false ? false : null; note = $"Not measured, no four corner joints: {List(unread)}. {note}".TrimEnd(); }
+                return (ok, $"{Twist(top.Ratio)} at {top.Place}", note);
+            });
 
         foreach (var (axis, fact) in new[] { ("X", f.ShearX), ("Y", f.ShearY) })
             Add("4", $"Base shear {axis}, spectrum against static", "Spectrum ≥ static (IS 1893 7.7.3)", true, () =>
@@ -158,6 +184,40 @@ internal static class OutputChecklist
                 over.Length > 0 ? "Over: " + string.Join(", ", over) + ". If this case is scaled to the static base shear, the code allows drift without that scaling (7.11.1.2)." : missing.Length > 0 ? "ETABS gives no drift for " + string.Join(", ", missing) : "");
         }
 
+        // ---------- tall buildings, IS 16700:2023 ----------
+        void Tall(string item, string limit, bool? needUls, Func<double, (bool? Ok, string Value, string Note)> test) => Add("8", item, limit, needUls, () =>
+        {
+            if (height.Value is not double h) return (null, "", height.Why);
+            return h > 50 ? test(h) : test(h) with { Ok = null, Note = "IS 16700 applies above 50 m (clause 1.1)." };
+        });
+        Tall("Twisting period / shorter sideways period", "≤ 0.9 (IS 16700 5.5.1)", null, _ =>
+        {
+            var (tx, ty, twist) = SeismicReviewEngine.Fundamental(f.Modes.Value);
+            if (tx == null || ty == null || twist == null) return (null, "", "The first sideways and twisting modes were not all found.");
+            double ratio = twist.Value / Math.Min(tx.Value, ty.Value); return (ratio <= .9 + 1e-9, Show(ratio), $"X {Show(tx.Value)} s, Y {Show(ty.Value)} s, twist {Show(twist.Value)} s.");
+        });
+        Tall("Longest sideways period", "≤ 8 s (IS 16700 5.5.2)", false, _ =>
+        {
+            var (tx, ty, _) = SeismicReviewEngine.Fundamental(f.Modes.Value);
+            if (tx == null || ty == null) return (null, "", "The first sideways modes were not both found.");
+            double t = Math.Max(tx.Value, ty.Value); return (t <= 8, $"{Show(t)} s", "");
+        });
+        foreach (var (axis, fact) in new[] { ("X", f.ShearX), ("Y", f.ShearY) })
+            Tall($"Least base shear {axis}, spectrum", "IS 16700 Table 4", true, h =>
+            {
+                if (zone == "") return (null, "", "The seismic zone is not closed in Project setup.");
+                double least = MinimumShear(zone, h), share = 100 * fact.Value.Spectrum / f.WeightKN.Value;
+                return (share >= least * .999, $"{Show(share)} % of {Show(f.WeightKN.Value, "0")} kN; least {Show(least)} %", "The weight is the mass in the model above the base.");
+            });
+        foreach (var (axis, fact) in new[] { ("X", f.WindDriftX), ("Y", f.WindDriftY) })
+            Tall($"Storey drift, wind {axis}", "≤ 1 / 500, one storey 1 / 400 (IS 16700 5.4.1)", false, _ =>
+            {
+                var r = Limit(fact.Value, 1 / 500d, f.Storeys.Value); var over = fact.Value.Where(d => !(d.Ratio <= 1 / 500d)).ToArray();
+                const string wind = "The clause is for the 20-year wind; confirm that this case is.";
+                if (over.Length == 1 && over[0].Ratio <= 1 / 400d && f.Storeys.Value.All(s => fact.Value.Any(d => d.Storey == s))) return (true, r.Value, $"Only {over[0].Storey} is over 1 / 500, which the clause allows. {wind}");
+                return over.Length > 0 ? (false, r.Value, $"Over: {string.Join(", ", over.Select(d => d.Storey))}. {wind}") : (r.Ok, r.Value, $"{r.Note} {wind}".Trim());
+            });
+
         Loading? loading = null; string? failed = null;
         try { loading = f.Loading.Value; } catch (InvalidOperationException ex) { failed = ex.Message; }
         Add("7", "Gravity combination is complete and unfactored", "", null, () =>
@@ -172,10 +232,23 @@ internal static class OutputChecklist
         {
             string Intensity(double kn) => loading.AreaM2 > 0 ? $"{Show(kn, "0.#")} kN = {Show(kn / loading.AreaM2, "0.00")} kN/m²" : $"{Show(kn, "0.#")} kN";
             foreach (var l in loading.Loads) Add("7", $"Load {l.Case} ({l.Kind})", "", null, () => (null, Intensity(l.TotalKN), "For review; no agreed limit."));
-            Add("7", "Load in the gravity combination", "", null, () => (null, Intensity(loading.ComboKN), $"For review. Floor area by ETABS {Show(loading.AreaM2, "0.#")} m²."));
+            var low = Agreed("Lowest expected gravity load on the floors"); var high = Agreed("Highest expected gravity load on the floors");
+            Add("7", "Load in the gravity combination", low.Value != null && high.Value != null ? $"{Show(low.Value.Value)} to {Show(high.Value.Value)} kN/m²" : "Not agreed", null, () =>
+            {
+                double q = loading.ComboKN / loading.AreaM2; string area = $"Floor area by ETABS {Show(loading.AreaM2, "0.#")} m².";
+                return low.Value is double a && high.Value is double b && loading.AreaM2 > 0 ? (q >= a && q <= b, Intensity(loading.ComboKN), area) : (null, Intensity(loading.ComboKN), $"For review. {area} {low.Why} {high.Why}".Trim());
+            });
         }
         return rows.ToArray();
     }
+
+    /// <summary>IS 16700:2023 Table 4: least design base shear, percent of the seismic weight.</summary>
+    internal static double MinimumShear(string zone, double height)
+    {
+        var (low, tall) = zone switch { "II" => (.7, .5), "III" => (1.1, .75), "IV" => (1.6, 1.25), _ => (2.4, 1.75) };
+        return low + (tall - low) * Math.Clamp((height - 120) / 80, 0, 1);
+    }
+    private static string List(string[] items) => string.Join(", ", items.Take(8)) + (items.Length > 8 ? $" and {items.Length - 8} more" : "");
 
     // ---------- ETABS ----------
     internal static (string[] Cases, string[] Combos, string[] Storeys) Lists(cSapModel model)
@@ -254,32 +327,60 @@ internal static class OutputChecklist
             return TallSetupNativeAudit.ReadModes(model, pick.Modal).Select(m => new SeismicReviewEngine.Mode(m.Number, m.Period, m.UX, m.UY, m.RZ, m.SumUX, m.SumUY) { SumR = m.SumRZ }).ToArray();
         });
 
-        var corners = Try(() =>
+        // The joints nearest the four corners of the box around these joints, or null.
+        (string Name, double X, double Y, double Z)[]? Corners(IEnumerable<string> points, double level)
         {
-            int n = 0; string[] points = [];
-            ModelWriteGuard.Require(pick.Terrace != "", "Choose the terrace storey.");
-            Ok(model.PointObj.GetNameListOnStory(pick.Terrace, ref n, ref points), "List terrace joints");
-            var all = points.Take(n).Select(p => { double x = 0, y = 0, z = 0; Ok(model.PointObj.GetCoordCartesian(p, ref x, ref y, ref z), "Read joint position"); return (Name: p, X: x, Y: y, Z: z); }).ToArray();
-            double level = levels.Value.Storeys.Single(s => s.Name == pick.Terrace).Z;
+            var all = points.Select(p => { double x = 0, y = 0, z = 0; Ok(model.PointObj.GetCoordCartesian(p, ref x, ref y, ref z), "Read joint position"); return (Name: p, X: x, Y: y, Z: z); }).ToArray();
             all = all.Where(p => Math.Abs(p.Z - level) * units.Metres < .005).ToArray();
-            ModelWriteGuard.Require(all.Length >= 4, "The terrace storey has fewer than four joints.");
+            if (all.Length < 4) return null;
             double x0 = all.Min(p => p.X), x1 = all.Max(p => p.X), y0 = all.Min(p => p.Y), y1 = all.Max(p => p.Y);
             var four = new[] { (x0, y0), (x1, y0), (x1, y1), (x0, y1) }.Select(c => all.MinBy(p => double.Hypot(p.X - c.Item1, p.Y - c.Item2))).ToArray();
-            ModelWriteGuard.Require(four.Select(p => p.Name).Distinct().Count() == 4, "Four separate corner joints were not found on the terrace storey.");
-            return four;
+            return four.Select(p => p.Name).Distinct().Count() == 4 ? four : null;
+        }
+        string[] JointsOn(string storey) { int n = 0; string[] points = []; Ok(model.PointObj.GetNameListOnStory(storey, ref n, ref points), "List joints on " + storey); return n == 0 ? [] : points.Take(n).ToArray(); }
+        // Joints of each diaphragm of a storey, by its slabs. A storey without diaphragms is taken whole.
+        Dictionary<string, HashSet<string>> Diaphragms(string storey)
+        {
+            var found = new Dictionary<string, HashSet<string>>(); int n = 0; string[] areas = [];
+            Ok(model.AreaObj.GetNameListOnStory(storey, ref n, ref areas), "List shells on " + storey);
+            foreach (string a in n == 0 ? [] : areas.Take(n))
+            {
+                string d = ""; Ok(model.AreaObj.GetDiaphragm(a, ref d), "Read diaphragm of shell " + a); if (d is null or "" or "None") continue;
+                int k = 0; string[] points = []; Ok(model.AreaObj.GetPoints(a, ref k, ref points), "Read joints of shell " + a);
+                if (!found.TryGetValue(d, out var set)) found.Add(d, set = []);
+                set.UnionWith(points.Take(k));
+            }
+            if (found.Count == 0) found.Add("", [.. JointsOn(storey)]);
+            return found;
+        }
+        var corners = Try(() =>
+        {
+            ModelWriteGuard.Require(pick.Terrace != "", "Choose the terrace storey.");
+            return Corners(JointsOn(pick.Terrace), levels.Value.Storeys.Single(s => s.Name == pick.Terrace).Z) ?? throw new InvalidOperationException("Four separate corner joints were not found on the terrace storey.");
+        });
+        var floors = Try(() => levels.Value.Storeys.SelectMany(s => Diaphragms(s.Name).Select(d => (Place: d.Key == "" ? s.Name : $"{s.Name} {d.Key}", Corners: Corners(d.Value, s.Z)))).ToArray());
+        double[] Moves(string joint, bool x)
+        {
+            int n = 0; string[] obj = [], elm = [], c = [], s = []; double[] t = [], u1 = [], u2 = [], u3 = [], r1 = [], r2 = [], r3 = [];
+            Ok(results.JointDispl(joint, eItemTypeElm.ObjectElm, ref n, ref obj, ref elm, ref c, ref s, ref t, ref u1, ref u2, ref u3, ref r1, ref r2, ref r3), "Movement of joint " + joint);
+            ModelWriteGuard.Require(n > 0 && u1?.Length == n && u2?.Length == n, "No movement for joint " + joint + ".");
+            return (x ? u1! : u2!).Select(v => v * mm).ToArray();
+        }
+        double[][] Steps(IEnumerable<string> joints, bool x)
+        {
+            var at = joints.Select(j => Moves(j, x)).ToArray();
+            ModelWriteGuard.Require(at.All(a => a.Length == at[0].Length), "The corner joints have different result steps.");
+            return Enumerable.Range(0, at[0].Length).Select(k => at.Select(a => a[k]).ToArray()).ToArray();
+        }
+        Fact<Floor[]> Floors(string name, bool x) => Try(() =>
+        {
+            Case(name, "spectrum case " + (x ? "X" : "Y"), eLoadCaseType.ResponseSpectrum);
+            return floors.Value.Select(p => new Floor(p.Place, p.Corners == null ? null : Steps(p.Corners.Select(c => c.Name), x))).ToArray();
         });
         Fact<Terrace> AtTerrace(string name, string what, bool x, eLoadCaseType type) => Try(() =>
         {
             Case(name, what, type);
-            var at = corners.Value.Select(p =>
-            {
-                int n = 0; string[] obj = [], elm = [], c = [], s = []; double[] t = [], u1 = [], u2 = [], u3 = [], r1 = [], r2 = [], r3 = [];
-                Ok(results.JointDispl(p.Name, eItemTypeElm.ObjectElm, ref n, ref obj, ref elm, ref c, ref s, ref t, ref u1, ref u2, ref u3, ref r1, ref r2, ref r3), "Movement of joint " + p.Name);
-                ModelWriteGuard.Require(n > 0 && u1?.Length == n && u2?.Length == n, "No movement for joint " + p.Name + ".");
-                return (x ? u1! : u2!).Select(v => v * mm).ToArray();
-            }).ToArray();
-            ModelWriteGuard.Require(at.All(a => a.Length == at[0].Length), "The corner joints have different result steps.");
-            return new Terrace(string.Join(", ", corners.Value.Select(p => $"({Show(p.X * units.Metres, "0.#")}, {Show(p.Y * units.Metres, "0.#")})")), Enumerable.Range(0, at[0].Length).Select(k => at.Select(a => a[k]).ToArray()).ToArray());
+            return new Terrace(string.Join(", ", corners.Value.Select(p => $"({Show(p.X * units.Metres, "0.#")}, {Show(p.Y * units.Metres, "0.#")})")), Steps(corners.Value.Select(p => p.Name), x), Diaphragms(pick.Terrace).Count);
         });
         Fact<Shear> Base(string spectrum, string fixedCase, bool x) => Try(() =>
         {
@@ -291,12 +392,12 @@ internal static class OutputChecklist
             int i = Array.IndexOf(dir, x ? "U1" : "U2"); ModelWriteGuard.Require(i >= 0 && ang[i] == 0, $"{spectrum} has no {(x ? "U1" : "U2")} acceleration along global {axis}.");
             return new Shear(v, d, sf[i]);
         });
-        Fact<Drift[]> Drifts(string name, bool x) => Try(() =>
+        Fact<Drift[]> Drifts(string name, bool x, bool wind = false) => Try(() =>
         {
-            Case(name, "spectrum case " + (x ? "X" : "Y"), eLoadCaseType.ResponseSpectrum);
+            string axis = x ? "X" : "Y"; Case(name, (wind ? "wind case " : "spectrum case ") + axis, wind ? eLoadCaseType.LinearStatic : eLoadCaseType.ResponseSpectrum);
             int n = 0; string[] s = [], c = [], st = [], dir = [], label = []; double[] t = [], v = [], px = [], py = [], pz = [];
             Ok(results.StoryDrifts(ref n, ref s, ref c, ref st, ref t, ref dir, ref v, ref label, ref px, ref py, ref pz), "Storey drifts of " + name);
-            return Enumerable.Range(0, n).GroupBy(i => s[i]).Select(g => new Drift(g.Key, g.Max(i => double.IsFinite(v[i]) ? Math.Abs(v[i]) : double.NaN))).ToArray();
+            return Enumerable.Range(0, n).Where(i => !wind || dir[i] == axis).GroupBy(i => s[i]).Select(g => new Drift(g.Key, g.Max(i => double.IsFinite(v[i]) ? Math.Abs(v[i]) : double.NaN))).ToArray();
         });
         Fact<Stiffness[]> Stiff(string name, bool x) => Try(() =>
         {
@@ -345,7 +446,14 @@ internal static class OutputChecklist
         var all = new Facts(deflection, modes, AtTerrace(pick.SpecX, "spectrum case X", true, eLoadCaseType.ResponseSpectrum), AtTerrace(pick.SpecY, "spectrum case Y", false, eLoadCaseType.ResponseSpectrum),
             AtTerrace(pick.WindX, "wind case X", true, eLoadCaseType.LinearStatic), AtTerrace(pick.WindY, "wind case Y", false, eLoadCaseType.LinearStatic),
             Base(pick.SpecX, pick.EqX, true), Base(pick.SpecY, pick.EqY, false), Stiff(pick.EqX, true), Stiff(pick.EqY, false), Drifts(pick.SpecX, true), Drifts(pick.SpecY, false),
-            Try(() => levels.Value.Storeys.Select(s => s.Name).ToArray()), loading);
+            Try(() => levels.Value.Storeys.Select(s => s.Name).ToArray()), loading,
+            Floors(pick.SpecX, true), Floors(pick.SpecY, false), Drifts(pick.WindX, true, true), Drifts(pick.WindY, false, true), Try(() =>
+            {
+                var above = levels.Value.Storeys.Select(s => s.Name).ToHashSet();
+                double mass = AnalysisTables.Read(model, "Mass Summary by Story").Rows.Cast<System.Data.DataRow>().Where(r => above.Contains($"{r["Story"]}")).Sum(r => AnalysisTables.Value(r, "UX"));
+                ModelWriteGuard.Require(mass > 0, "The mass of the model could not be read.");
+                return mass * 9.80665 / units.Metres * units.Kilonewtons; // force = mass x length / s² in the units shown
+            }));
         ModelWriteGuard.Require(model.GetModelIsLocked() && GravityUnits.From(model.GetPresentUnits()) == units, "The model or its units changed while reading.");
         return all;
     }
