@@ -16,7 +16,9 @@ internal static partial class AssignmentLiveChecks
     internal static int RunLoads(string folder, int? pid = null)
     {
         using var answers = new DialogAnswers();
-        return Session(folder, pid, [("combinations", Combinations), ("mass source", MassSources)]);
+        return Session(folder, pid, [("combinations", Combinations), ("mass source", MassSources),
+            ("asce combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Asce)), ("en combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Euro)),
+            ("asce wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Asce, 0)), ("en wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Euro, 4)), ("detailing", Detailing)]);
     }
 
     private static (string File, string Tip) LoadedColumn(cSapModel m, string folder, string name)
@@ -115,6 +117,116 @@ internal static partial class AssignmentLiveChecks
         Envelope("ENV_SLS", classic.Where(c => c.Key.StartsWith("IS456")).Select(c => c.Value).ToArray());
 
         Expect(Apply("QB_").StartsWith("Apply disabled"), "locked model: Apply stays disabled");
+    }
+
+    // The inputs of a window are laid out as label, control.
+    private static T After<T>(Control form, string label) where T : Control =>
+        Tree(form).OfType<Label>().Where(l => l.Text == label).Select(l => l.Parent!.Controls[l.Parent.Controls.IndexOf(l) + 1]).OfType<T>().Single();
+
+    private static Dictionary<string, (double Fx, double Fy, double Fz, double Mx, double My, double Mz)> Reactions(cSapModel m, string[] cases, bool combos)
+    {
+        Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Deselect cases");
+        foreach (string c in cases) Ok(combos ? m.Results.Setup.SetComboSelectedForOutput(c) : m.Results.Setup.SetCaseSelectedForOutput(c), "Select " + c);
+        int n = 0; string[] names = [], types = []; double[] steps = [], fx = [], fy = [], fz = [], mx = [], my = [], mz = []; double gx = 0, gy = 0, gz = 0;
+        Ok(m.Results.BaseReact(ref n, ref names, ref types, ref steps, ref fx, ref fy, ref fz, ref mx, ref my, ref mz, ref gx, ref gy, ref gz), "Base reactions");
+        return Enumerable.Range(0, n).ToDictionary(i => names[i], i => (fx[i], fy[i], fz[i], mx[i], my[i], mz[i]));
+    }
+
+    // ---------- ASCE 7-22 and EN 1990 combinations; the factors here are typed from the codes ----------
+    private static void CodeSets(cSapModel m, string folder, string code)
+    {
+        string file = LoadedColumn(m, folder, code == CodeCombinations.Asce ? "asce_combinations" : "en_combinations").File;
+        using (var form = new LoadStudiesForm(m, 13))
+        {
+            After<ComboBox>(form, "Code").SelectedItem = code;
+            var grid = (DataGridView)typeof(LoadStudiesForm).GetField("_input", Any)!.GetValue(form)!;
+            var roles = new Dictionary<string, string> { ["Dead"] = "Dead", ["SDL"] = "Dead", ["Live"] = "Live", ["WLX"] = "Wind", ["WLY"] = "Wind", ["EQX"] = "Static X", ["EQY"] = "Static Y" };
+            foreach (DataGridViewRow r in grid.Rows) r.Cells[1].Value = roles.GetValueOrDefault($"{r.Cells[0].Value}", "Ignore");
+            if (code == CodeCombinations.Asce) { After<NumericUpDown>(form, "SDS (g)").Value = 1; After<NumericUpDown>(form, "Redundancy factor ρ").Value = 1.3m; }
+            Tree(form).OfType<TextBox>().Single(t => t.Text == "REV_").Text = "QA_";
+            DialogAnswers.Problems.Clear(); Press(form, "Calculate");
+            Named<CheckBox>(form, "Reviewed project code edition, factors and concurrency").Checked = true;
+            Press(form, "Apply combinations"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        Solve(m, file); int nc = 0; string[] combos = []; Ok(m.RespCombo.GetNameList(ref nc, ref combos), "Combination names");
+        var got = Reactions(m, [.. combos.Where(c => c.StartsWith("QA_"))], true).ToDictionary(r => r.Key, r => new Push(-r.Value.Fx, -r.Value.Fy, r.Value.Fz));
+
+        var wind = new (double X, double Y)[] { (Wx, 0), (-Wx, 0), (0, Wy), (0, -Wy) }; var quake = new List<(double X, double Y)>();
+        foreach (int sx in new[] { 1, -1 }) foreach (int sy in new[] { 1, -1 }) { quake.Add((sx * Ex, sy * .3 * Ey)); quake.Add((sx * .3 * Ex, sy * Ey)); }
+        List<Push> uls, sls;
+        IEnumerable<Push> By(IEnumerable<(double X, double Y)> set, params (double Dead, double Live, double Side)[] factors) => set.SelectMany(h => factors.Select(f => Mix(f.Dead, f.Live, f.Side * h.X, f.Side * h.Y)));
+        if (code == CodeCombinations.Asce)
+        {
+            // 2.3.1, 2.3.6, 2.4.1, 2.4.5 with 0.2 SDS = 0.2 and ρ 1.3.
+            uls = [Mix(1.4, 0), Mix(1.2, 1.6), .. By(wind, (1.2, 1, 1), (1.2, 0, 1), (.9, 0, 1)), .. By(quake, (1.4, 1, 1.3), (1.4, 0, 1.3), (.7, 0, 1.3))];
+            sls = [Mix(1, 0), Mix(1, 1), .. By(wind, (1, 0, .6), (1, .75, .45), (.6, 0, .6)), .. By(quake, (1.14, 0, .91), (1.105, .75, .6825), (.46, 0, .91))];
+        }
+        else
+        {
+            // (6.10), 6.4.3.4 and Table A1.4 with ψ 0.7, 0.5, 0.3 for category A or B and 0.6, 0.2 for wind.
+            uls = [Mix(1.35, 0), Mix(1.35, 1.5), .. By(wind, (1.35, 1.5, .9), (1.35, 1.05, 1.5), (1.35, 0, 1.5), (1, 0, 1.5)), .. By(quake, (1, .3, 1), (1, 0, 1))];
+            sls = [Mix(1, 0), Mix(1, 1), Mix(1, .5), Mix(1, .3), .. By(wind, (1, 1, .6), (1, .7, 1), (1, .3, .2), (1, 0, 1))];
+        }
+        foreach (var (what, start, want) in new[] { ("strength", "QA_2", uls), ("service", "QA_1", sls) })
+        {
+            var have = got.Where(g => g.Key.StartsWith(start)).Select(g => g.Value).ToArray(); bool Same(Push a, Push b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Z - b.Z) < .01;
+            Expect(have.Length == want.Count && want.All(e => have.Count(g => Same(e, g)) == 1), $"{code} {what}: {want.Count(e => have.Any(g => Same(e, g)))} of {want.Count} expected base reactions among {have.Length}");
+        }
+    }
+
+    // ---------- ASCE 7-22 and EN 1991-1-4 wind, written by the window ----------
+    private static void CodeWinds(cSapModel m, string folder, string code, double ground)
+    {
+        string name = code == CodeWindForm.Asce ? "asce_wind" : "en_wind", file = Path.Combine(folder, $"NOT_FOR_CONSTRUCTION_{name}.EDB"); Build(m, file, 1); file = m.GetModelFilename(true);
+        CodeWind.Result result; double cx = X0 + 1.5 * Bay, cy = Y0 + Bay;
+        using (var form = new CodeWindForm(m))
+        {
+            After<ComboBox>(form, "Code").SelectedItem = code; After<NumericUpDown>(form, "Ground level in ETABS m").Value = (decimal)ground;
+            After<NumericUpDown>(form, code == CodeWindForm.Asce ? "Basic speed V, 3-second gust m/s" : "Speed vb, 10-minute mean m/s").Value = code == CodeWindForm.Asce ? 50 : 28;
+            After<NumericUpDown>(form, "First frequency X Hz").Value = .8m; After<NumericUpDown>(form, "Y Hz").Value = .7m;
+            if (code == CodeWindForm.Asce) { After<NumericUpDown>(form, "Shear centre to mass centre, wind X m").Value = 1; After<NumericUpDown>(form, "wind Y m").Value = 1.5m; }
+            DialogAnswers.Problems.Clear(); Press(form, "Read storeys"); Press(form, "Calculate");
+            var storeys = (DataGridView)typeof(CodeWindForm).GetField("_storeys", Any)!.GetValue(form)!; int above = Floors - (int)(ground / H);
+            Expect(storeys.Rows.Count == above && storeys.Rows.Cast<DataGridViewRow>().All(r => $"{r.Cells[3].Value}" == "18" && $"{r.Cells[4].Value}" == "12"), $"{code} reads {storeys.Rows.Count} storeys of 18 x 12 m above ground {ground} m");
+            result = (CodeWind.Result?)typeof(CodeWindForm).GetField("_result", Any)!.GetValue(form) ?? throw new InvalidOperationException("No wind: " + string.Join(" | ", DialogAnswers.Problems));
+            Press(form, "Apply wind"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        var level = result.X.Rows.ToDictionary(r => r.Storey, r => r.Level + ground); Solve(m, file);
+        var react = Reactions(m, [.. result.Patterns.Select(p => "W50_" + p.Name)], false);
+        Expect(result.Patterns.Any(p => p.Loads.Any(l => Math.Abs(l.Mz) > 1)), $"{code} has patterns with torsion");
+        foreach (var p in result.Patterns)
+        {
+            var r = react["W50_" + p.Name]; double fx = p.Loads.Sum(l => l.Fx), fy = p.Loads.Sum(l => l.Fy), mz = p.Loads.Sum(l => l.Mz), top = Math.Abs(fx) + Math.Abs(fy);
+            Compare($"{code} {p.Name} Fx (kN)", -r.Fx, fx, top); Compare($"{code} {p.Name} Fy (kN)", -r.Fy, fy, top);
+            Compare($"{code} {p.Name} torsion about origin (kNm)", -r.Mz, mz + fy * cx - fx * cy, top * 10);
+            Compare($"{code} {p.Name} overturning about X (kNm)", r.Mx, p.Loads.Sum(l => l.Fy * level[l.Storey]), top * 10); Compare($"{code} {p.Name} overturning about Y (kNm)", -r.My, p.Loads.Sum(l => l.Fx * level[l.Storey]), top * 10);
+        }
+        using var locked = new CodeWindForm(m); After<ComboBox>(locked, "Code").SelectedItem = code; After<NumericUpDown>(locked, code == CodeWindForm.Asce ? "Basic speed V, 3-second gust m/s" : "Speed vb, 10-minute mean m/s").Value = 40;
+        After<NumericUpDown>(locked, "First frequency X Hz").Value = .8m; After<NumericUpDown>(locked, "Y Hz").Value = .7m; Press(locked, "Read storeys"); Press(locked, "Calculate");
+        Expect(!Tree(locked).OfType<Button>().Single(b => b.Text.StartsWith("Apply wind")).Enabled, "locked model: Apply stays disabled");
+    }
+
+    // ---------- sizes and forces for the detailing window ----------
+    private static void Detailing(cSapModel m, string folder, string name)
+    {
+        Start(m); Ok(m.PropFrame.SetRectangle("QA_B", "QA_C", .6, .35), "Beam"); Ok(m.PropArea.SetWall("QA_WL", eWallPropType.Specified, eShellType.ShellThin, "QA_C", .3), "Wall section"); Ok(m.LoadPatterns.Add("H", eLoadPatternType.Other, 0, true), "Pattern");
+        Ok(m.LoadPatterns.Add("G", eLoadPatternType.Other, 0, true), "Pattern"); string beam = Frame(m, 0, 0, Hc, 5, 0, Hc, "QA_B", true).Name, wall = "";
+        double[] x = [20, 24, 24, 20], y = [0, 0, 0, 0], z = [0, 0, Hc, Hc]; Ok(m.AreaObj.AddByCoord(4, ref x, ref y, ref z, ref wall, "QA_WL"), "Wall"); if (m.PierLabel.GetPier("P1") != 0) Ok(m.PierLabel.SetPier("P1"), "Pier"); Ok(m.AreaObj.SetPier(wall, "P1"), "Pier label");
+        int n = 0; string[] joints = []; Ok(m.AreaObj.GetPoints(wall, ref n, ref joints), "Wall joints"); var tops = new List<string>();
+        foreach (string j in joints) { double a = 0, b = 0, c = 0; Ok(m.PointObj.GetCoordCartesian(j, ref a, ref b, ref c), "Joint"); if (c == 0) Fix(m, j); else tops.Add(j); }
+        foreach (string j in tops) { Load(m, j, "G", fz: -900); Load(m, j, "H", fx: 150); }
+        Ok(m.LoadCases.StaticLinear.SetCase("GH"), "Case"); int two = 2; string[] kinds = ["Load", "Load"], loads = ["G", "H"]; double[] factors = [1, 1]; Ok(m.LoadCases.StaticLinear.SetLoads("GH", two, ref kinds, ref loads, ref factors), "Case loads");
+        string file = Path.Combine(folder, "NOT_FOR_CONSTRUCTION_detailing.EDB"); SaveNew(m, file); Ok(m.SelectObj.ClearSelection(), "Clear selection"); Ok(m.FrameObj.SetSelected(beam, true), "Select the beam");
+        using (var form = new CodeDetailingForm(m))
+        {
+            After<ComboBox>(form, "Member").SelectedIndex = 0; Press(form, "Read from ETABS"); var b = ((CodeDetailing.Member[])typeof(CodeDetailingForm).GetField("_members", Any)!.GetValue(form)!).OfType<CodeDetailing.Beam>().Single();
+            Compare("beam width (mm)", b.Width, 350, 1); Compare("beam depth (mm)", b.Depth, 600, 1); Expect(b.Mark.Contains(" - "), "beam mark " + b.Mark);
+            After<ComboBox>(form, "Member").SelectedIndex = 2; DialogAnswers.Problems.Clear(); Press(form, "Read from ETABS"); Expect(DialogAnswers.Problems.Any(p => p.Contains("Run the analysis")), "wall forces need results: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        Solve(m, file); Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Deselect cases"); string[] shown = ["GH"]; Ok(m.DatabaseTables.SetLoadCasesSelectedForDisplay(ref shown), "Show the case");
+        var row = AnalysisTables.Read(m, "Pier Forces").AsEnumerable().Single(r => $"{r["Pier"]}" == "P1" && $"{r["OutputCase"]}" == "GH" && $"{r["Location"]}" == "Bottom");
+        var w = new CodeDetailing.Wall(); CodeDetailingForm.FillWall(w, row, AnalysisTables.Read(m, "Pier Section Properties"), m.GetPresentUnits());
+        Compare("wall length (mm)", w.Length, 4000, 1); Compare("wall thickness (mm)", w.Thickness, 300, 1); Compare("wall compression (kN)", w.Axial, 1800, 1800); Compare("wall shear (kN)", w.Shear, 300, 300); Compare("wall moment (kNm)", w.Moment, 300 * Hc, 1200);
     }
 
     // ---------- mass source ----------

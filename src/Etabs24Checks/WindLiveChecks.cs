@@ -13,8 +13,8 @@ using ETABSv1;
 internal static class WindLiveChecks
 {
     private const string Exe = @"C:\Program Files\Computers and Structures\ETABS 24\ETABS.exe";
-    private const double X0 = 5, Y0 = 3, Bay = 6, H = 4;   // plan offset from the origin so torsion is not hidden
-    private const int Floors = 6;
+    internal const double X0 = 5, Y0 = 3, Bay = 6, H = 4;   // plan offset from the origin so torsion is not hidden
+    internal const int Floors = 6;
     private static int _failed;
     internal static void Expect(bool ok, string what) { if (!ok) _failed++; Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); }
 
@@ -95,7 +95,7 @@ internal static class WindLiveChecks
         return _failed == 0 ? 0 : 1;
     }
 
-    private static void Build(cSapModel m, string file, int diaphragms)
+    internal static void Build(cSapModel m, string file, int diaphragms)
     {
         Ok(m.InitializeNewModel(eUnits.kN_m_C), "InitializeNewModel");
         Ok(m.File.NewGridOnly(Floors, H, H, 2, 2, Bay, Bay), "NewGridOnly");

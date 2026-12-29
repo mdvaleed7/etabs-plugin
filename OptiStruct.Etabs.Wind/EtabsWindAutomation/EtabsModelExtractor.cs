@@ -5,7 +5,7 @@ namespace EtabsWindAutomation;
 
 public static class EtabsModelExtractor
 {
-    public static IReadOnlyList<StoryGeometry> ReadStories(cSapModel sapModel, WindSettings settings, StringBuilder log)
+    public static IReadOnlyList<StoryGeometry> ReadStories(cSapModel sapModel, WindSettings settings, StringBuilder log, double groundLevel = 0)
     {
         if (!settings.ModelGeometry.UseEtabsStories)
         {
@@ -45,7 +45,7 @@ public static class EtabsModelExtractor
         {
             if (!double.IsFinite(elevations[i]) || !double.IsFinite(heights[i]) || heights[i] <= 0)
                 throw new InvalidOperationException($"Invalid dimensions for story {storyNames[i]}.");
-            if (elevations[i] <= 0.0)
+            if (elevations[i] <= groundLevel)
             {
                 continue;
             }

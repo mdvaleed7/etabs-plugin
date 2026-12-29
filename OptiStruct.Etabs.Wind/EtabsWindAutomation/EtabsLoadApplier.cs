@@ -176,7 +176,7 @@ public sealed class EtabsLoadApplier
             }
 
             CheckTarget(file);
-            if (!TryWriteAndVerifyUserWindTable(patterns, storyDiaphragms))
+            if (!TryWriteAndVerifyUserWindTable(UserRows(patterns, storyDiaphragms)))
                 throw new InvalidOperationException("ETABS did not accept the diaphragm User Loads. The new patterns are empty. Delete them, or use equal joint loads with a new prefix.");
 
             CheckTarget(file);
@@ -247,9 +247,75 @@ public sealed class EtabsLoadApplier
         return (resolvedDiaph, cx, cy);
     }
 
-    private bool TryWriteAndVerifyUserWindTable(
-        WindReturnPeriodResult.Pattern[] patterns,
-        Dictionary<string, (string Diaphragm, double Cx, double Cy)> storyDiaphragms)
+    private sealed record UserWindRow(string Pattern, string Story, string Diaphragm, double X, double Y, double Fx, double Fy, double Mz);
+
+    private static UserWindRow[] UserRows(WindReturnPeriodResult.Pattern[] patterns, Dictionary<string, (string Diaphragm, double Cx, double Cy)> storyDiaphragms)
+    {
+        var rows = new List<UserWindRow>();
+        foreach (var pattern in patterns)
+            foreach (var st in pattern.Source.Stories)
+            {
+                double totalForce = pattern.Force(st);
+                if (Math.Abs(totalForce) <= 1e-9) continue;
+                void Add(string diaphragm, double x, double y, double force) =>
+                    rows.Add(new(pattern.Name, st.StoryName, diaphragm, x, y, pattern.GlobalX ? force : 0, pattern.GlobalX ? 0 : force, 0));
+                if (st.DiaphragmShares is { Count: >= 2 })
+                {
+                    foreach (var sh in st.DiaphragmShares)
+                    {
+                        double share = pattern.Across ? sh.AcrossShare : sh.AlongShare;
+                        if (Math.Abs(share) > 1e-9) Add(sh.DiaphragmName, sh.CentroidXM, sh.CentroidYM, totalForce * share);
+                    }
+                }
+                else
+                {
+                    var info = storyDiaphragms[st.StoryName];
+                    Add(info.Diaphragm, info.Cx, info.Cy, totalForce);
+                }
+            }
+        return [.. rows];
+    }
+
+    /// <summary>Writes storey forces with their torsion as User Loads at the middle of each floor's plan. One diaphragm on each loaded storey.</summary>
+    internal void ApplyStoreyLoads(string file, double groundLevel, (string Name, (string Storey, double Level, double Fx, double Fy, double Mz)[] Loads)[] patterns)
+    {
+        CheckTarget(file);
+        if (patterns.Length == 0 || patterns.Any(p => p.Loads.Length == 0 || p.Loads.Any(l => !double.IsFinite(l.Fx + l.Fy + l.Mz))))
+            throw new InvalidOperationException("No active wind loads.");
+        ReserveNames(patterns.Select(p => p.Name));
+        var floors = new Dictionary<string, (string Diaphragm, double Cx, double Cy)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var load in patterns[0].Loads)
+        {
+            double elevation = 0;
+            if (_sapModel.Story.GetElevation(load.Storey, ref elevation) != 0 || !double.IsFinite(elevation) || Math.Abs(elevation - groundLevel - load.Level) > .001)
+                throw new InvalidOperationException($"Story elevation mismatch on {load.Storey}. Read ETABS again.");
+            if (DiaphragmsOn(load.Storey) is var names && names.Length != 1)
+                throw new InvalidOperationException($"{load.Storey} has {names.Length} diaphragms. Nothing was written. This load needs one diaphragm on each storey.");
+            floors.Add(load.Storey, ResolveStoryDiaphragm(load.Storey, null));
+        }
+        try
+        {
+            foreach (var pattern in patterns) { CheckTarget(file); CreateWindCase(pattern.Name); }
+            CheckTarget(file);
+            if (!TryWriteAndVerifyUserWindTable([.. patterns.SelectMany(p => p.Loads.Where(l => l.Fx != 0 || l.Fy != 0 || l.Mz != 0)
+                    .Select(l => new UserWindRow(p.Name, l.Storey, floors[l.Storey].Diaphragm, floors[l.Storey].Cx, floors[l.Storey].Cy, l.Fx, l.Fy, l.Mz)))]))
+                throw new InvalidOperationException("ETABS did not accept the diaphragm User Loads. The new patterns are empty. Delete them before trying again.");
+        }
+        catch (Exception ex) { throw new InvalidOperationException($"Check partial wind writes before retrying. {ex.Message}", ex); }
+    }
+
+    private string[] DiaphragmsOn(string storey)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); int n = 0; string[] ids = [];
+        void Add(int status, string name) { if (status == 0 && !string.IsNullOrWhiteSpace(name) && !name.Equals("None", StringComparison.OrdinalIgnoreCase)) names.Add(name); }
+        if (_sapModel.PointObj.GetNameListOnStory(storey, ref n, ref ids) != 0) throw new InvalidOperationException($"Cannot read joints on {storey}.");
+        foreach (string id in ids ?? []) { eDiaphragmOption option = default; string d = ""; Add(_sapModel.PointObj.GetDiaphragm(id, ref option, ref d), d); }
+        n = 0; ids = [];
+        if (_sapModel.AreaObj.GetNameListOnStory(storey, ref n, ref ids) == 0) foreach (string id in ids ?? []) { string d = ""; Add(_sapModel.AreaObj.GetDiaphragm(id, ref d), d); }
+        return [.. names];
+    }
+
+    private bool TryWriteAndVerifyUserWindTable(UserWindRow[] loads)
     {
         try
         {
@@ -320,49 +386,30 @@ public sealed class EtabsLoadApplier
 
             string[]? templateRow = existingRows.FirstOrDefault();
             int addedRows = 0;
+            if (loads.Any(l => l.Mz != 0) && cMz < 0) return false;
+            string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+            var patterns = loads.GroupBy(l => l.Pattern, StringComparer.OrdinalIgnoreCase).ToArray();
             foreach (var pattern in patterns)
             {
                 bool first = true;
-                foreach (var st in pattern.Source.Stories)
+                foreach (var l in pattern)
                 {
-                    double totalForce = pattern.Force(st);
-                    if (Math.Abs(totalForce) <= 1e-9) continue;
-
-                    var pieces = new List<(string Diaph, double Cx, double Cy, double Force)>();
-                    if (st.DiaphragmShares is { Count: >= 2 })
-                    {
-                        foreach (var sh in st.DiaphragmShares)
-                        {
-                            double share = pattern.Across ? sh.AcrossShare : sh.AlongShare;
-                            if (Math.Abs(share) > 1e-9)
-                                pieces.Add((sh.DiaphragmName, sh.CentroidXM, sh.CentroidYM, totalForce * share));
-                        }
-                    }
-                    else
-                    {
-                        var info = storyDiaphragms[st.StoryName];
-                        pieces.Add((info.Diaphragm, info.Cx, info.Cy, totalForce));
-                    }
-
-                    foreach (var pc in pieces)
-                    {
-                        var rw = templateRow != null ? (string[])templateRow.Clone() : Enumerable.Repeat("", fields.Length).ToArray();
-                        rw[cName] = pattern.Name;
-                        rw[cStory] = st.StoryName;
-                        if (cGuid >= 0) rw[cGuid] = "";
-                        if (cDiaph >= 0) rw[cDiaph] = pc.Diaph;
-                        if (cNumSets >= 0) rw[cNumSets] = first ? "1" : "";
-                        if (cSet >= 0) rw[cSet] = "1";
-                        if (cRev >= 0) rw[cRev] = first ? "No" : ""; // + and - are separate patterns
-                        first = false;
-                        if (cX >= 0) rw[cX] = pc.Cx.ToString("0.###", CultureInfo.InvariantCulture);
-                        if (cY >= 0) rw[cY] = pc.Cy.ToString("0.###", CultureInfo.InvariantCulture);
-                        rw[cFx] = (pattern.GlobalX ? pc.Force : 0.0).ToString("0.###", CultureInfo.InvariantCulture);
-                        rw[cFy] = (pattern.GlobalX ? 0.0 : pc.Force).ToString("0.###", CultureInfo.InvariantCulture);
-                        if (cMz >= 0) rw[cMz] = "0";
-                        existingRows.Add(rw);
-                        addedRows++;
-                    }
+                    var rw = templateRow != null ? (string[])templateRow.Clone() : Enumerable.Repeat("", fields.Length).ToArray();
+                    rw[cName] = l.Pattern;
+                    rw[cStory] = l.Story;
+                    if (cGuid >= 0) rw[cGuid] = "";
+                    if (cDiaph >= 0) rw[cDiaph] = l.Diaphragm;
+                    if (cNumSets >= 0) rw[cNumSets] = first ? "1" : "";
+                    if (cSet >= 0) rw[cSet] = "1";
+                    if (cRev >= 0) rw[cRev] = first ? "No" : ""; // + and - are separate patterns
+                    first = false;
+                    if (cX >= 0) rw[cX] = N(l.X);
+                    if (cY >= 0) rw[cY] = N(l.Y);
+                    rw[cFx] = N(l.Fx);
+                    rw[cFy] = N(l.Fy);
+                    if (cMz >= 0) rw[cMz] = N(l.Mz);
+                    existingRows.Add(rw);
+                    addedRows++;
                 }
             }
 
@@ -392,26 +439,30 @@ public sealed class EtabsLoadApplier
             int rName = Array.FindIndex(fRead, f => NormKey(f) is "name" or "loadpattern" or "pattern");
             int rFx = Array.FindIndex(fRead, f => NormKey(f) is "fx" or "forcex");
             int rFy = Array.FindIndex(fRead, f => NormKey(f) is "fy" or "forcey");
-            if (rName < 0 || rFx < 0 || rFy < 0)
+            int rMz = Array.FindIndex(fRead, f => NormKey(f) is "mz" or "momentz");
+            if (rName < 0 || rFx < 0 || rFy < 0 || rMz < 0 && loads.Any(l => l.Mz != 0))
                 throw new InvalidOperationException($"Unexpected readback schema in '{tableKey}'.");
 
             foreach (var pattern in patterns)
             {
-                double expected = pattern.Source.Stories.Sum(pattern.Force);
-                double actual = 0.0;
-                for (int r = 0; r < nRead; r++)
+                double Read(int column)
                 {
-                    string patVal = dRead[r * fRead.Length + rName] ?? "";
-                    if (!patVal.Equals(pattern.Name, StringComparison.OrdinalIgnoreCase)) continue;
-                    string numStr = dRead[r * fRead.Length + (pattern.GlobalX ? rFx : rFy)] ?? "0";
-                    if (double.TryParse(numStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
-                        actual += v;
+                    double sum = 0;
+                    for (int r = 0; r < nRead; r++)
+                        if ((dRead[r * fRead.Length + rName] ?? "").Equals(pattern.Key, StringComparison.OrdinalIgnoreCase) &&
+                            double.TryParse(dRead[r * fRead.Length + column] ?? "0", NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) sum += v;
+                    return sum;
                 }
+                void Same(string what, int column, double expected)
+                {
+                    double actual = column < 0 ? 0 : Read(column);
+                    if (Math.Abs(actual - expected) > Math.Max(0.5, 0.001 * Math.Abs(expected)))
+                        throw new InvalidOperationException($"Diaphragm User Loads readback mismatch for '{pattern.Key}' {what}: expected {expected:F2}, read back {actual:F2}.");
+                }
+                Same("FX", rFx, pattern.Sum(l => l.Fx)); Same("FY", rFy, pattern.Sum(l => l.Fy)); Same("MZ", rMz, pattern.Sum(l => l.Mz));
                 string code = "";
-                if (_sapModel.LoadPatterns.GetAutoWindCode(pattern.Name, ref code) != 0 || code != "User Loads")
-                    throw new InvalidOperationException($"ETABS did not mark '{pattern.Name}' as User Loads (reports '{code}').");
-                if (Math.Abs(actual - expected) > Math.Max(0.5, 0.001 * Math.Abs(expected)))
-                    throw new InvalidOperationException($"Diaphragm User Loads readback mismatch for '{pattern.Name}': expected {expected:F2} kN, read back {actual:F2} kN.");
+                if (_sapModel.LoadPatterns.GetAutoWindCode(pattern.Key, ref code) != 0 || code != "User Loads")
+                    throw new InvalidOperationException($"ETABS did not mark '{pattern.Key}' as User Loads (reports '{code}').");
             }
 
             _log.AppendLine($"Verified native ETABS Diaphragm User Loads in '{tableKey}' ({addedRows} row(s) across {patterns.Length} pattern(s)).");

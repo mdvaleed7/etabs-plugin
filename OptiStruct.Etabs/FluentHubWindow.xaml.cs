@@ -326,6 +326,7 @@ public partial class FluentHubWindow : Window
         AddTool("15  RC beam detailing", "Detailing", detail, "Read demands and prepare review drawings and schedules.", () => OpenLiveForm(sap => new BeamPlanForm(sap)), scope: "Drafting aid");
         AddTool("16  Columns & wall boundaries", "Detailing", detail, "Draft cage geometry and review member forces.", () => OpenModelStudio(sap => new ColumnScheduleForm(sap)), false, "Drafting aid");
         AddTool("Confinement & wall boundary", "Detailing", detail, "Review confinement and boundary geometry with project inputs.", () => OpenModelStudio(sap => new ConfinementWallStudioForm(sap)), false, "Review only");
+        AddTool("ACI 318 / Eurocode 8 detailing", "Detailing", detail, "Check beam, column and wall boundary bars against ACI 318M-25 chapter 18 or EN 1998-1 DCM and DCH: hoops, confinement, boundary elements. No model changes.", () => OpenModelStudio(sap => new CodeDetailingForm(sap)), false, "Review only");
         AddTool("Plan & joint detailing", "Detailing", detail, "View beam, column and wall plans and joint elevations; export schematic drawings.", () => OpenLiveForm(sap => new DetailPlanForm(sap)), scope: "Drafting aid");
         AddTool("Grouped column & wall cages", "Detailing", detail, "Share, split or regroup common column and wall confinement cages with JSON save/open and action import.", () => OpenModelStudio(sap => new GroupedConfinementForm(sap)), false, "Drafting aid");
         AddTool("Grouped full wall assemblies", "Detailing", detail, "Inspect multi-pier full wall assemblies, boundary zones and web reinforcement.", () => OpenModelStudio(sap => new WallAssemblyGroupForm(sap)), false, "Drafting aid");
@@ -348,7 +349,7 @@ public partial class FluentHubWindow : Window
 
     private void OpenWindWorkflow()
     {
-        using var picker = new System.Windows.Forms.Form { Text = "Wind loads", Width = 420, Height = 185, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
+        using var picker = new System.Windows.Forms.Form { Text = "Wind loads", Width = 420, Height = 225, StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen };
         var list = new System.Windows.Forms.FlowLayoutPanel { Dock = System.Windows.Forms.DockStyle.Fill, FlowDirection = System.Windows.Forms.FlowDirection.TopDown, Padding = new System.Windows.Forms.Padding(12) };
         Action? selected = null;
         void Choice(string label, Action route, bool live = false)
@@ -358,6 +359,7 @@ public partial class FluentHubWindow : Window
             list.Controls.Add(button);
         }
         Choice("Wind design studio", () => OpenModelStudio(sap => new WindStudioForm(sap)));
+        Choice("ASCE 7-22 or EN 1991-1-4 wind loads", () => OpenLiveForm(sap => new CodeWindForm(sap)), true);
         Choice("Static storey forces", () => OpenLiveForm(sap => new LoadStudiesForm(sap, 12)), true);
         Choice("Legacy JSON batch runner", () => OpenClassicWorkspace("Wind Automation"), true);
         picker.Controls.Add(list);

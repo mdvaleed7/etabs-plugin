@@ -27,21 +27,49 @@ internal static class LoadStudies
         return (mark, -p, m3, $"{mark} • {result} • imported −P = {-p:G8} kN, M3 = {m3:G8} kN·m");
     }
 
-    internal sealed record Combination(string Name, string Family, Dictionary<string, double> Terms);
+    internal sealed record Combination(string Name, string Family, Dictionary<string, double> Terms) { internal string Basis { get; init; } = ""; }
     internal static readonly string[] Roles = ["Ignore", "Dead", "Live", "Other gravity", "Wind",
         "Static X", "Static Y", "Static Z", "Spectrum X", "Spectrum Y", "Spectrum Z"];
+
+    internal static void RequireRoles(Dictionary<string, string> roles, string prefix, string[] allowed)
+    {
+        if (roles is null || roles.Keys.Any(string.IsNullOrWhiteSpace) || roles.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=roles.Count ||
+            roles.Values.Any(v=>!allowed.Contains(v)) || string.IsNullOrWhiteSpace(prefix) || prefix.Length>25 ||
+            prefix.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'&&c!='-'))
+            throw new ArgumentException("Unknown or ambiguous case roles / numbering prefix. No implicit role assignment.");
+    }
+
+    /// <summary>Every signed set of earthquake cases, with each direction in turn at 1.0 and the others at 0.3. Spectra stay positive.</summary>
+    internal static IEnumerable<(string Case, double Factor, int Axis)[]> Directional(Dictionary<string, string> roles, bool orthogonal)
+    {
+        foreach (string group in new[] { "Static", "Spectrum" })
+        {
+            var axes = "XYZ".Select(c => roles.Where(p => p.Value == $"{group} {c}").Select(p => p.Key).ToArray()).ToArray();
+            var active = Enumerable.Range(0, 3).Where(i => axes[i].Length > 0).ToArray();
+            if (active.Length == 0) continue;
+            foreach (int[] subset in orthogonal ? [active] : active.Select(axis => new[] { axis }))
+            {
+                IEnumerable<(string Case, double Factor, int Axis)[]> sets = [[]];
+                foreach (int axis in subset)
+                    sets = sets.SelectMany(set => axes[axis].SelectMany(name => (group == "Spectrum" ? new[] { 1.0 } : [1, -1]).Select(sign => set.Append((name, sign, axis)).ToArray())));
+                // Number all primary directions for a signed case set before changing signs.
+                foreach (var set in sets)
+                    foreach (int primary in subset)
+                        yield return [.. set.Select(t => (t.Case, t.Factor * (primary == t.Axis ? 1 : .3), t.Axis))];
+            }
+        }
+    }
 
     internal static List<Combination> Generate(Dictionary<string, string> roles, bool design, bool service,
         bool orthogonal, double serviceFactor, string prefix, int uls, int sls, int special, double[]? scales)
     {
-        if (roles is null || roles.Keys.Any(string.IsNullOrWhiteSpace) || roles.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=roles.Count ||
-            roles.Values.Any(v=>!Roles.Contains(v)) || string.IsNullOrWhiteSpace(prefix) || prefix.Length>25 ||
-            prefix.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'&&c!='-'))
-            throw new ArgumentException("Unknown or ambiguous case roles / numbering prefix. No implicit role assignment.");
+        if (roles?.Values.FirstOrDefault(CodeCombinations.MoreRoles.Contains) is { } other)
+            throw new ArgumentException($"The Indian set has no factor for the role '{other}'. Choose another role or another code.");
+        RequireRoles(roles!, prefix, Roles);
         if (!design && !service || serviceFactor is not (1 or .8) || Math.Min(uls, Math.Min(sls, special)) < 1 ||
             scales != null && (scales.Length != 3 || scales.Any(x => !double.IsFinite(x) || x <= 0)))
             throw new ArgumentException("Check families, numbering and directional multipliers.");
-        string[] For(string role) => roles.Where(p => p.Value == role).Select(p => p.Key).ToArray();
+        string[] For(string role) => roles!.Where(p => p.Value == role).Select(p => p.Key).ToArray();
         var dead = For("Dead");
         var live = For("Live");
         if (dead.Length == 0) throw new ArgumentException("Assign a dead load case first.");
@@ -93,37 +121,7 @@ internal static class LoadStudies
             Lateral((wind, 1, -1));
             Lateral((wind, -1, -1));
         }
-        foreach (string group in new[] { "Static", "Spectrum" })
-        {
-            var axes = "XYZ".Select(c => For($"{group} {c}")).ToArray();
-            var active = Enumerable.Range(0, 3).Where(i => axes[i].Length > 0).ToArray();
-            void GenerateSubset(int[] subset)
-            {
-                var terms = new (string Case, double Sign, int Axis)[subset.Length];
-                void Expand(int index)
-                {
-                    if (index == terms.Length)
-                    {
-                        // Number all primary directions for a signed case set before changing signs.
-                        foreach (int primary in subset)
-                            Lateral(terms.Select(t => (t.Case, t.Sign * (primary == t.Axis ? 1 : .3), t.Axis)).ToArray());
-                        return;
-                    }
-                    int axis = subset[index];
-                    foreach (string name in axes[axis])
-                    {
-                        terms[index] = (name, 1, axis);
-                        Expand(index + 1);
-                        if (group == "Spectrum") continue;
-                        terms[index] = (name, -1, axis);
-                        Expand(index + 1);
-                    }
-                }
-                Expand(0);
-            }
-            if (orthogonal) GenerateSubset(active);
-            else foreach (int axis in active) GenerateSubset([axis]);
-        }
+        foreach (var terms in Directional(roles!, orthogonal)) Lateral(terms);
         if (rows.Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != rows.Count)
             throw new ArgumentException("Number ranges overlap. Increase the starting values.");
         return rows;

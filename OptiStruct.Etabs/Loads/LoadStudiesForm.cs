@@ -227,7 +227,7 @@ internal sealed class LoadStudiesForm : Form
         _note.Text = "GENERIC DRAFT — not adopted-code verified. Verify case roles, actions/signs and every factor against the project standard. Other gravity appears only in pure-gravity templates: review lateral companion loads explicitly. Static signs/spectrum treatment need review. Calculate discards edits.";
         _input.Columns.Add("Name", "ETABS load case");
         _input.Columns[0].ReadOnly = true;
-        _input.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = "Role • click to assign", DataSource = Roles });
+        _input.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = "Role • click to assign", DataSource = (string[])[.. Roles, .. CodeCombinations.MoreRoles] });
         _input.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         if (_model != null)
         {
@@ -236,28 +236,59 @@ internal sealed class LoadStudiesForm : Form
             var lookup = defaults.Where(c => preferred.Contains(c.Name)).ToDictionary(c => c.Name, c => c.Kind);
             foreach (string c in CaseNames()) _input.Rows.Add(c, lookup.GetValueOrDefault(c, "Ignore"));
         }
+        var code = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
+        code.Items.AddRange(CodeCombinations.Codes); code.SelectedIndex = 0;
+        Field("Code", code);
+        var parts = new Dictionary<string, List<Control>>();
+        T Only<T>(string name, Func<T> add)
+        {
+            int first = _controls.Controls.Count;
+            var made = add();
+            if (!parts.TryGetValue(name, out var list)) parts[name] = list = [];
+            list.AddRange(_controls.Controls.Cast<Control>().Skip(first));
+            return made;
+        }
         var uls = Flag("Design", true);
         var sls = Flag("Service", true);
         var orth = Flag("100/30 directions", true);
-        var reduced = Flag("Service 0.8", false);
+        var reduced = Only(CodeCombinations.Indian, () => Flag("Service 0.8", false));
+        var sds = Only(CodeCombinations.Asce, () => Number("SDS (g)", 0, 0, 3));
+        var rho = Only(CodeCombinations.Asce, () => Number("Redundancy factor ρ", 1, 1, 1)); rho.Maximum = 1.3m; rho.Increment = .3m;
+        var halfLive = Only(CodeCombinations.Asce, () => Flag("0.5 live load (4.78 kN/m² or less, no garage or assembly)", false));
+        var permanent = Only(CodeCombinations.Asce, () => Flag("Earth pressure is permanent", false));
+        var category = Only(CodeCombinations.Euro, () => { var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 90 }; c.Items.AddRange(CodeCombinations.LiveCategories); c.SelectedIndex = 0; Field("Live load category", c); return c; });
+        var highSnow = Only(CodeCombinations.Euro, () => Flag("Snow above 1000 m", false));
+        var split = Only(CodeCombinations.Euro, () => Flag("Use (6.10a) and (6.10b)", false));
         var envelopes = Flag("Envelopes", false);
         var prefix = new TextBox { Width = 74, Text = "REV_" };
         Field("Prefix", prefix);
         _controls.SetFlowBreak(prefix, true);
         var u = Number("Design start", 2001, 1, 0);
         var s = Number("Service start", 1001, 1, 0);
-        var special = Flag("Scaled design copies", false);
-        var sp = Number("Start", 3001, 1, 0);
-        var x = Number("X", 1);
-        var y = Number("Y", 1);
-        var z = Number("Z", 1);
+        var special = Only(CodeCombinations.Indian, () => Flag("Scaled design copies", false));
+        var sp = Only(CodeCombinations.Indian, () => Number("Start", 3001, 1, 0));
+        var x = Only(CodeCombinations.Indian, () => Number("X", 1));
+        var y = Only(CodeCombinations.Indian, () => Number("Y", 1));
+        var z = Only(CodeCombinations.Indian, () => Number("Z", 1));
+        string indianNote = _note.Text;
+        code.SelectedIndexChanged += (_, _) =>
+        {
+            foreach (var (name, list) in parts) foreach (var c in list) c.Visible = name == code.Text;
+            _note.Text = code.Text == CodeCombinations.Asce
+                ? "Strength combinations of ASCE 7-22 2.3.1 and 2.3.6, and allowable stress combinations of 2.4.1 and 2.4.5 as the service set. Flood, ice, tornado, overstrength and self-straining loads are not included. Every wind case is used with both signs: define the cases of Figure 27.3-8 as separate load cases. Spectrum cases must already be scaled."
+                : code.Text == CodeCombinations.Euro
+                ? "EN 1990 with the recommended γ and ψ values: strength (STR, Set B), seismic 6.4.3.4 and the three service sets. Your National Annex can change them: use Edit factors. The balance check (EQU, Set A: 0.9 and 1.1 on dead load) and the ground sets are not included. γI must already be in the earthquake cases."
+                : indianNote;
+        };
+        foreach (var (name, list) in parts) foreach (var c in list) c.Visible = name == CodeCombinations.Indian;
         var edit = new Button { Text = "Edit factors…", AutoSize = true, Enabled = false };
         _output.DataSourceChanged += (_, _) => edit.Enabled = _output.DataSource != null;
         List<Combination> pending = [];
         DataTable factors = new();
         Dictionary<string, string> roles = new();
         bool scaledInDesign = false;
-        string gravityEvidence="";
+        string gravityEvidence="", used = CodeCombinations.Indian;
+        Dictionary<string, Combination> made = new();
         var confirmCode = new CheckBox { Text = "Reviewed project code edition, factors and concurrency",
             AutoSize = true, Margin = new Padding(6, 7, 8, 2), Enabled = false };
         _output.DataSourceChanged += (_, _) =>
@@ -282,11 +313,14 @@ internal sealed class LoadStudiesForm : Form
         {
             gravityEvidence=GravityRoleEvidence(roles,GravityInventory.Cases(_model));
             var rows = ReadCombinations(matrix, prefix.Text.Trim(), includeScaled);
-            var preview = new DataTable("GENERIC DRAFT — NOT PROJECT CODE VERIFIED");
+            var preview = new DataTable(used == CodeCombinations.Indian ? "GENERIC DRAFT — NOT PROJECT CODE VERIFIED" : used + " — check against the project standard");
+            string Basis(Combination row) => row.Family == "Envelope" ? "Envelope of the family" : !made.TryGetValue(row.Name, out var first) ? "Added by hand" :
+                first.Terms.Count == row.Terms.Count && first.Terms.All(t => row.Terms.TryGetValue(t.Key, out double f) && f == t.Value) ? first.Basis : "Changed by hand, first " + first.Basis;
             foreach (string heading in new[] { "Name", "Family", "Terms", "Qualification" }) preview.Columns.Add(heading);
             foreach (var row in rows)
                 preview.Rows.Add(row.Name, row.Family, string.Join("  ", row.Terms.Select(t =>
-                    $"{(t.Value > 0 ? "+" : "")}{t.Value:R} × {t.Key}")),"GENERIC DRAFT — confirm project code edition/signs/companions");
+                    $"{(t.Value > 0 ? "+" : "")}{t.Value:R} × {t.Key}")),
+                    used == CodeCombinations.Indian ? "GENERIC DRAFT — confirm project code edition/signs/companions" : Basis(row));
             pending = rows;
             factors = matrix;
             scaledInDesign = includeScaled;
@@ -299,8 +333,13 @@ internal sealed class LoadStudiesForm : Form
             if (stem.Length == 0 || stem.Length > 25 || stem.Any(c => !char.IsLetterOrDigit(c) && c != '_' && c != '-'))
                 throw new ArgumentException("Enter a short letters, digits, hyphen or underscore prefix.");
             roles = _input.Rows.Cast<DataGridViewRow>().ToDictionary(r => r.Cells[0].Value.ToString()!, r => r.Cells[1].Value.ToString()!);
-            var rows = Generate(roles, uls.Checked, sls.Checked, orth.Checked, reduced.Checked ? .8 : 1,
+            used = code.Text;
+            var rows = used != CodeCombinations.Indian
+                ? CodeCombinations.Generate(used, roles, new(uls.Checked, sls.Checked, orth.Checked, (double)sds.Value, (double)rho.Value, halfLive.Checked,
+                    permanent.Checked, category.Text, highSnow.Checked, split.Checked), stem, (int)u.Value, (int)s.Value)
+                : Generate(roles, uls.Checked, sls.Checked, orth.Checked, reduced.Checked ? .8 : 1,
                 stem, (int)u.Value, (int)s.Value, (int)sp.Value, special.Checked ? [(double)x.Value, (double)y.Value, (double)z.Value] : null);
+            made = rows.ToDictionary(r => r.Name, StringComparer.OrdinalIgnoreCase);
             return Preview(FactorMatrix(rows, roles, envelopes.Checked), false);
         });
         edit.Click += (_, _) => Guard(() =>

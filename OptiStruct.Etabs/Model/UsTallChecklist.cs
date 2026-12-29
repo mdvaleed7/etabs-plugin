@@ -283,7 +283,7 @@ internal static class UsTallChecklist
             if (!Sys().SpecialWalls) return (NotNeeded, "", "No special walls."); var r = DuctileChecklist.Every(members.Walls.Value.Select(w => { double need = Math.Max(300, w.StoreyMm / 16); return (w.Name, w.Thickness / need, w.Thickness >= need - .5); }), true, "", "The model has no concrete walls.");
             return r.Ok == false ? (NotChecked, r.Value, r.Note + " Not a failure: the height rule counts where 18.10.6 asks for a special boundary element, and 300 mm where the compressed zone is 3/8 of the wall length or more. Thicken the ends there.") : As(r);
         });
-        Add("ASCE 2.3, 12.3 to 12.10; ACI 18.6 to 18.14", "Combinations, vertical earthquake, weak storeys, diaphragms, bars, links, boundary elements and foundations", "", null, () => (NotChecked, "", "Not covered here. Use the combination, design and detailing tools."));
+        Add("ASCE 2.3, 12.3 to 12.10; ACI 18.6 to 18.14", "Combinations, vertical earthquake, weak storeys, diaphragms, bars, links, boundary elements and foundations", "", null, () => (NotChecked, "", "Not covered here. For combinations use Numbered load combinations; for bars, links and wall ends use the code detailing window in Detailing."));
         return rows.ToArray();
     }
 
@@ -332,8 +332,8 @@ internal sealed class UsTallForm : OutputChecklistForm
     protected override bool NeedsSetup => false;
 
     internal UsTallForm(cSapModel model) : base(model, "ASCE 7 and ACI 318 high-rise",
-        "ASCE/SEI 7-22 (12.2 to 12.12, commentary CC.2.2) and ACI 318M-25 (6.6, 11.5, 18.6 to 18.10, 19.2, 20.2) for concrete buildings. The ACI 318-19 design code of ETABS gives the joint ratios. Combinations, bars, links, boundary elements, diaphragms and foundations are not covered.",
-        "Bars, combinations and diaphragms are not covered.")
+        "ASCE/SEI 7-22 (12.2 to 12.12, commentary CC.2.2) and ACI 318M-25 (6.6, 11.5, 18.6 to 18.10, 19.2, 20.2) for concrete buildings. The ACI 318-19 design code of ETABS gives the joint ratios. Combinations, bars, links, boundary elements, diaphragms and foundations are not covered in this window.",
+        "Bars, combinations and diaphragms are not covered here.")
     {
         system.Items.Add(""); system.Items.AddRange(UsTallChecklist.Systems.Select(s => s.Name).ToArray()); risk.Items.Add(""); risk.Items.AddRange(UsTallChecklist.Risks);
         Bar.SetFlowBreak(Bar.Controls[^1], true); Bar.Controls.AddRange([Caption("Structural system"), system, Caption("Risk category"), risk]);

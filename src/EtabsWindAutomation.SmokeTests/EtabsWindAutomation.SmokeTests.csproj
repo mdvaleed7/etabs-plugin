@@ -14,6 +14,7 @@
     <Compile Include="..\..\OptiStruct.Etabs\Seismic\DirectionSweep.cs" Link="DirectionSweep.cs" />
     <Compile Include="..\..\OptiStruct.Etabs\Loads\StoreyLoads.cs" Link="StoreyLoads.cs" />
     <Compile Include="..\..\OptiStruct.Etabs\Loads\LoadStudies.cs" Link="LoadStudies.cs" />
+    <Compile Include="..\..\OptiStruct.Etabs\Loads\CodeCombinations.cs" Link="CodeCombinations.cs" />
     <Compile Include="..\..\OptiStruct.Etabs.DesignReport\ScheduleExport.cs" Link="ScheduleExport.cs" />
     <Compile Include="..\..\OptiStruct.Etabs.DesignReport\WordReportExporter.cs" Link="WordReportExporter.cs" />
     <Compile Include="..\..\OptiStruct.Etabs\Seismic\SeismicReviewEngine.cs" Link="SeismicReviewEngine.cs" />

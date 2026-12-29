@@ -106,6 +106,12 @@ internal static class ApplyUiChecks
         VerifyDialog("EuroTallForm", () => new EuroTallForm(null!), new Size(900, 560),
             "Check model", "Export", "Close");
         AssignmentLiveChecks.EurocodeOffline(Must);
+        CodeActionChecks.Combinations(Must);
+        VerifyDialog("CodeWindForm", () => new CodeWindForm(null!), new Size(960, 620),
+            "Read storeys from ETABS", "Calculate", "Apply wind patterns to ETABS", "Export", "Close");
+        CodeActionChecks.Wind(Must);
+        VerifyDialog("CodeDetailingForm", () => new CodeDetailingForm(null), new Size(900, 560), "Read from ETABS", "Check bars", "Export", "Close");
+        CodeActionChecks.Detailing(Must);
 
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!
         using (var main = new Form1())

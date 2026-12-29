@@ -446,6 +446,7 @@ public interface cSapModel
 
 public interface cSelect
 {
+    int ClearSelection();
     int GetSelected(ref int @NumberItems, ref int[] @ObjectType, ref string[] @ObjectName);
 }
 

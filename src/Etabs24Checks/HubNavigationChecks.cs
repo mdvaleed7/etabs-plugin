@@ -28,7 +28,7 @@ internal static class HubNavigationChecks
             Must(hub.CategoryPanel.Children.OfType<Button>().Select(x => (string)x.Content).SequenceEqual(FluentHubWindow.Categories), "exact navigation categories");
             Must(Cards().Length == 0 && hub.HomeDashboard.Visibility == Visibility.Visible && hub.SearchPanel.Visibility == Visibility.Collapsed && hub.EmptyState.Visibility == Visibility.Collapsed, "Home dashboard only; no duplicate cards or search");
             var all = hub.ToolCardsPanel.Children.OfType<Border>().ToArray();
-            Must(all.Length == 52 && all.Select(Name).Distinct().Count() == all.Length, "52 unique route titles");
+            Must(all.Length == 53 && all.Select(Name).Distinct().Count() == all.Length, "53 unique route titles");
             Must(all.Any(x => !Open(x).IsEnabled) && all.Any(x => Open(x).IsEnabled), "offline availability gate");
             Select("Seismic"); Must(Cards().Length == 16 && Cards().All(x => !Open(x).IsEnabled), "seismic routes; disconnected native tools disabled");
             Must(Cards().Count(x => Name(x).Contains("Stiffness")) == 1, "one stiffness workflow");
@@ -41,7 +41,7 @@ internal static class HubNavigationChecks
             hub.TxtSearch.Text = "";
             Select("Loads"); Must(Cards().Length == 4, "four loads workflows");
             Select("Model Tools"); Must(Cards().Length == 11, "eleven model tools");
-            Select("Detailing"); Must(Cards().Length == 8, "eight detailing tools (including grouped cages, wall assemblies, slab strips)");
+            Select("Detailing"); Must(Cards().Length == 9, "nine detailing tools (including grouped cages, wall assemblies, slab strips)");
             Select("Foundations"); Must(Cards().Length == 1 && Open(Cards()[0]).IsEnabled, "foundation demands & SAFE handoff route available offline");
             hub.TxtSearch.Text = "SAFE handoff";
             Must(Cards().Length == 1 && Name(Cards()[0]).Contains("Foundation"), "SAFE handoff search routes to Foundations");

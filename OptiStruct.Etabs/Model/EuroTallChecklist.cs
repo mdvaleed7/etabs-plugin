@@ -242,7 +242,7 @@ internal static class EuroTallChecklist
             if (!high) return (NotNeeded, "", "Only for DCH."); var all = members.Couplings.Value; if (all.Length == 0) return (NotChecked, "", "The model has no spandrels."); var unread = all.Where(c => !double.IsFinite(c.Clear / c.Depth)).Select(c => c.Name).ToArray(); var need = all.Where(c => c.Clear / c.Depth < 3 - 1e-9).Select(c => c.Name).ToArray();
             return (need.Length + unread.Length > 0 ? NotChecked : Pass, $"{need.Length} of {all.Length}", need.Length > 0 ? $"Confirm diagonal bars, or a shear of at most fctd bw d (5.48), in {List(need)}." : unread.Length > 0 ? "Not read: " + List(unread) : "");
         }));
-        Add("EN 1998-1 4.2.3.2, 4.3.3.5, 4.4.2.5 to 4.4.2.7, 5.4 to 5.10; EN 1990; EN 1991; EN 1992-1-1", "Regularity in plan, system type, combinations, both directions together, diaphragms, joints between buildings, bars, links, confined ends and foundations", "", null, () => (NotChecked, "", "Not covered here. Use the combination, design and detailing tools, and check the regularity and the system that were entered."));
+        Add("EN 1998-1 4.2.3.2, 4.3.3.5, 4.4.2.5 to 4.4.2.7, 5.4 to 5.10; EN 1990; EN 1991; EN 1992-1-1", "Regularity in plan, system type, combinations, both directions together, diaphragms, joints between buildings, bars, links, confined ends and foundations", "", null, () => (NotChecked, "", "Not covered here. For combinations use Numbered load combinations; for bars, links and wall ends use the code detailing window in Detailing. Check the regularity and the system that were entered."));
         return rows.ToArray();
     }
 
@@ -266,8 +266,8 @@ internal sealed class EuroTallForm : OutputChecklistForm
     protected override bool NeedsSetup => false;
 
     internal EuroTallForm(cSapModel model) : base(model, "Eurocode 8 high-rise",
-        "EN 1998-1:2004 (3.2, 4.2 to 4.4, 5.2 to 5.5) for concrete buildings. Type the values of the National Annex; ag is γI agR. The Eurocode 2-2004 design code of ETABS gives the joint ratios. Combinations, bars, links, confined ends, diaphragms and foundations are not covered.",
-        "Bars, combinations and diaphragms are not covered.")
+        "EN 1998-1:2004 (3.2, 4.2 to 4.4, 5.2 to 5.5) for concrete buildings. Type the values of the National Annex; ag is γI agR. The Eurocode 2-2004 design code of ETABS gives the joint ratios. Combinations, bars, links, confined ends, diaphragms and foundations are not covered in this window.",
+        "Bars, combinations and diaphragms are not covered here.")
     {
         Bar.SetFlowBreak(Bar.Controls[^1], true);
         foreach (var (name, width, list) in new (string, int, string[])[] { ("Structural system", 260, EuroTallChecklist.Systems.Select(s => s.Name).ToArray()), ("Ductility class", 65, EuroTallChecklist.Classes), ("Regular in plan", 55, EuroTallChecklist.YesNo), ("Regular in elevation", 55, EuroTallChecklist.YesNo), ("Non-structural elements", 145, EuroTallChecklist.Finishes.Select(x => x.Name).ToArray()) })

@@ -306,7 +306,7 @@ internal sealed class ConfinementWallStudioForm : Form
             {
                 if (!_model.GetModelIsLocked()) throw new InvalidOperationException("Run ETABS analysis before reading pier forces.");
                 var tbl = AnalysisTables.Read(_model, "Pier Forces");
-                var selected = PickPier(tbl, display);
+                var selected = PickPier(this, tbl, display);
                 if (selected == null) return;
                 CheckSession();
                 if (!_model.GetModelIsLocked()) throw new InvalidDataException("ETABS results changed. Repeat the import.");
@@ -322,7 +322,7 @@ internal sealed class ConfinementWallStudioForm : Form
         catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
-    private DataRow? PickPier(DataTable rows, eUnits display)
+    internal static DataRow? PickPier(IWin32Window owner, DataTable rows, eUnits display)
     {
         using var dialog = new Form { Text = $"Pier forces • {display}", StartPosition = FormStartPosition.CenterParent,
             ClientSize = new Size(1100, 520), ShowInTaskbar = false };
@@ -348,7 +348,7 @@ internal sealed class ConfinementWallStudioForm : Form
         dialog.CancelButton = cancel;
         grid.SelectionChanged += (_, _) => use.Enabled = grid.SelectedRows.Count == 1;
         dialog.Shown += (_, _) => grid.ClearSelection();
-        return dialog.ShowDialog(this) == DialogResult.OK && grid.SelectedRows.Count == 1 &&
+        return dialog.ShowDialog(owner) == DialogResult.OK && grid.SelectedRows.Count == 1 &&
             grid.SelectedRows[0].DataBoundItem is DataRowView item ? item.Row : null;
     }
 

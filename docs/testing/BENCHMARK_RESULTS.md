@@ -379,3 +379,40 @@ Not tested live with the Eurocode rules: walls, coupling beams, DCH and wind dri
 | `--compliance-live` | 253 of 253 (Indian members, American and Eurocode) |
 
 All 20 offline suite runs pass. `--output-live` and `--checklist-live` were not run again; their windows did not change.
+
+## 18. American and Eurocode wind, combinations and detailing (29 Dec 2026)
+
+Three additions:
+
+- **Wind loads to ASCE 7-22 or EN 1991-1-4**, in the wind picker. Reads the storeys, calculates, shows the pressures, and writes storey forces and torsion on the diaphragms after a preview.
+- **American and Eurocode sets** in Numbered load combinations (ASCE 7-22; EN 1990 with EN 1998-1). The Indian set is unchanged.
+- **ACI 318 / Eurocode 8 detailing**: beams, columns, walls and boundary elements to ACI 318M-25 chapter 18 and EN 1998-1 DCM and DCH. It reads sizes and pier forces and changes nothing in the model.
+
+EN 1990, EN 1991-1-4 and EN 1992-1-1:2004 were not at hand. Their rules come from printed handbooks, with the recommended values.
+
+Live results on scratch models, compared with factors typed from the codes or with sums of the calculated storey forces:
+
+| Test | Result |
+|---|---|
+| ASCE 7-22 strength / service combinations | 38 of 38 / 38 of 38 base reactions |
+| EN 1990 strength / service combinations | 34 of 34 / 20 of 20 base reactions |
+| ASCE 7-22 wind, 12 patterns, 6 storeys | Base shear, overturning and torsion agree within 0.1 % |
+| EN 1991-1-4 wind, 6 patterns, ground 4 m above the ETABS base | Base shear, overturning and torsion agree within 0.1 % |
+| Pier 4000 x 300 mm: compression, shear, moment | 1800 kN, 300 kN, 1200 kNm, as loaded |
+| Second use on a locked model | Apply stays disabled |
+
+These live wind tests show that ETABS holds the calculated loads. The pressures themselves are checked offline against hand values, a separate worksheet and handbook examples. Every detailing limit is tried offline at the limit and just past it.
+
+The Indian wind window shares the table writer that was changed, so its live test was repeated and passes. The writer now also compares the torsion it reads back.
+
+The Kz formula of ASCE 7-22 gives up to 1 % more than its rounded table in exposure D. The formula is used.
+
+Not tested live: two diaphragms with the new wind window, snow, rain, roof live and earth pressure in the new combinations, picking a column or pier in the detailing window by mouse, and wind above 200 m.
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 1282 of 1282 |
+| `--loads-live` | 159 of 159 |
+| `--wind-live` | 216 of 216 |
+
+All 20 offline suite runs pass. `--compliance-live`, `--output-live` and `--checklist-live` were not run again; only notes changed in those windows.
