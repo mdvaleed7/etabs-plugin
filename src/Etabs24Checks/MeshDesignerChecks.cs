@@ -73,8 +73,11 @@ internal static class MeshDesignerChecks
                 Check(cells.Rows.Count==p.Cells.Count&&Math.Abs(cells.Rows.Cast<System.Data.DataRow>().Sum(r=>((double)r[2]-(double)r[1])*((double)r[4]-(double)r[3]))-11)<1e-9,"Export excludes voids");
                 Reject(()=>M.PreviewRectangle(4,3,(0,2,1,2),Request()),"boundary opening");
                 Reject(()=>M.PreviewRectangle(double.NaN,3,null,Request()),"nonfinite dimension");});
-            Test("four installed ETABS24 mesh assignment schemas",()=>{
-                MeshAssignmentMetadata.VerifyInstalledXml(@"C:\Program Files\Computers and Structures\ETABS 24\Table and Field Keys.xml");
+            const string etabs=@"C:\Program Files\Computers and Structures\ETABS 24";
+            bool installed=Directory.Exists(etabs);
+            if(installed)Test("installed ETABS24 mesh assignment schemas",()=>MeshAssignmentMetadata.VerifyInstalledXml(Path.Combine(etabs,"Table and Field Keys.xml")));
+            else Console.WriteLine("NOT CHECKED installed ETABS24 mesh assignment schemas: ETABS 24 is not on this computer");
+            Test("four pinned mesh assignment schemas reject drift",()=>{
                 foreach(var item in MeshAssignmentMetadata.Expected){
                     Check(MeshAssignmentMetadata.Match(item.Key,item.Value.Version,item.Value.Fields),"Pinned schema matches");
                     Check(!MeshAssignmentMetadata.Match(item.Key,item.Value.Version+1,item.Value.Fields),"Reject version drift");
@@ -87,7 +90,7 @@ internal static class MeshDesignerChecks
                 var buttons=Walk(f).OfType<System.Windows.Forms.Button>().Select(b=>b.Text).ToArray();
                 Check(buttons.Order().SequenceEqual(new[]{"Reload area IDs","Use ETABS selection","Preview dimensions","Read model + preview","Copy U/V sizes","Export preview cells + basis…"}.Order()),"Only read-only controls");
             });
-            Console.WriteLine($"{n} mesh checks passed; no ETABS host attached.");return 0;
+            Console.WriteLine($"{n} mesh checks passed{(installed?"":", 1 NOT CHECKED")}; no ETABS host attached.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
     }
 }
