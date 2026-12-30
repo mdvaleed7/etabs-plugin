@@ -46,10 +46,10 @@ jobs:
           dotnet build src/Etabs24Checks -c Release "-p:EtabsApiPath=$env:RUNNER_TEMP/etabs-api/ETABSv1.dll"
           exit $LASTEXITCODE
 
-      - name: Run the eight offline plugin suites
+      - name: Run the nine offline plugin suites
         run: |
           $failed = @()
-          foreach ($suite in 'typed','structdesk','hub','detail-report','mesh','foundation','apply-ui','parity-gaps') {
+          foreach ($suite in 'typed','structdesk','hub','detail-report','mesh','foundation','apply-ui','parity-gaps','steel') {
             Write-Host "== $suite"
             & src/Etabs24Checks/bin/Release/net8.0-windows/Etabs24Checks.exe "--$suite-offline"
             if ($LASTEXITCODE) { $failed += $suite }

@@ -88,7 +88,7 @@ dotnet run --project .\src\ReconstructedFloorChecks\ReconstructedFloorChecks.csp
 dotnet run --project .\src\ReconstructedReportChecks\ReconstructedReportChecks.csproj -c Release
 ```
 
-GitHub runs all 12 suites. The eight `Etabs24Checks` suites build there against `src/EtabsApiStub`, which holds only the API names this plugin calls and cannot connect to ETABS. If a build there reports a missing `ETABSv1` member, add its declaration to that file.
+GitHub runs all 13 suites. The nine `Etabs24Checks` suites build there against `src/EtabsApiStub`, which holds only the API names this plugin calls and cannot connect to ETABS. If a build there reports a missing `ETABSv1` member, add its declaration to that file.
 
 Live wind check (needs an ETABS 24 licence; builds, solves and compares scratch models only). Give a folder that does not exist yet, and optionally the process ID of an ETABS with no model open:
 
