@@ -111,9 +111,11 @@ internal static class ApplyUiChecks
             "Read storeys from ETABS", "Calculate", "Apply wind patterns to ETABS", "Export", "Close");
         CodeActionChecks.Wind(Must);
         CodeTallChecks.Wind(Must);
+        CodeTallChecks.Site(Must);
         VerifyDialog("CodeDetailingForm", () => new CodeDetailingForm(null), new Size(900, 560), "Read from ETABS", "Check bars", "Export", "Close");
         CodeActionChecks.Detailing(Must);
         CodeTallChecks.Strength(Must);
+        CodeTallChecks.Bending(Must);
         VerifyDialog("SteelMemberForm", () => new SteelMemberForm(null!), new Size(960, 600), "Read selected members", "Copy first row down", "Check strength", "Check deflection", "Export", "Close");
         SteelChecks.Members(Must);
 

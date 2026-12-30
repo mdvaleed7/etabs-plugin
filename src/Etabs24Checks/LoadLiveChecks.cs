@@ -246,7 +246,7 @@ internal static partial class AssignmentLiveChecks
         {
             using var form = new CodeWindForm(m); After<ComboBox>(form, "Code").SelectedItem = code; After<NumericUpDown>(form, code == CodeWindForm.Asce ? "Basic speed V, 3-second gust m/s" : "Speed vb, 10-minute mean m/s").Value = 40;
             After<NumericUpDown>(form, "First frequency X Hz").Value = .8m; After<NumericUpDown>(form, "Y Hz").Value = .7m; DialogAnswers.Problems.Clear(); Press(form, "Read storeys"); Press(form, "Calculate"); Press(form, "Apply wind");
-            Expect(DialogAnswers.Problems.Any(p => p.Contains($"has {diaphragms} diaphragms. Nothing was written")), $"{code} refuses floors with {diaphragms} diaphragms: " + string.Join(" | ", DialogAnswers.Problems));
+            Expect(DialogAnswers.Problems.Any(p => p.Contains($"has {diaphragms} diaphragms. Nothing was written")), $"{code} refuses floors with {diaphragms} diaphragms: " + string.Join(" | ", DialogAnswers.Problems)); if (diaphragms == 2) Expect(((Label)typeof(CodeWindForm).GetField("_status", Any)!.GetValue(form)!).Text.Length > 0 && (double)typeof(CodeWindForm).GetField("_filled", Any)!.GetValue(form)! is > .69 and < .70, "the gap between the two blocks shows as an open plan, 324 of 468 m²");
         }
         Ok(m.LoadPatterns.GetNameList(ref n, ref after), "Read patterns"); Expect(after.SequenceEqual(before), $"no load pattern was added: {string.Join(", ", after)}");
     }
@@ -267,21 +267,39 @@ internal static partial class AssignmentLiveChecks
             After<NumericUpDown>(form, "Building density kg/m³").Value = 200; Named<CheckBox>(form, "Across-wind estimate").Checked = true; DialogAnswers.Problems.Clear(); Press(form, "Read storeys");
             var storeys = (DataGridView)typeof(CodeWindForm).GetField("_storeys", Any)!.GetValue(form)!; int above = Floors - (int)(ground / H);
             Expect(storeys.Rows.Count == above && storeys.Rows.Cast<DataGridViewRow>().All(r => $"{r.Cells[3].Value}" == "18" && $"{r.Cells[4].Value}" == "12"), $"{code} reads {storeys.Rows.Count} storeys of 18 x 12 m above ground {ground} m");
-            if (width > 0) foreach (DataGridViewRow r in storeys.Rows) r.Cells[3].Value = r.Cells[4].Value = width;
+            Named<CheckBox>(form, "Roof uplift patterns").Checked = width == 0;
+            if (width > 0)
+            {
+                foreach (DataGridViewRow r in storeys.Rows) r.Cells[3].Value = r.Cells[4].Value = width;
+                After<NumericUpDown>(form, "Twisting frequency Hz").Value = .9m; var data = (DataGridView)typeof(CodeWindForm).GetField("_data", Any)!.GetValue(form)!; data.Rows[1].Cells[1].Value = .044; data.Rows[1].Cells[2].Value = .04; data.Rows[3].Cells[4].Value = 250.0;
+            }
             Press(form, "Calculate"); var result = (CodeWind.Result?)typeof(CodeWindForm).GetField("_result", Any)!.GetValue(form) ?? throw new InvalidOperationException("No wind: " + string.Join(" | ", DialogAnswers.Problems));
-            if (width == 0) Expect(result.Patterns.All(p => p.Name[0] is not ('A' or 'V')) && ((DataTable)((DataGridView)typeof(CodeWindForm).GetField(motion, Any)!.GetValue(form)!).DataSource!).Select("Check = 'Across-wind force' AND Provided = 'h/b below 3' AND Status = 'NOT CHECKED'").Length == 2, $"{code} gives no across-wind estimate for a squat building, and says why");
+            if (width == 0) Expect(result.Patterns.All(p => p.Name[0] is not ('A' or 'V' or 'T')) && ((DataTable)((DataGridView)typeof(CodeWindForm).GetField(motion, Any)!.GetValue(form)!).DataSource!).Select("Check = 'Across-wind force' AND Provided = 'h/b below 3' AND Status = 'NOT CHECKED'").Length == 2, $"{code} gives no across-wind estimate for a squat building, and says why");
             Press(form, "Apply wind"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems)); return result;
         }
-        var wide = Write("W50_", 0); var slender = Write("W51_", 3.2); string[] extra = code == CodeWindForm.Asce ? ["AX", "AY"] : ["AX", "AY", "VX", "VY"];
+        var wide = Write("W50_", 0); var slender = Write("W51_", 3.2); string[] extra = code == CodeWindForm.Asce ? ["AX", "AY", "TX", "TY"] : ["AX", "AY", "VX", "VY", "TX", "TY"];
         Expect(extra.All(a => slender.Patterns.Any(p => p.Name == a)), $"{code} slender building has {string.Join(", ", extra)}: {string.Join(", ", slender.Patterns.Select(p => p.Name))}"); Expect(wide.Patterns.Any(p => p.Loads.Any(l => Math.Abs(l.Mz) > 1)), $"{code} has patterns with torsion");
         var level = wide.X.Rows.ToDictionary(r => r.Storey, r => r.Level + ground); Solve(m, file);
-        var written = new[] { ("W50_", wide), ("W51_", slender) }.SelectMany(w => w.Item2.Patterns.Select(p => p with { Name = w.Item1 + p.Name })).ToArray(); var react = Reactions(m, [.. written.Select(p => p.Name)], false);
+        var written = new[] { ("W50_", wide), ("W51_", slender) }.SelectMany(w => w.Item2.Patterns.Select(p => p with { Name = w.Item1 + p.Name })).ToArray(); string[] roofs = ["W50_RXP", "W50_RXN", "W50_RYP", "W50_RYN"]; var react = Reactions(m, [.. written.Select(p => p.Name), .. roofs], false);
         foreach (var p in written)
         {
-            var r = react[p.Name]; double fx = p.Loads.Sum(l => l.Fx), fy = p.Loads.Sum(l => l.Fy), mz = p.Loads.Sum(l => l.Mz), top = Math.Abs(fx) + Math.Abs(fy); if (p.Name[4] is 'A' or 'V') Expect(top > 1, $"{p.Name} is not empty: {top:0.#} kN");
+            var r = react[p.Name]; double fx = p.Loads.Sum(l => l.Fx), fy = p.Loads.Sum(l => l.Fy), mz = p.Loads.Sum(l => l.Mz), top = Math.Abs(fx) + Math.Abs(fy); if (p.Name[4] is 'A' or 'V') Expect(top > 1, $"{p.Name} is not empty: {top:0.#} kN"); if (p.Name[4] == 'T') Expect(top == 0 && mz > 1, $"{p.Name} is pure torque: {mz:0.#} kNm");
             Compare($"{code} {p.Name} Fx (kN)", -r.Fx, fx, top); Compare($"{code} {p.Name} Fy (kN)", -r.Fy, fy, top);
-            Compare($"{code} {p.Name} torsion about origin (kNm)", -r.Mz, mz + fy * cx - fx * cy, top * 10);
+            Compare($"{code} {p.Name} torsion about origin (kNm)", -r.Mz, mz + fy * cx - fx * cy, top * 10 + Math.Abs(mz));
             Compare($"{code} {p.Name} overturning about X (kNm)", r.Mx, p.Loads.Sum(l => l.Fy * level[l.Storey]), top * 10); Compare($"{code} {p.Name} overturning about Y (kNm)", -r.My, p.Loads.Sum(l => l.Fx * level[l.Storey]), top * 10);
+        }
+        // Roof: 18 x 12 m slabs of 6 x 6 m. Each slab carries the mean of the pressures sampled over it, so the total and both moments are known.
+        CodeWind.Asce? asce = code == CodeWindForm.Asce ? new(50, "C") : null; CodeWind.Euro? euro = asce == null ? new(28, "II") : null;
+        foreach (string name50 in roofs)
+        {
+            bool x = name50[5] == 'X'; int sign = name50[6] == 'P' ? 1 : -1; var d = x ? wide.X : wide.Y; double along = x ? 18 : 12, across = x ? 12 : 18, fz = 0, mx = 0, my = 0;
+            var zones = asce != null ? CodeWind.AmericanRoof(d, asce, along, across, CodeWind.Enclosed) : CodeWind.EuropeanRoof(d, euro!, along, across, 0); const int n = 120;
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 2; j++)
+                {
+                    double sum = 0; for (int a = 0; a < n; a++) for (int b = 0; b < n; b++) { double px = i * Bay + (a + .5) * Bay / n - 9, py = j * Bay + (b + .5) * Bay / n - 6, u = along / 2 + sign * (x ? px : py), v = x ? py : px; sum += zones.Single(z => u >= z.From && u < z.To && v >= z.Left && v < z.Right).Net; }
+                    double f = sum / (n * n) * Bay * Bay; fz += f; mx += f * (Y0 + (j + .5) * Bay); my += f * (X0 + (i + .5) * Bay);
+                }
+            var r = react[name50]; Expect(fz < -10, $"{code} {name50} pulls the roof up: {fz:0.#} kN"); Compare($"{code} {name50} vertical force (kN)", r.Fz, fz, 5 * fz); Compare($"{code} {name50} moment about X (kNm)", r.Mx, mx, 5 * mx); Compare($"{code} {name50} moment about Y (kNm)", -r.My, my, 5 * my);
         }
         using var locked = new CodeWindForm(m); After<ComboBox>(locked, "Code").SelectedItem = code; After<NumericUpDown>(locked, code == CodeWindForm.Asce ? "Basic speed V, 3-second gust m/s" : "Speed vb, 10-minute mean m/s").Value = 40;
         After<NumericUpDown>(locked, "First frequency X Hz").Value = .8m; After<NumericUpDown>(locked, "Y Hz").Value = .7m; Press(locked, "Read storeys"); Press(locked, "Calculate");

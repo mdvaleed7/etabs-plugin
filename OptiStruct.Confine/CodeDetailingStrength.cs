@@ -27,7 +27,7 @@ internal static partial class CodeDetailing
     internal sealed partial class Column
     {
         [Category("5 Forces"), DisplayName("Smallest compression kN"), Description("In the earthquake combinations, for shear. 0 or less is taken as no compression.")] public double LeastAxial { get; set; }
-        [Category("5 Forces"), DisplayName("End moment strength, top kNm"), Description("About the axis of the shear parallel to the depth. ACI: probable strength Mpr with 1.25 fy. Eurocode: MRc.")] public double TopMoment { get; set; }
+        [Category("5 Forces"), DisplayName("End moment strength, top kNm"), Description("About the axis of the shear parallel to the depth. ACI: probable strength Mpr with 1.25 fy. Eurocode: MRc. Both ends 0: worked out from the bars.")] public double TopMoment { get; set; }
         [Category("5 Forces"), DisplayName("End moment strength, bottom kNm")] public double BottomMoment { get; set; }
         [Category("5 Forces"), DisplayName("Shear from the analysis kN"), Description("Parallel to the depth.")] public double Shear { get; set; }
     }
@@ -39,6 +39,7 @@ internal static partial class CodeDetailing
         [Category("1 Section"), DisplayName("Flange thickness mm")] public double FlangeThickness { get; set; }
         [Category("1 Section"), DisplayName("Clear distance to the next web mm"), Description("0 when the flange has a free end.")] public double NextWeb { get; set; }
         [Category("5 Forces"), DisplayName("Smallest compression kN"), Description("For shear, Eurocode DCH.")] public double LeastAxial { get; set; }
+        internal double StrongRatio { get; set; }
         [Category("6 Eurocode"), DisplayName("Spectrum corner TD s")] public double Td { get; set; } = 2;
     }
 
@@ -161,7 +162,7 @@ internal static partial class CodeDetailing
             if (m.LapLength > 0) { Need((m.LapSpacing, "hoop spacing over the lap")); s.AtLeast("Lap away from the joint", m.LapFrom, 2 * h, " mm", "18.6.3.3"); s.AtMost("Hoop spacing over the lap", m.LapSpacing, Min(d / 4, 100), " mm", "18.6.3.3"); }
             return;
         }
-        bool high = code == Dch; double fcd = m.Fc / 1.5, fyd = m.Fy / 1.15, fywd = m.HoopFy / 1.15, z = .9 * d;
+        bool high = code == Dch; double fcd = m.Fcd, fyd = m.Fy / 1.15, fywd = m.HoopFy / 1.15, z = .9 * d;
         double Mrd(int bars) { double t = bars * bar * fyd; return t * (d - t / (2 * b * fcd)) / 1e6; }
         s.AtLeast("Smallest stirrup ratio", legs / (b * Max(m.EndSpacing, m.MiddleSpacing)), .08 * Sqrt(m.Fc) / m.HoopFy, "", "EN 1992-1-1 (9.4), (9.5N)", 5); s.AtMost("Stirrup spacing elsewhere", m.MiddleSpacing, .75 * d, " mm", "EN 1992-1-1 (9.6N)");
         if (!known) s.Note("Shear", "Enter the clear span and the gravity shear", "EN 1998-1 (5.8)");
@@ -179,18 +180,35 @@ internal static partial class CodeDetailing
         EuroLaps(s, m, db, h > 250, Min(b, h));
     }
 
+    /// <summary>Column shear along the depth, or along the width with the turned column. Without typed end moments the bars give them, which is the most the column can ask for.</summary>
+    private static void ColumnShear(Sheet s, Column m, string code, string way)
+    {
+        double b = m.Width, h = m.Round ? b : m.Depth, d = .8 * h, gross = m.Round ? Area(b) : b * h, legs = (m.Round ? 2 : m.LegsOnWidth) * Area(m.HoopDiameter), least = Clamp(m.LeastAxial, 0, m.Axial), end = 0; bool typed = m.TopMoment > 0 && m.BottomMoment > 0;
+        ModelWriteGuard.Require(m.TopMoment >= 0 && m.BottomMoment >= 0 && m.Shear >= 0, "Check the column moments and shear."); ModelWriteGuard.Require(typed || m.TopMoment + m.BottomMoment == 0, "Enter the moment strength at both ends, or at neither.");
+        if (code != Aci && m.Round) { s.Note("Shear", "Round columns are not covered", "EN 1992-1-1 6.2.3"); return; }
+        if (!typed) end = Range(Shape(m), LawOf(code, m, m.Round && m.Spiral, 1.25), least, m.Axial, false).High;
+        double sum = typed ? m.TopMoment + m.BottomMoment : 2 * end;
+        Sheet Rows(double ve)
+        {
+            var t = new Sheet();
+            if (code == Aci)
+            {
+                bool none = least * 1000 < gross * m.Fc / 20;
+                AciShearRows(t, "in the end zone" + way, ve, AciVn(m.Fc, b, d, legs, m.EndSpacing, m.HoopFy, least, gross, .01, none), "18.7.6.1.1, 18.7.6.2.1"); AciShearRows(t, "elsewhere" + way, ve, AciVn(m.Fc, b, d, legs, m.MiddleSpacing, m.HoopFy, least, gross, .01, false), "18.7.6.1.1, 22.5"); return t;
+            }
+            double fywd = m.HoopFy / 1.15, z = .9 * d; const string from = "EN 1998-1 (5.9), EN 1992-1-1 (6.8), (6.9)";
+            var (v, cot) = EuroVrd(m.Fc, b, z, legs, m.EndSpacing, fywd, 2.5); t.AtLeast("Shear strength in the end zone" + way, v, ve, " kN", from, 1, $" (cot θ {cot:0.##})"); var (w, cot2) = EuroVrd(m.Fc, b, z, legs, m.MiddleSpacing, fywd, 2.5); t.AtLeast("Shear strength elsewhere" + way, w, ve, " kN", from, 1, $" (cot θ {cot2:0.##})"); return t;
+        }
+        var rows = Rows(Max(m.Shear, (code == Aci ? 1 : code == Dch ? 1.3 : 1.1) * sum / (m.ClearHeight / 1000))).Rows; var low = typed ? rows : Rows(m.Shear).Rows;
+        // The beams can limit the end moments, so a shear from the column's own bars proves a pass but not a failure.
+        for (int i = 0; i < rows.Count; i++) s.Rows.Add(rows[i].Status == Fail && low[i].Status == Pass ? rows[i] with { Required = rows[i].Required + $", with {N(end)} kNm at both ends from the bars. Enter smaller end moments if the beams limit them", Status = NotChecked } : rows[i]);
+    }
+
     private static void ColumnStrength(Sheet s, Column m, string code, double clear)
     {
-        double b = m.Width, h = m.Round ? b : m.Depth, db = m.BarDiameter, d = .8 * h, gross = m.Round ? Area(b) : b * h, legs = (m.Round ? 2 : m.LegsOnWidth) * Area(m.HoopDiameter), least = Max(0, m.LeastAxial), sum = m.TopMoment + m.BottomMoment; ModelWriteGuard.Require(m.TopMoment >= 0 && m.BottomMoment >= 0 && m.Shear >= 0, "Check the column moments and shear.");
-        bool known = m.TopMoment > 0 && m.BottomMoment > 0; const string turn = "Enter the moment strengths at both ends. The check is for shear parallel to the depth: turn the column for the other direction";
+        double db = m.BarDiameter; ColumnShear(s, m, code, ""); if (!m.Round) ColumnShear(s, m.Turned(), code, ", width direction");
         if (code == Aci)
         {
-            if (!known) s.Note("Shear", turn, "18.7.6");
-            else
-            {
-                double ve = Max(m.Shear, sum / (m.ClearHeight / 1000)); bool none = least * 1000 < gross * m.Fc / 20;
-                AciShearRows(s, "in the end zone", ve, AciVn(m.Fc, b, d, legs, m.EndSpacing, m.HoopFy, least, gross, .01, none), "18.7.6.1.1, 18.7.6.2.1"); AciShearRows(s, "elsewhere", ve, AciVn(m.Fc, b, d, legs, m.MiddleSpacing, m.HoopFy, least, gross, .01, false), "18.7.6.1.1, 22.5");
-            }
             double ld = AciDevelopment(m.Fc, m.Fy, db, clear, m.Cover + m.HoopDiameter, false);
             if (1.25 * ld <= m.ClearHeight / 2) s.AtMost("Bar size for the clear height, 1.25 ℓd", 1.25 * ld, m.ClearHeight / 2, " mm", "18.7.4.3(a)"); else s.Note("Bar size for the clear height, 1.25 ℓd", $"{N(1.25 * ld)} mm is more than half of the height: use smaller bars or show Ktr of 1.2 db or more", "18.7.4.3(b)");
             AciLap(s, m, db, ld, "In the middle half of the height, with hoops as in the end zone (18.7.4.4).");
@@ -201,15 +219,7 @@ internal static partial class CodeDetailing
             }
             return;
         }
-        double fywd = m.HoopFy / 1.15;
-        if (!known) s.Note("Shear", turn, "EN 1998-1 (5.9)");
-        else if (m.Round) s.Note("Shear", "Round columns are not covered", "EN 1992-1-1 6.2.3");
-        else
-        {
-            double end = Max(m.Shear, (code == Dch ? 1.3 : 1.1) * sum / (m.ClearHeight / 1000)), z = .9 * d; string from = "EN 1998-1 (5.9), EN 1992-1-1 (6.8), (6.9)";
-            var (v, cot) = EuroVrd(m.Fc, b, z, legs, m.EndSpacing, fywd, 2.5); s.AtLeast("Shear strength in the end zone", v, end, " kN", from, 1, $" (cot θ {cot:0.##})"); var (w, cot2) = EuroVrd(m.Fc, b, z, legs, m.MiddleSpacing, fywd, 2.5); s.AtLeast("Shear strength elsewhere", w, end, " kN", from, 1, $" (cot θ {cot2:0.##})");
-        }
-        EuroLaps(s, m, db, false, Min(b, h)); if (m.LapLength > 0) s.AtLeast("One hoop leg over the lap", Area(m.HoopDiameter), m.LapSpacing * db / 50 * m.Fy / m.HoopFy, " mm²", "EN 1998-1 (5.52)", 1);
+        EuroLaps(s, m, db, false, m.Round ? m.Width : Min(m.Width, m.Depth)); if (m.LapLength > 0) s.AtLeast("One hoop leg over the lap", Area(m.HoopDiameter), m.LapSpacing * db / 50 * m.Fy / m.HoopFy, " mm²", "EN 1998-1 (5.52)", 1);
     }
 
     /// <summary>Flange width that works with the web: ACI 18.10.5.2, EN 1998-1 5.4.3.4.1(4).</summary>
@@ -244,10 +254,10 @@ internal static partial class CodeDetailing
     }
     private static void EuroWallStrength(Sheet s, Wall m, bool high, double vertical, double horizontal, double nu)
     {
-        double l = m.Length, t = m.Thickness, fcd = m.Fc / 1.5, fyd = m.Fy / 1.15, web = (m.HorizontalFy > 0 ? m.HorizontalFy : m.Fy) / 1.15, z = .8 * l, slender = m.Height / l;
+        double l = m.Length, t = m.Thickness, fcd = m.Fcd, fyd = m.Fy / 1.15, web = (m.HorizontalFy > 0 ? m.HorizontalFy : m.Fy) / 1.15, z = .8 * l, slender = m.Height / l;
         EuroLaps(s, m, m.BarDiameter, false, t);
         if (m.Shear <= 0 || m.DesignShear <= 0) { s.Note("Shear", "Enter the shear of the analysis and the design shear", high ? "EN 1998-1 5.5.2.4, 5.5.3.4" : "EN 1998-1 5.4.2.4"); return; }
-        Need((m.Td, "corner period TD")); double factor = EuroWallShear(high, slender, m.Q0, m.MomentRatio, m.T1, m.Tc, m.Td), ve = m.DesignShear;
+        Need((m.Td, "corner period TD")); double factor = EuroWallShear(high, slender, m.Q0, m.StrongRatio, m.T1, m.Tc, m.Td), ve = m.DesignShear;
         s.AtLeast("Design shear VEd", ve, factor * m.Shear, " kN", !high ? "EN 1998-1 5.4.2.4(7)" : slender <= 2 ? "EN 1998-1 (5.26)" : "EN 1998-1 (5.24), (5.25)", 1, $" ({factor:0.##} x the shear of the analysis)");
         if (!high) { var (v, cot) = EuroVrd(m.Fc, t, z, horizontal * t, 1, web, 2.5); s.AtLeast("Shear strength of the wall", v, ve, " kN", "EN 1992-1-1 (6.8), (6.9)", 1, $" (cot θ {cot:0.##}, z 0.8 lw)"); return; }
         double strut = .4 * t * z * .6 * (1 - m.Fc / 250) * fcd / 2 / 1000, least = Max(0, m.LeastAxial) * 1000, alpha = Abs(m.Moment) * 1000 / (ve * l), steel = horizontal * web * t * z / 1000;
@@ -283,7 +293,7 @@ internal static partial class CodeDetailing
             s.AtLeast("Hoop area along the beam", m.Legs * leg / (m.Spacing * inB), need, "", table, 5, " of s bc"); s.AtLeast("Hoop area across the beam", m.CrossLegs * leg / (m.Spacing * inH), need, "", table, 5, " of s bc"); s.AtMost("Hoop spacing in the joint", m.Spacing, limit, " mm", m.Confined ? "18.8.3.2" : "18.8.3.1, 18.7.5.3");
             if (m.Axial * 1000 > .3 * hc * bc * m.Fc || m.Fc > 70) s.Note("Hoop area for a heavy column", "Also Table 18.7.5.4 (c): use the column check", "18.8.3.1"); return [.. s.Rows];
         }
-        bool high = code == Dch; Materials(s, m, code); double fcd = m.Fc / 1.5, fyd = m.Fy / 1.15, fywd = m.HoopFy / 1.15, fctm = Tension(m.Fc), fctd = .7 * fctm / 1.5, nu = m.Axial * 1000 / (hc * bc * fcd), hjc = hc - 2 * (m.Cover + m.HoopDiameter) - m.ColumnBar, hjw = m.BeamDepth - 2 * (m.Cover + m.HoopDiameter) - db; ModelWriteGuard.Require(hjc > 0 && hjw > 0 && nu < 1, "Check the joint size, the cover and the column force.");
+        bool high = code == Dch; Materials(s, m, code); double fcd = m.Fcd, fyd = m.Fy / 1.15, fywd = m.HoopFy / 1.15, fctm = Tension(m.Fc), fctd = .7 * fctm / 1.5, nu = m.Axial * 1000 / (hc * bc * fcd), hjc = hc - 2 * (m.Cover + m.HoopDiameter) - m.ColumnBar, hjw = m.BeamDepth - 2 * (m.Cover + m.HoopDiameter) - db; ModelWriteGuard.Require(hjc > 0 && hjw > 0 && nu < 1, "Check the joint size, the cover and the column force.");
         // (5.50): bars through or into the joint.
         double mu = Curvature(m.Q0, m.T1, m.Tc, m.ClassB), dBeam = hjw + db + m.Cover + m.HoopDiameter - db / 2, under = bottom / (bw * dBeam), most = under + .0018 / (mu * fyd / 2e5) * fcd / fyd, bond = 7.5 * fctm / ((high ? 1.2 : 1) * fyd) * (1 + .8 * nu) / (m.Interior ? 1 + .75 * (high ? 1 : 2 / 3d) * under / most : 1);
         s.AtMost(m.Interior ? "Beam bar diameter through the joint" : "Beam bar diameter into the joint", db, bond * hc, " mm", m.Interior ? "EN 1998-1 (5.50a)" : "EN 1998-1 (5.50b)", 1, m.Interior ? "" : " (else longer beam, plates or added hoops, 5.6.2.2(3))");

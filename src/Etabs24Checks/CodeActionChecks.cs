@@ -221,7 +221,7 @@ internal static class CodeActionChecks
         // No element needed: edge ratio 18 x 490.87 / 480000 = 0.0184, above 2.8 / 420 = 0.0067, so ties at 150 mm; bars of 14 are 0.00577 and need none.
         AtWall(aci, "Boundary tie spacing", m => { m.NeutralAxis = 600; m.HoopSpacing = 150; }, m => { m.NeutralAxis = 600; m.HoopSpacing = 151; });
         must(One(CodeDetailing.Check(aci, Wall(m => { m.NeutralAxis = 600; m.BarDiameter = 14; })), "Boundary ties").Status == none, "detailing: ACI light wall ends need no ties");
-        must(One(CodeDetailing.Check(aci, Wall(m => { m.Displacement = 0; m.NeutralAxis = 0; })), "Boundary length").Status == CodeDetailing.NotChecked, "detailing: ACI boundary length stays open without c");
+        must(One(CodeDetailing.Check(aci, Wall(m => { m.Displacement = 0; m.NeutralAxis = 0; })), "Boundary length") is { Status: not CodeDetailing.NotChecked } depth && !depth.Required.Contains("Enter"), "detailing: ACI boundary length uses the neutral axis of the section when c is left blank");
 
         // EN 1998-1 beams. fcd 20, fyd 365.2, μφ 6.8: 0.0018 / (6.8 x 0.0018261) x 20 / 365.2 = 0.0079383 above ρ'. b d = 215000: ρ' = 3 x 490.87 / 215000 = 0.0068494; limit 0.0147877 = 3179 mm², 6.48 bars.
         must(CodeDetailing.Check(dcm, Beam()).All(r => r.Status != fail), "detailing: DCM beam within all limits");

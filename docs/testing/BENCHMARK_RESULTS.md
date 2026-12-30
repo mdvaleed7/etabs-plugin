@@ -487,3 +487,38 @@ Not tested live: cladding and acceleration results (they are calculated from typ
 | `--loads-live`, the 7 new or changed scenarios, one at a time | 250 of 250 |
 
 All 20 offline suite runs pass. The other four `--loads-live` scenarios and the other live checks were not run again, because their windows did not change.
+
+## 21. Bending strength, twisting, neighbours, plan shapes and roofs (30 Dec 2026)
+
+This closes most of the limits left in section 20.
+
+| Check | Printed | Plugin |
+|---|---|---|
+| ASCE 7-22 Table C26.11-3, across-wind base moment | 1.82 x 10^6 kip-ft | within 1 % |
+| Same table, base torque | 0.086 x 10^6 kip-ft | within 1 % |
+| Same table, across-wind acceleration | 2.64 milli-g | within 1 % |
+| Same table, corner accelerations | 2.77 and 3.24 milli-g | within 1 % |
+| EC2 handbook interaction chart, x/h 0.4 | N/bh 6.40, M/bh² 10.006 MPa | the same, less the concrete behind the bars (0.4 and 0.18) |
+
+The table prints a twisting acceleration of 0.0001 rad/s². That does not give its own corner values; 0.001 does, and so does the plugin. The table gives no equations, so the formulas were worked back from its results.
+
+Bending strengths of columns, round columns, beams and T walls agree within 0.4 % with a separate fibre calculation of 4000 layers. Interference zones, zn, shape coefficients, roof zones and cladding are tested at their borders and against hand sums.
+
+Live in ETABS 24.0.0 on scratch models, with the real buttons:
+
+| Test | Result |
+|---|---|
+| Roof uplift, wind from four sides, ASCE | 392.0 and 435.6 kN up; force and both moments match the base reactions |
+| Roof uplift, wind from four sides, EN | 194.5 and 280.2 kN up; the same |
+| Twisting patterns from coefficients and from a test torque | pure torque, matches the base reactions |
+| Two blocks with a gap | seen as an open plan, 324 of 468 m² |
+
+Not tested live: neighbours and plan shapes (they only change the size of forces whose writing is tested), and column, beam and wall bending (typed values).
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 1664 of 1664 |
+| `--steel-offline` | 69 of 69 |
+| `--loads-live`, the 5 changed scenarios | 303 of 303 |
+
+All 20 offline suite runs pass. The combination scenarios were not run again, because their window did not change.

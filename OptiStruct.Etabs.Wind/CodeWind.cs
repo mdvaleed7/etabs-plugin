@@ -14,7 +14,8 @@ internal static partial class CodeWind
     /// <summary>Offset is the distance from the shear centre to the centre of mass, across the wind (ASCE 7-22 27.3.5).</summary>
     internal sealed record Sway(double Frequency, double Offset = 0);
     internal sealed record Asce(double Speed, string Exposure, double Kzt = 1, double Ke = 1, double Kd = .85, double Damping = .01);
-    internal sealed record Euro(double Speed, string Terrain, double Orography = 1, double Decrement = .1);
+    /// <summary>Raised is the height zn of A.4 beside a much taller building.</summary>
+    internal sealed record Euro(double Speed, string Terrain, double Orography = 1, double Decrement = .1, double Raised = 0);
 
     internal sealed record Row(string Storey, double Level, double Area, double Width, double Q, double Pressure, double Force, double TorsionForce, double Torsion);
     internal sealed record Direction(string Name, double H, double B, double L, double Gust, Row[] Rows, string[] Basis) { internal double Shear => Rows.Sum(r => r.Force); }
@@ -45,6 +46,9 @@ internal static partial class CodeWind
         var (z0, zmin) = Terrains[w.Terrain]; double log = Log(Max(z, zmin) / z0), mean = .19 * Pow(z0 / .05, .07) * log * w.Orography * w.Speed, iv = 1 / (w.Orography * log);
         return ((1 + 7 * iv) * .5 * 1.25 * mean * mean / 1000, mean, iv);
     }
+
+    /// <summary>Peak velocity pressure for a design height, not below the one of A.4.</summary>
+    internal static double Pressure(Euro w, double z) => Peak(w, Max(z, w.Raised)).Qp;
 
     /// <summary>Straight lines between the points of a code table.</summary>
     private static double Between(double x, params (double X, double Y)[] p)
@@ -112,8 +116,9 @@ internal static partial class CodeWind
     private static Pattern Make(string name, string meaning, Direction x, Direction y, double fx, double fy, double mx, double my) =>
         new(name, meaning, [.. x.Rows.Select((r, i) => new Load(r.Storey, fx * r.Force, fy * y.Rows[i].Force, mx * r.Torsion + my * y.Rows[i].Torsion))]);
 
-    internal static Result American(IEnumerable<Storey> storeys, Asce w, Sway swayX, Sway swayY)
+    internal static Result American(IEnumerable<Storey> storeys, Asce w, Sway swayX, Sway swayY, Site? site = null)
     {
+        if (site != null) Check(site);
         ModelWriteGuard.Require(Exposures.ContainsKey(w.Exposure), "Choose exposure B, C or D."); var (s, trib, h) = Check(storeys);
         ModelWriteGuard.Require(w.Speed is >= 20 and <= 120 && w.Kzt is >= 1 and <= 10 && w.Ke is > .5 and <= 1.2 && w.Kd is >= .85 and <= 1 && w.Damping is >= .005 and <= .05,
             "Check the wind speed (20 to 120 m/s), Kzt (1 or more), Ke, Kd (0.85 to 1.0) and damping ratio (0.005 to 0.05).");
@@ -122,7 +127,7 @@ internal static partial class CodeWind
             ModelWriteGuard.Require(sway.Frequency is > .02 and < 50 && double.IsFinite(sway.Offset) && sway.Offset >= 0, $"Enter the first frequency along {name} from the analysis.");
             var g = AsceGust(w, h, b, l, sway.Frequency); double Q(double z) => .613 * Kz(w.Exposure, z) * w.Kzt * w.Ke * w.Speed * w.Speed / 1000;
             double cp = AsceLeeward(l / b), qh = Q(h);
-            double back = 1.7 * g.Iz, a = 3.4 * g.Background, r = g.Gr * g.Resonance;
+            var (k, more) = SiteFactor(site, name, b, h, .8 - cp); double back = 1.7 * g.Iz, a = 3.4 * g.Background, r = g.Gr * g.Resonance;
             double Ecc(double width)
             {
                 double eq = .15 * width; // (27.3-4) can give less than the rigid value; the larger is used
@@ -130,8 +135,8 @@ internal static partial class CodeWind
             }
             return (g.G, [$"Wind along {name}: h {h:0.##} m, B {b:0.##} m, L {l:0.##} m, L/B {l / b:0.###}",
                 g.Flexible ? $"Flexible (n1 {sway.Frequency:0.###} Hz, below 1 Hz): Gf {g.G:0.####} from 26.11.5, Iz {g.Iz:0.####}, Q {g.Background:0.####}, R {g.Resonance:0.####}, gR {g.Gr:0.###}" : $"Rigid (n1 {sway.Frequency:0.###} Hz): G 0.85, 26.11.1",
-                $"Kh {Kz(w.Exposure, h):0.####}, qh {qh:0.####} kN/m² (26.10-1); Cp windward 0.8, leeward {cp:0.###} (Figure 27.3-1); Kd {w.Kd:0.##}"],
-                (i, width) => { double q = Q(s[i].Level), p = Max(AsceMinimum, w.Kd * g.G * (.8 * q - cp * qh)); return (q, p, 1, Ecc(width)); });
+                $"Kh {Kz(w.Exposure, h):0.####}, qh {qh:0.####} kN/m² (26.10-1); Cp windward 0.8, leeward {cp:0.###} (Figure 27.3-1); Kd {w.Kd:0.##}", .. more],
+                (i, width) => { double q = Q(s[i].Level), p = k * Max(AsceMinimum, w.Kd * g.G * (.8 * q - cp * qh)); return (q, p, 1, Ecc(width)); });
         });
         Direction x = Dir("X", swayX), y = Dir("Y", swayY);
         return new(x, y,
@@ -146,30 +151,32 @@ internal static partial class CodeWind
         [
             "Strength-level loads from the basic speed of the risk category (factor 1.0 in 2.3.1, 0.6 in 2.4.1). For drift, calculate again with a service speed and another prefix.",
             "Use every case with both signs: the opposite direction is the same pattern with factor -1.",
-            "ASCE 7-22 27.1.2 sends buildings with across-wind, vortex or galloping effects to recognised literature or a wind tunnel: see the motion checks. Not covered: uplift of the whole roof, open buildings and plans that are not rectangular. Internal pressure cancels between the two walls."
+            "ASCE 7-22 27.1.2 sends buildings with across-wind, vortex or galloping effects to recognised literature or a wind tunnel: see the motion checks. Roof uplift has its own patterns. Not covered: open buildings and twisting without measured coefficients. Internal pressure cancels between the two walls."
         ]);
     }
 
-    internal static Result European(IEnumerable<Storey> storeys, Euro w, Sway swayX, Sway swayY)
+    internal static Result European(IEnumerable<Storey> storeys, Euro w, Sway swayX, Sway swayY, Site? site = null)
     {
+        if (site != null) Check(site);
         ModelWriteGuard.Require(Terrains.ContainsKey(w.Terrain), "Choose terrain category 0, I, II, III or IV."); var (s, trib, h) = Check(storeys);
         ModelWriteGuard.Require(w.Speed is >= 15 and <= 80 && w.Orography is >= 1 and <= 2 && w.Decrement is >= .02 and <= .5, "Check the 10-minute wind speed (15 to 80 m/s), the orography factor (1 or more) and the logarithmic decrement (0.02 to 0.5).");
         ModelWriteGuard.Require(h <= 200, "EN 1991-1-4 covers buildings up to 200 m.");
         Direction Dir(string name, Sway sway) => Along(name, s, trib, h, (b, d, _) =>
         {
             ModelWriteGuard.Require(sway.Frequency is > .02 and < 50, $"Enter the first frequency along {name} from the analysis.");
-            var c = EuroStructural(w, h, b, sway.Frequency); double ratio = h / d, front = EuroWindward(ratio), rear = -EuroLeeward(ratio), together = EuroCorrelation(ratio), qh = Peak(w, h).Qp;
+            if (site != null) w = w with { Raised = site.Around.Select(n => NearTall(n, h, site.Average)).DefaultIfEmpty(0).Max() };
+            var c = EuroStructural(w, h, b, sway.Frequency); double ratio = h / d, front = EuroWindward(ratio), rear = -EuroLeeward(ratio), together = EuroCorrelation(ratio), qh = Pressure(w, h); var (k, more) = SiteFactor(site, name, b, h, together * (front + rear));
             // Figure 7.4: one height up to h = b, two parts up to 2b, strips above that. The top of the loaded band decides, on the safe side.
             double Reference(double top) => h <= b ? h : top <= b ? b : h > 2 * b && top <= h - b ? top : h;
             return (c.CsCd, [$"Wind along {name}: h {h:0.##} m, b {b:0.##} m, d {d:0.##} m, h/d {ratio:0.###}",
                 $"cs cd {c.CsCd:0.####} from (6.1) and Annex B: B² {c.B2:0.####}, R² {c.R2:0.####}, kp {c.Kp:0.###}, n1 {sway.Frequency:0.###} Hz",
                 $"qp(h) {qh:0.####} kN/m²; cpe,10 windward {front:0.###}, leeward {-rear:0.###} (Table 7.1); both together x {together:0.###} (7.2.2(3))"
-                    + (ratio > 5 ? ". h/d is above 5: 7.2.2 also allows the force coefficients of 7.6, not used here" : "")],
+                    + (ratio > 5 ? ". h/d is above 5: 7.2.2 also allows the force coefficients of 7.6, not used here" : ""), .. w.Raised > 0 ? [$"Beside a much taller building: pressure at zn {w.Raised:0.#} m, A.4"] : Array.Empty<string>(), .. more],
                 (i, width) =>
                 {
-                    double qe = Peak(w, Reference(s[i].Level + (i > 0 ? s[i - 1].Height / 2 : 0))).Qp, windward = front * qe, both = windward + rear * qh, share = windward / both;
+                    double qe = Pressure(w, Reference(s[i].Level + (i > 0 ? s[i - 1].Height / 2 : 0))), windward = front * qe, both = windward + rear * qh, share = windward / both;
                     // Figure 7.1: the windward pressure falls to zero across the width, which leaves half of it with an arm of b/6.
-                    return (qe, c.CsCd * together * both, 1 - share / 2, share * width / 12);
+                    return (qe, k * c.CsCd * together * both, 1 - share / 2, share * width / 12);
                 });
         });
         Direction x = Dir("X", swayX), y = Dir("Y", swayY);
@@ -183,7 +190,7 @@ internal static partial class CodeWind
         [
             "Characteristic loads (factor 1.5 in EN 1990). The speed is the 10-minute mean vb, not a 3-second gust. Recommended values: your National Annex can change them.",
             "Use every case with both signs: the opposite direction is the same pattern with factor -1. The coefficients already cover wind up to 45° from each axis.",
-            "Not covered: twisting vibration, friction, uplift of the whole roof, and plans that are not rectangular."
+            "Roof uplift has its own patterns. Not covered: friction, and twisting without measured coefficients."
         ]);
     }
 }

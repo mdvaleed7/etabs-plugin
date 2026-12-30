@@ -43,7 +43,7 @@ internal sealed class CodeDetailingForm : Form
     private void Clear()
     {
         _rows.DataSource = null; _export.Enabled = false; if (_inputs.SelectedObject != _members[_kind.SelectedIndex]) _inputs.SelectedObject = _members[_kind.SelectedIndex]; else _inputs.Refresh();
-        _status.Text = $"{_source}. Checks the bars, shear, laps and joints from the values you enter; bending strength is separate. A check without its input stays not checked." + (_code.Text == CodeDetailing.Aci ? "" : " γC 1.5, γS 1.15 and αcc 1.0: your National Annex can change them.");
+        _status.Text = $"{_source}. Checks bars, bending, shear, laps and joints from the values you enter. Moments must include second-order effects. A check without its input stays not checked." + (_code.Text == CodeDetailing.Aci ? "" : " γC 1.5, γS 1.15 and αcc 1.0: your National Annex can change them.");
     }
 
     private void Guard(Action run)

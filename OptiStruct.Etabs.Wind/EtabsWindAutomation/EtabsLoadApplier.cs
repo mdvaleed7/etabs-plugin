@@ -25,7 +25,7 @@ public sealed class EtabsLoadApplier
             throw new InvalidOperationException("Use the same saved, unlocked model in kN_m_C units.");
     }
 
-    private void ReserveNames(IEnumerable<string> requested)
+    internal void ReserveNames(IEnumerable<string> requested)
     {
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int n = 0;
@@ -300,6 +300,46 @@ public sealed class EtabsLoadApplier
             if (!TryWriteAndVerifyUserWindTable([.. patterns.SelectMany(p => p.Loads.Where(l => l.Fx != 0 || l.Fy != 0 || l.Mz != 0)
                     .Select(l => new UserWindRow(p.Name, l.Storey, floors[l.Storey].Diaphragm, floors[l.Storey].Cx, floors[l.Storey].Cy, l.Fx, l.Fy, l.Mz)))]))
                 throw new InvalidOperationException("ETABS did not accept the diaphragm User Loads. The new patterns are empty. Delete them before trying again.");
+        }
+        catch (Exception ex) { throw new InvalidOperationException($"Check partial wind writes before retrying. {ex.Message}", ex); }
+    }
+
+    /// <summary>Flat floor objects of a storey without openings: name and corners, metres.</summary>
+    internal static (string Name, (double X, double Y)[] Corners)[] FloorsOn(cSapModel m, string storey)
+    {
+        int n = 0; string[] ids = []; double level = 0; if (m.Story.GetElevation(storey, ref level) != 0 || m.AreaObj.GetNameListOnStory(storey, ref n, ref ids) != 0) throw new InvalidOperationException($"Cannot read the floors on {storey}.");
+        var floors = new List<(string, (double, double)[])>();
+        foreach (string id in ids ?? [])
+        {
+            eAreaDesignOrientation kind = default; bool hole = false; int k = 0; string[] joints = [];
+            if (m.AreaObj.GetDesignOrientation(id, ref kind) != 0 || m.AreaObj.GetOpening(id, ref hole) != 0 || m.AreaObj.GetPoints(id, ref k, ref joints) != 0) throw new InvalidOperationException($"Cannot read area {id} on {storey}.");
+            if (kind != eAreaDesignOrientation.Floor || hole) continue; var corners = new List<(double, double)>();
+            foreach (string j in joints)
+            {
+                double x = 0, y = 0, z = 0; if (m.PointObj.GetCoordCartesian(j, ref x, ref y, ref z, "Global") != 0) throw new InvalidOperationException($"Cannot read joint {j}.");
+                if (Math.Abs(z - level) > .05) throw new InvalidOperationException($"Area {id} on {storey} is not flat. Nothing was written."); corners.Add((x, y));
+            }
+            floors.Add((id, [.. corners]));
+        }
+        return [.. floors];
+    }
+
+    /// <summary>Writes roof pressures as uniform loads along global Z, one value for each floor object, and reads them back. Positive is upwards.</summary>
+    internal void ApplyRoofLoads(string file, (string Name, (string Area, double Up)[] Loads)[] patterns)
+    {
+        CheckTarget(file); if (patterns.Length == 0 || patterns.Any(p => p.Loads.Length == 0 || p.Loads.Any(l => !double.IsFinite(l.Up)))) throw new InvalidOperationException("No roof loads."); ReserveNames(patterns.Select(p => p.Name));
+        try
+        {
+            foreach (var p in patterns)
+            {
+                CheckTarget(file); CreateWindCase(p.Name);
+                foreach (var (area, up) in p.Loads)
+                {
+                    EtabsApi.Check(_sapModel.AreaObj.SetLoadUniform(area, p.Name, up, 6, true, "Global", eItemType.Objects), $"Roof load on {area}");
+                    int n = 0; string[] names = [], pats = [], systems = []; int[] dirs = []; double[] values = []; EtabsApi.Check(_sapModel.AreaObj.GetLoadUniform(area, ref n, ref names, ref pats, ref systems, ref dirs, ref values, eItemType.Objects), $"Read roof load on {area}");
+                    if (Enumerable.Range(0, n).Count(i => pats[i] == p.Name && dirs[i] == 6 && Math.Abs(values[i] - up) < 1e-6) != 1) throw new InvalidOperationException($"The roof load on {area} was not read back.");
+                }
+            }
         }
         catch (Exception ex) { throw new InvalidOperationException($"Check partial wind writes before retrying. {ex.Message}", ex); }
     }

@@ -14,16 +14,18 @@ internal sealed class CodeWindForm : Form
     private readonly FlowLayoutPanel _controls = new() { AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(0, 4, 0, 4) };
     private readonly FlowLayoutPanel _bottom = new() { AutoSize = true, Dock = DockStyle.Bottom, Padding = new Padding(0, 6, 0, 2) };
     private readonly Label _status = new() { Dock = DockStyle.Bottom, Height = 34, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft, Text = "1. Read the storeys   2. Check the inputs and calculate   3. Review and apply" };
-    private readonly DataGridView _storeys = Grid(false), _rows = Grid(true), _loads = Grid(true), _motion = Grid(true), _cladding = Grid(true);
+    private readonly DataGridView _storeys = Grid(false), _rows = Grid(true), _loads = Grid(true), _motion = Grid(true), _cladding = Grid(true), _roofs = Grid(true), _around = Grid(false), _data = Grid(false);
     private readonly TextBox _basis = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BackColor = Color.White };
-    private readonly ComboBox _code = List(110, Asce, Euro), _exposure = List(60, CodeWind.ExposureNames), _terrain = List(60, CodeWind.TerrainNames), _enclosure = List(120, CodeWind.Enclosed, CodeWind.Partly);
-    private readonly NumericUpDown _ground, _speed, _vb, _kzt, _ke, _kd, _beta, _co, _delta, _fx, _fy, _ex, _ey, _service, _density, _mode, _calm, _limit, _panel, _parapet;
-    private readonly CheckBox _across = new() { Text = "Across-wind estimate", AutoSize = true, Margin = new(7, 5, 1, 0) };
+    private readonly ComboBox _code = List(110, Asce, Euro), _exposure = List(60, CodeWind.ExposureNames), _terrain = List(60, CodeWind.TerrainNames), _enclosure = List(120, CodeWind.Enclosed, CodeWind.Partly), _shape = List(120, CodeWind.ShapeNames);
+    private readonly NumericUpDown _ground, _speed, _vb, _kzt, _ke, _kd, _beta, _co, _delta, _fx, _fy, _ex, _ey, _service, _density, _mode, _calm, _limit, _panel, _parapet, _average, _spin, _gyration;
+    private readonly CheckBox _across = new() { Text = "Across-wind estimate", AutoSize = true, Margin = new(7, 5, 1, 0) }, _uplift = new() { Text = "Roof uplift patterns", AutoSize = true, Margin = new(7, 5, 1, 0) };
     private readonly TextBox _prefix = new() { Text = "W50_", Width = 80 };
     private readonly Button _apply = Action("Apply wind patterns to ETABS…"), _export = Action("Export…");
     private readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     private string? _file;
     private CodeWind.Result? _result;
+    private double _filled;
+    private (string Name, CodeWind.Direction Wind, int Sign, CodeWind.Patch[] Zones)[] _roof = [];
 
     private static DataGridView Grid(bool readOnly) => new()
     {
@@ -40,11 +42,15 @@ internal sealed class CodeWindForm : Form
         foreach (string h in new[] { "Storey", "Level above ground m", "Storey height m", "Width X m", "Width Y m" }) _storeys.Columns.Add(h, h);
         for (int i = 0; i < 3; i++) _storeys.Columns[i].ReadOnly = true; // levels come from the model; widths can include the facade
 
+        foreach (string h in new[] { "X from our centre m", "Y from our centre m", "Height m", "Larger plan size m" }) _around.Columns.Add(h, h); _around.AllowUserToAddRows = _around.AllowUserToDeleteRows = true;
+        foreach (string h in new[] { "Component", "σCM", "CM(f) design", "CM(f) service", "or test moment kNm", "or test peak milli-g" }) _data.Columns.Add(h, h); _data.Columns[0].ReadOnly = true;
+        foreach (string r in new[] { "Wind X, across", "Wind X, twisting", "Wind Y, across", "Wind Y, twisting" }) _data.Rows.Add(r);
+
         Control Field(string label, Control c, string only = "")
         {
             var l = new Label { Text = label, AutoSize = true, Margin = new(7, 7, 1, 0) };
-            _controls.Controls.AddRange([l, c]); c.TextChanged += (_, _) => Clear();
-            if (only != "") { void Show() => l.Visible = c.Visible = _code.Text == only; _code.SelectedIndexChanged += (_, _) => Show(); Show(); }
+            var pair = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new(0) }; pair.Controls.AddRange([l, c]); _controls.Controls.Add(pair); c.TextChanged += (_, _) => Clear();
+            if (only != "") { void Show() => pair.Visible = _code.Text == only; _code.SelectedIndexChanged += (_, _) => Show(); Show(); }
             return c;
         }
         NumericUpDown Number(string label, decimal value, decimal min, decimal max, int places, string only = "")
@@ -63,9 +69,10 @@ internal sealed class CodeWindForm : Form
         _service = Number("Service speed for comfort m/s", 0, 0, 80, 2); _density = Number("Building density kg/m³", 0, 0, 800, 0); _mode = Number("Mode shape exponent", 1, .5m, 2.5m, 2);
         _calm = Number("Damping for comfort", .01m, .003m, .05m, 3); _limit = Number("Acceleration limit milli-g", 0, 0, 100, 1);
         _panel = Number("Cladding panel area m²", 2, .1m, 1000, 2); _parapet = Number("Parapet m", 0, 0, 10, 2); Field("Enclosure", _enclosure, Asce);
-        _controls.Controls.Add(_across); _across.CheckedChanged += (_, _) => Clear();
+        Field("Plan shape", _shape); _average = Number("Average height around m", 0, 0, 500, 1, Euro); _spin = Number("Twisting frequency Hz", 0, 0, 50, 4); _gyration = Number("Radius of gyration m", 0, 0, 200, 2);
+        foreach (var box in new[] { _across, _uplift }) { _controls.Controls.Add(box); box.CheckedChanged += (_, _) => Clear(); }
         Field("Pattern prefix", _prefix);
-        _storeys.CellValueChanged += (_, _) => Clear(); _code.SelectedIndexChanged += (_, _) => Clear();
+        foreach (var g in new[] { _storeys, _around, _data }) g.CellValueChanged += (_, _) => Clear(); _around.RowsRemoved += (_, _) => Clear(); _code.SelectedIndexChanged += (_, _) => Clear();
 
         var read = Action("Read storeys from ETABS"); read.Enabled = true; read.Click += (_, _) => Guard(ReadModel);
         var calculate = Action("Calculate"); calculate.Enabled = true; calculate.Click += (_, _) => Guard(Calculate);
@@ -73,7 +80,7 @@ internal sealed class CodeWindForm : Form
         _apply.Click += (_, _) => Guard(Apply); _export.Click += (_, _) => { if (((_tabs.SelectedTab?.Controls[0] as DataGridView)?.DataSource ?? _loads.DataSource) is DataTable t) ScheduleExport.Save(this, t); };
         _bottom.Controls.AddRange([read, calculate, _apply, _export, close]);
 
-        foreach (var (title, c) in new (string, Control)[] { ("Pressures", _rows), ("Loads for ETABS", _loads), ("Motion and across-wind", _motion), ("Cladding", _cladding), ("Basis and limits", _basis) }) { var page = new TabPage(title); page.Controls.Add(c); _tabs.TabPages.Add(page); }
+        foreach (var (title, c) in new (string, Control)[] { ("Pressures", _rows), ("Loads for ETABS", _loads), ("Motion and across-wind", _motion), ("Cladding", _cladding), ("Roof uplift", _roofs), ("Neighbours", _around), ("Wind tunnel data", _data), ("Basis and limits", _basis) }) { var page = new TabPage(title); page.Controls.Add(c); _tabs.TabPages.Add(page); }
         var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, Size = new(1010, 460), SplitterDistance = 180 };
         split.Panel1.Controls.Add(_storeys); split.Panel2.Controls.Add(_tabs);
         Controls.AddRange([split, _controls, _status, _bottom]);
@@ -82,18 +89,18 @@ internal sealed class CodeWindForm : Form
 
     private void Clear()
     {
-        _result = null; _apply.Enabled = _export.Enabled = false; _rows.DataSource = _loads.DataSource = _motion.DataSource = _cladding.DataSource = null; _basis.Clear();
+        _result = null; _apply.Enabled = _export.Enabled = false; _rows.DataSource = _loads.DataSource = _motion.DataSource = _cladding.DataSource = _roofs.DataSource = null; _roof = []; _basis.Clear();
     }
 
     private void Guard(Action run)
     {
-        try { ModelWriteGuard.Require(_storeys.EndEdit(), "Finish editing the current cell."); run(); }
+        try { ModelWriteGuard.Require(_storeys.EndEdit() && _around.EndEdit() && _data.EndEdit(), "Finish editing the current cell."); run(); }
         catch (Exception ex) { _status.Text = ex.Message; MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
     private void ReadModel()
     {
-        Clear(); _file = null; _storeys.Rows.Clear();
+        Clear(); _file = null; _filled = 0; _storeys.Rows.Clear();
         string file = _model.GetModelFilename(true);
         ModelWriteGuard.Require(_model.GetPresentUnits() == eUnits.kN_m_C, "Set the ETABS units to kN, m, C first.");
         double ground = (double)_ground.Value;
@@ -102,14 +109,26 @@ internal sealed class CodeWindForm : Form
             double level = Math.Round(s.HeightAboveGroundM - ground, 4);
             _storeys.Rows.Add(s.Name, level, Math.Round(Math.Min(s.StoryHeightM, level), 4), Math.Round(s.WidthXM, 3), Math.Round(s.WidthYM, 3));
         }
+        // How much of its own rectangle the roof and a middle floor fill: a guard against plans that are not rectangles.
+        string plan = ""; int count = _storeys.Rows.Count;
+        try { _filled = new[] { 0, count / 2 }.Where(i => i < count).Distinct().Select(i => Filled(_storeys.Rows[i].Cells[0].Value!.ToString()!)).Where(v => v > 0).DefaultIfEmpty(0).Min(); } catch (InvalidOperationException ex) { plan = " Plan shape not read: " + ex.Message; }
+        if (_filled is > 0 and < .95) plan = $" The floors fill {_filled * 100:0} % of their rectangle: choose the plan shape.";
         string note = "Enter the first frequencies.";
         if (_model.GetModelIsLocked() && DirectionSweep.SelectedModalCases(_model) is { Length: 1 } modal)
         {
             var (tx, ty, _) = SeismicReviewEngine.Fundamental(TallSetupNativeAudit.SeismicModes(_model, modal[0]));
             if (tx is > .02 && ty is > .02) { _fx.Value = (decimal)Math.Round(1 / tx.Value, 4); _fy.Value = (decimal)Math.Round(1 / ty.Value, 4); note = $"Frequencies read from {modal[0]}."; }
         }
-        _file = file; _status.Text = $"Read {_storeys.Rows.Count} storeys. Widths are between the outer joints: add the facade. {note}";
+        _file = file; _status.Text = $"Read {_storeys.Rows.Count} storeys. Widths are between the outer joints: add the facade. {note}{plan}";
     }
+
+    private double Filled(string storey)
+    {
+        var floors = EtabsLoadApplier.FloorsOn(_model, storey); if (floors.Length == 0) return 0; var all = floors.SelectMany(f => f.Corners).ToArray();
+        return floors.Sum(f => CodeWind.PlanArea(f.Corners)) / ((all.Max(c => c.X) - all.Min(c => c.X)) * (all.Max(c => c.Y) - all.Min(c => c.Y)));
+    }
+
+    private static double Entry(DataGridView g, DataGridViewRow r, int i, bool blank) => r.Cells[i].Value?.ToString()?.Trim() is not { Length: > 0 } t ? blank ? 0 : throw new ArgumentException($"Enter {g.Columns[i].HeaderText}.") : double.TryParse(t, NumberStyles.Float, CultureInfo.CurrentCulture, out double v) && double.IsFinite(v) ? v : throw new ArgumentException($"Check {g.Columns[i].HeaderText}.");
 
     private void Calculate()
     {
@@ -119,11 +138,25 @@ internal sealed class CodeWindForm : Form
         CodeWind.Sway x = new((double)_fx.Value, (double)_ex.Value), y = new((double)_fy.Value, (double)_ey.Value);
         CodeWind.Asce? us = _code.Text == Asce ? new((double)_speed.Value, _exposure.Text, (double)_kzt.Value, (double)_ke.Value, (double)_kd.Value, (double)_beta.Value) : null;
         CodeWind.Euro? eu = us == null ? new((double)_vb.Value, _terrain.Text, (double)_co.Value, (double)_delta.Value) : null;
-        var result = us != null ? CodeWind.American(storeys, us, x, y) : CodeWind.European(storeys, eu!, x, y);
-        var (extra, findings) = CodeWind.Motion(result, us, eu, x, y, new(_across.Checked, (double)_service.Value, (double)_density.Value, (double)_mode.Value, (double)_calm.Value, (double)_limit.Value));
+        var site = new CodeWind.Site([.. _around.Rows.Cast<DataGridViewRow>().Where(r => !r.IsNewRow).Select(r => new CodeWind.Neighbour(Entry(_around, r, 0, false), Entry(_around, r, 1, false), Entry(_around, r, 2, false), Entry(_around, r, 3, false)))], _shape.Text, (double)_average.Value);
+        CodeWind.Measured Data(int i) { double V(int c) => Entry(_data, _data.Rows[i], c, true) is >= 0 and var v ? v : throw new ArgumentException("The wind tunnel data must be positive."); return new(V(1), V(2), V(3), V(4), V(5)); }
+        var data = new CodeWind.Tunnel(Data(0), Data(1), Data(2), Data(3), (double)_spin.Value, (double)_gyration.Value);
+        var result = us != null ? CodeWind.American(storeys, us, x, y, site) : CodeWind.European(storeys, eu!, x, y, site);
+        if (eu != null) eu = eu with { Raised = site.Around.Select(n => CodeWind.NearTall(n, result.X.H, site.Average)).DefaultIfEmpty(0).Max() };
+        var (extra, findings) = CodeWind.Motion(result, us, eu, x, y, new(_across.Checked, (double)_service.Value, (double)_density.Value, (double)_mode.Value, (double)_calm.Value, (double)_limit.Value, data), site); findings = [.. CodeWind.Surroundings(result, site, eu, _filled), .. findings];
         var panels = us != null ? CodeWind.AmericanCladding(result, us, (double)_panel.Value, (double)_parapet.Value, _enclosure.Text) : CodeWind.EuropeanCladding(result, eu!, (double)_panel.Value, (double)_parapet.Value);
-        result = result with { Patterns = [.. result.Patterns, .. extra], Notes = [.. result.Notes, .. extra.Length == 0 ? [] : new[] { "Patterns starting with A or V are across-wind forces. Combine each one, with both signs, with the full along-wind pattern of the same wind direction." },
-            "Cladding pressures are for panels and their fixings, not for the frame." + (us != null && result.X.H <= 18.3 ? " Roof cladding of buildings up to 18.3 m (Figure 30.3-2) is not covered." : "")] };
+        result = result with { Patterns = [.. result.Patterns, .. extra], Notes = [.. result.Notes, .. extra.Length == 0 ? [] : new[] { "Patterns starting with A or V are across-wind forces and those starting with T are twisting. Combine them, with both signs, with the full along-wind pattern of the same wind direction, or with the factors of a wind tunnel report." },
+            "Cladding pressures are for panels and their fixings, not for the frame.", .. _uplift.Checked ? new[] { "Patterns starting with R are the roof pressure for wind towards +X (RXP), -X (RXN), +Y (RYP) and -Y (RYN), with the internal pressure. Do not reverse their sign. Use each with the wall pattern of the same wind, so not as an ordinary wind case in the combination window, which takes both signs." } : []] };
+        if (_uplift.Checked)
+        {
+            double lengthX = storeys[0].WidthX, lengthY = storeys[0].WidthY;
+            foreach (var (d, along, wide, name) in new[] { (result.X, lengthX, lengthY, "RX"), (result.Y, lengthY, lengthX, "RY") })
+            {
+                var zones = us != null ? CodeWind.AmericanRoof(d, us, along, wide, _enclosure.Text) : CodeWind.EuropeanRoof(d, eu!, along, wide, (double)_parapet.Value); _roof = [.. _roof, (name + "P", d, 1, zones), (name + "N", d, -1, zones)];
+            }
+            var roofs = new DataTable(_code.Text + " roof uplift"); foreach (string h in new[] { "Wind", "Zone", "From windward edge m", "To m", "Across, from m", "To m ", "Net kN/m² (up is negative)", "Force kN" }) roofs.Columns.Add(h);
+            foreach (var r in _roof.Where(r => r.Sign > 0)) foreach (var z in r.Zones) roofs.Rows.Add("along " + r.Wind.Name, z.Zone, $"{z.From:0.##}", $"{z.To:0.##}", $"{z.Left:0.##}", $"{z.Right:0.##}", $"{z.Net:0.###}", $"{z.Net * (z.To - z.From) * (z.Right - z.Left):0.#}"); _roofs.DataSource = roofs;
+        }
         var motion = new DataTable(_code.Text + " motion and across-wind"); foreach (string h in new[] { "Wind", "Check", "Required", "Provided", "Status", "Basis" }) motion.Columns.Add(h);
         foreach (var f in findings) motion.Rows.Add(f.Wind, f.Check, f.Required, f.Provided, f.Status, f.Basis);
         var cladding = new DataTable(_code.Text + " cladding pressures"); foreach (string h in new[] { "Zone", "Where", "Level m", "Pressure kN/m²", "Suction kN/m²", "Basis" }) cladding.Columns.Add(h);
@@ -144,11 +177,26 @@ internal sealed class CodeWindForm : Form
     {
         ModelWriteGuard.Require(_result != null && _file != null, "Calculate first."); string prefix = _prefix.Text.Trim();
         ModelWriteGuard.Require(prefix.Length is > 0 and <= 20 && prefix.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'), "Use 1 to 20 letters, digits, underscores or hyphens for the prefix.");
-        if (MessageBox.Show(this, $"Create {_result!.Patterns.Length} wind patterns and linear cases in {_file}?\r\nThe forces act at the middle of each floor's plan, on its diaphragm, and are read back. Save a backup first.",
+        var roof = RoofLoads(prefix); var applier = new EtabsLoadApplier(_model, new StringBuilder()); applier.ReserveNames(_result!.Patterns.Select(p => prefix + p.Name).Concat(roof.Select(r => r.Name)));
+        if (MessageBox.Show(this, $"Create {_result!.Patterns.Length + roof.Length} wind patterns and linear cases in {_file}?\r\nThe forces act at the middle of each floor's plan, on its diaphragm{(roof.Length > 0 ? ", and the roof pressures on the roof slabs" : "")}. All are read back. Save a backup first.",
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         _apply.Enabled = false; var log = new StringBuilder(); var levels = _result.X.Rows.ToDictionary(r => r.Storey, r => r.Level);
         new EtabsLoadApplier(_model, log).ApplyStoreyLoads(_file!, (double)_ground.Value, [.. _result.Patterns.Select(p => (prefix + p.Name, p.Loads.Select(l => (l.Storey, levels[l.Storey], l.Fx, l.Fy, l.Mz)).ToArray()))]);
-        _status.Text = $"{_result.Patterns.Length} wind patterns written and read back. Use them with both signs in the combinations.";
+        if (roof.Length > 0) new EtabsLoadApplier(_model, log).ApplyRoofLoads(_file!, roof);
+        _status.Text = $"{_result.Patterns.Length + roof.Length} wind patterns written and read back. Use them with both signs in the combinations{(roof.Length > 0 ? ", except the roof patterns (R), which keep their sign" : "")}.";
         MessageBox.Show(this, _status.Text, Text);
+    }
+
+    /// <summary>One upward value for each roof slab, averaged over the zones it covers.</summary>
+    private (string Name, (string Area, double Up)[] Loads)[] RoofLoads(string prefix)
+    {
+        if (_roof.Length == 0) return []; string storey = _result!.X.Rows[0].Storey; var floors = EtabsLoadApplier.FloorsOn(_model, storey); ModelWriteGuard.Require(floors.Length > 0, $"{storey} has no slabs for the roof pressure. Nothing was written.");
+        var all = floors.SelectMany(f => f.Corners).ToArray(); double x0 = all.Min(c => c.X), x1 = all.Max(c => c.X), y0 = all.Min(c => c.Y), y1 = all.Max(c => c.Y), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        ModelWriteGuard.Require(floors.Sum(f => CodeWind.PlanArea(f.Corners)) <= 1.02 * (x1 - x0) * (y1 - y0), $"Slabs overlap on {storey}. Nothing was written.");
+        return [.. _roof.Select(r =>
+        {
+            bool x = r.Wind.Name == "X"; double length = r.Zones.Max(z => z.To);
+            return (prefix + r.Name, floors.Select(f => (f.Name, -CodeWind.OnPanel([.. f.Corners.Select(c => (length / 2 + r.Sign * (x ? c.X - cx : c.Y - cy), x ? c.Y - cy : c.X - cx))], r.Zones).Mean)).ToArray());
+        })];
     }
 }

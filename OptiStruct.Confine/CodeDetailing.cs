@@ -6,7 +6,7 @@ namespace CSiNET8PluginExample1;
 /// <summary>
 /// Reinforcement detailing of earthquake-resisting beams, columns and walls: ACI 318M-25 chapter 18 (special systems) and
 /// EN 1998-1:2004 section 5 with the minimum steel of EN 1992-1-1:2004 (read from a printed handbook, not from the standard).
-/// Shear, laps, joints, coupling beams and flanges are in CodeDetailingStrength.cs. Bending strength is not checked here.
+/// Shear, laps, joints, coupling beams and flanges are in CodeDetailingStrength.cs. Bending strength is in CodeDetailingBending.cs.
 /// </summary>
 internal static partial class CodeDetailing
 {
@@ -89,9 +89,9 @@ internal static partial class CodeDetailing
         [Category("5 Forces"), DisplayName("Moment kNm")] public double Moment { get; set; }
         [Category("5 Forces"), DisplayName("Shear with the same moment kN")] public double Shear { get; set; }
         [Category("5 Forces"), DisplayName("Design shear Ve kN"), Description("ACI: shear with overstrength and dynamic amplification, 18.10.3.")] public double DesignShear { get; set; }
-        [Category("5 Forces"), DisplayName("Neutral axis depth c mm"), Description("ACI: largest c for the factored axial force and nominal moment strength.")] public double NeutralAxis { get; set; }
+        [Category("5 Forces"), DisplayName("Neutral axis depth c mm"), Description("ACI: largest c for the factored axial force and nominal moment strength. 0: worked out from the bars.")] public double NeutralAxis { get; set; }
         [Category("5 Forces"), DisplayName("Design displacement at top mm")] public double Displacement { get; set; }
-        [Category("6 Eurocode"), DisplayName("MEd / MRd at the base")] public double MomentRatio { get; set; }
+        [Category("6 Eurocode"), DisplayName("MEd / MRd at the base"), Description("0: worked out from the moment and the bars.")] public double MomentRatio { get; set; }
     }
 
     private static double Area(double d) => PI * d * d / 4;
@@ -144,7 +144,7 @@ internal static partial class CodeDetailing
         if (code != Aci)
         {
             Need((m.Q0, "behaviour factor q0"), (m.T1, "first period"), (m.Tc, "corner period TC"));
-            ModelWriteGuard.Require(m.Q0 is >= 1.5 and <= 8 && m.Fc is >= 12 and <= 90, "Check q0 (1.5 to 8) and fck (12 to 90 MPa).");
+            ModelWriteGuard.Require(m.Q0 is >= 1.5 and <= 8 && m.Fc is >= 12 and <= 90 && m.Acc is >= .8 and <= 1, "Check q0 (1.5 to 8), fck (12 to 90 MPa) and αcc (0.8 to 1).");
         }
         else ModelWriteGuard.Require(m.Fc >= 21, "Special systems need f'c of 21 MPa or more (19.2.1).");
     }
@@ -178,10 +178,10 @@ internal static partial class CodeDetailing
             s.AtMost("Hoop spacing in the end zone", m.EndSpacing, Min(Min(d / 4, 150), k * db), " mm", "18.6.4.4");
             s.AtMost("Distance between held bars", Gaps(Max(m.TopBars, m.BottomBars), m.HoopLegs, pitch).Max(), 350, " mm", "18.6.4.2");
             s.AtMost("Stirrup spacing elsewhere", m.MiddleSpacing, d / 2, " mm", "18.6.4.5");
-            BeamStrength(s, m, code, d, pitch);
+            BeamBending(s, m, code); BeamStrength(s, m, code, d, pitch);
             return [.. s.Rows];
         }
-        double fyd = m.Fy / 1.15, fcd = m.Fc / 1.5, mu = Curvature(m.Q0, m.T1, m.Tc, m.ClassB), fctm = Tension(m.Fc), rho = top / (b * d), under = bottom / (b * d); bool high = code == Dch; Materials(s, m, code);
+        double fyd = m.Fy / 1.15, fcd = m.Fcd, mu = Curvature(m.Q0, m.T1, m.Tc, m.ClassB), fctm = Tension(m.Fc), rho = top / (b * d), under = bottom / (b * d); bool high = code == Dch; Materials(s, m, code);
         s.AtLeast("Bottom steel at the support", bottom, .5 * top, " mm²", "EN 1998-1 5.4.3.1.2(4)", 0, " (half of the top)");
         double most = under + .0018 / (mu * fyd / 2e5) * fcd / fyd;
         s.AtMost("Top steel ratio at the support", rho, most, "", $"EN 1998-1 (5.11), μφ {mu:0.##}", 5);
@@ -196,7 +196,7 @@ internal static partial class CodeDetailing
         s.AtLeast("Hoop diameter", m.HoopDiameter, 6, " mm", "EN 1998-1 5.4.3.1.2(6)P a");
         s.AtMost("First hoop", m.FirstHoop, 50, " mm", "EN 1998-1 5.4.3.1.2(6)P c");
         s.AtMost("Hoop spacing in the end zone", m.EndSpacing, new[] { h / 4, 24 * m.HoopDiameter, high ? 175 : 225, (high ? 6 : 8) * db }.Min(), " mm", high ? "EN 1998-1 (5.29)" : "EN 1998-1 (5.13)");
-        BeamStrength(s, m, code, d, pitch);
+        BeamBending(s, m, code); BeamStrength(s, m, code, d, pitch);
         return [.. s.Rows];
     }
 
@@ -239,11 +239,11 @@ internal static partial class CodeDetailing
                 s.AtLeast("Hoop area, legs parallel to the width", m.LegsOnDepth * leg / (m.EndSpacing * hc), need, "", from, 5, " of s bc");
             }
             s.AtMost("Hoop spacing elsewhere", m.MiddleSpacing, Min(150, k * db), " mm", "18.7.5.5");
-            ColumnStrength(s, m, code, clear);
+            ColumnBending(s, m, code); ColumnStrength(s, m, code, clear);
             return [.. s.Rows];
         }
         bool high = code == Dch; Materials(s, m, code);
-        double fcd = m.Fc / 1.5, fyd = m.Fy / 1.15, hoop = m.HoopFy / 1.15, nu = n / fcd, bo = b - 2 * m.Cover - dh, ho = h - 2 * m.Cover - dh, small = Min(bo, ho);
+        double fcd = m.Fcd, fyd = m.Fy / 1.15, hoop = m.HoopFy / 1.15, nu = n / fcd, bo = b - 2 * m.Cover - dh, ho = h - 2 * m.Cover - dh, small = Min(bo, ho);
         s.AtMost("Axial force ratio νd", nu, high ? .55 : .65, "", high ? "EN 1998-1 5.5.3.2.1(3)P" : "EN 1998-1 5.4.3.2.1(3)P", 3);
         s.Add("Steel ratio", ratio is >= .01 and <= .04, "0.01 to 0.04", N(ratio, 4), "EN 1998-1 5.4.3.2.2(1)P");
         s.AtLeast("Least steel for the axial force", bars * Area(db), Max(.1 * m.Axial * 1000 / fyd, .002 * gross), " mm²", "EN 1992-1-1 9.5.2(2)");
@@ -264,7 +264,7 @@ internal static partial class CodeDetailing
         else s.Note("Confinement α ωwd", "Only at the column base for DCM", "EN 1998-1 5.4.3.2.2(6)P", NotNeeded);
         s.AtMost("Hoop spacing elsewhere", m.MiddleSpacing, new[] { 20 * db, least, 400 }.Min(), " mm", "EN 1992-1-1 9.5.3(3)", 0, " (0.6 of this at laps)");
         if (high) s.Note("Two lowest storeys", $"Carry the end zone hoops on for {N(critical / 2)} mm more.", "EN 1998-1 5.5.3.2.2(13)P");
-        ColumnStrength(s, m, code, clear);
+        ColumnBending(s, m, code); ColumnStrength(s, m, code, clear);
         return [.. s.Rows];
     }
 
@@ -286,6 +286,10 @@ internal static partial class CodeDetailing
         // One end of the boundary is the wall end; the other end is its last hoop leg.
         double[] along = Gaps(m.BarsAlong, m.LegsAcross, Pitch(lbe, m.Cover, dh, db, m.BarsAlong, "boundary length")), across = Gaps(m.BarsAcross, m.LegsAlong, Pitch(t, m.Cover, dh, db, m.BarsAcross, "thickness"));
         double hx = Max(along.Max(), across.Max()), edge = (2 * (m.BarsAlong + m.BarsAcross) - 4) * Area(db) / (lbe * t);
+        var strength = WallBending(s, m, code);
+        // Left blank: the neutral axis at nominal strength, or MEd / MRd, from the section itself.
+        m = m.Copy(); if (code == Aci && m.NeutralAxis == 0 && Axis(Shape(m), LawOf(code, m), m.Axial) is var depth && depth < m.Length) m.NeutralAxis = depth; m.StrongRatio = m.MomentRatio;
+        if (code != Aci && m.MomentRatio <= 0) { if (strength.Low <= 0) return [.. s.Rows]; Need((Abs(m.Moment), "moment")); m.MomentRatio = Abs(m.Moment) / strength.Low; m.StrongRatio = Abs(m.Moment) / strength.High; }
         if (code == Aci) { AciWall(s, m, vertical, horizontal, hx, edge, leg); AciWallStrength(s, m, vertical, horizontal, Min(Pitch(lbe, m.Cover, dh, db, m.BarsAlong, "boundary length"), Pitch(t, m.Cover, dh, db, m.BarsAcross, "thickness")) - db); } else EuroWall(s, m, code == Dch, vertical, horizontal, along, across, edge, leg);
         return [.. s.Rows];
     }
@@ -327,7 +331,7 @@ internal static partial class CodeDetailing
         if (flange > t)
         {
             s.AtLeast("Boundary carried into the web", lbe - m.FlangeThickness, 300, " mm", "18.10.6.4(d)");
-            s.Note("Hoops in the flange", $"Confine {N(flange)} mm of the flange. The hoop rows below are for the web part: check the flange part as a boundary of its own", "18.10.5.2, 18.10.6.4(d)");
+            FlangeHoops(s, m, Aci, flange, 0);
         }
         if (slender >= 2 && c > 0 && c / l >= .375) s.AtLeast("Thickness with a deep compression zone", t, 300, " mm", "18.10.6.4(c)");
         if (byDisplacement)
@@ -349,8 +353,8 @@ internal static partial class CodeDetailing
     private static void EuroWall(Sheet s, Wall m, bool high, double vertical, double horizontal, double[] along, double[] across, double edge, double leg)
     {
         Materials(s, m, high ? Dch : Dcm); Need((m.Storeys, "storeys above critical section"), (m.MomentRatio, "MEd / MRd"));
-        ModelWriteGuard.Require(m.MomentRatio <= 1, "MEd / MRd is above 1: the wall is not strong enough.");
-        double l = m.Length, t = m.Thickness, db = m.BarDiameter, dh = m.HoopDiameter, lbe = m.BoundaryLength, fcd = m.Fc / 1.5, fyd = m.Fy / 1.15, hoop = m.HoopFy / 1.15, nu = m.Axial * 1000 / (l * t * fcd), web = Max(150, m.StoreyHeight / 20);
+        if (m.MomentRatio > 1 && s.Rows.Any(r => r.Status == Fail)) return; ModelWriteGuard.Require(m.MomentRatio <= 1, "MEd / MRd is above 1: the wall is not strong enough.");
+        double l = m.Length, t = m.Thickness, db = m.BarDiameter, dh = m.HoopDiameter, lbe = m.BoundaryLength, fcd = m.Fcd, fyd = m.Fy / 1.15, hoop = m.HoopFy / 1.15, nu = m.Axial * 1000 / (l * t * fcd), web = Max(150, m.StoreyHeight / 20);
         s.AtMost("Axial force ratio νd", nu, high ? .35 : .4, "", high ? "EN 1998-1 5.5.3.4.1(2)" : "EN 1998-1 5.4.3.4.1(2)", 3);
         s.AtLeast("Web thickness", t, web, " mm", "EN 1998-1 (5.7)");
         s.Add("Web vertical ratio", vertical is >= .002 and <= .04, "0.002 to 0.04", N(vertical, 5), high ? "EN 1998-1 5.5.3.4.5(13)P" : "EN 1992-1-1 9.6.2(1)");
@@ -374,7 +378,8 @@ internal static partial class CodeDetailing
         {
             if (!high && m.FlangeThickness >= m.StoreyHeight / 15 && m.FlangeWidth >= m.StoreyHeight / 5) { s.Note("Confined boundary element", "Not needed at this wide flange. The ends of the flange can still need one for bending out of plane", "EN 1998-1 5.4.3.4.2(7)", NotNeeded); return; }
             double core = flange - 2 * m.Cover - dh, force = m.Axial * 1000 / (l * flange * fcd) + vertical * t * l * fyd / (l * flange * fcd), deepest = force * l * flange / core, curve = Max(1, Curvature(m.Q0 * m.MomentRatio, m.T1, m.Tc, m.ClassB));
-            s.Note("Confined flange", deepest <= m.FlangeThickness - m.Cover ? $"Neutral axis {N(deepest)} mm, inside the flange: α ωwd of {N(Max(high ? .12 : .08, 30 * curve * force * fyd / 2e5 * flange / core - .035), 4)} or more over {N(flange)} mm of flange" : $"Neutral axis {N(deepest)} mm, below the flange: use a curvature analysis", "EN 1998-1 5.4.3.4.2(5)"); return;
+if (deepest > m.FlangeThickness - m.Cover) { s.Note("Confined flange", $"Neutral axis {N(deepest)} mm, below the flange: use a curvature analysis", "EN 1998-1 5.4.3.4.2(5)"); return; }
+            s.Rows.Add(new("Confined flange", $"neutral axis at most {N(m.FlangeThickness - m.Cover)} mm", $"{N(deepest)} mm, inside the flange", "EN 1998-1 5.4.3.4.2(5)", Pass)); FlangeHoops(s, m, high ? Dch : Dcm, flange, 30 * curve * force * fyd / 2e5 * flange / core - .035); return;
         }
         double need = zone + (high ? m.StoreyHeight : 0);
         s.AtLeast("Boundary height", m.BoundaryHeight, need, " mm", high ? "EN 1998-1 (5.19), 5.5.3.4.5(11)" : "EN 1998-1 (5.19)", 0, high ? " (half of the hoops in the last storey)" : "");
