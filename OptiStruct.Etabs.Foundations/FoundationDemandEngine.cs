@@ -175,7 +175,12 @@ internal static partial class FoundationDemandEngine
         // whether it includes them, so a factor between the two values is left to the engineer.
         bool indian = input.Code == FoundationCode.IS456_2000_IS1904;
         double slideNeed = indian ? 1.75 : 1.5, otNeed = indian ? 2.0 : 1.5;
-        CheckStatus Stability(bool applies, double fos, double need) => !applies ? CheckStatus.NotApplicable : fos >= need ? CheckStatus.Pass : fos >= 1.5 ? CheckStatus.NotChecked : CheckStatus.Fail;
+        static CheckStatus Stability(bool applies, double fos, double need)
+        {
+            if (!applies) return CheckStatus.NotApplicable;
+            if (fos >= need) return CheckStatus.Pass;
+            return fos >= 1.5 ? CheckStatus.NotChecked : CheckStatus.Fail;
+        }
         string Between(CheckStatus s, double need) => s == CheckStatus.NotChecked ? $" Below {need:F2}: enough only if this case includes wind or earthquake (1.50)." : "";
         double area = input.LengthXM * input.WidthYM;
         double overburden = area * input.DepthOfFoundationM * 0.5 * (input.ConcreteDensityKnM3 + input.SoilDensityKnM3);
