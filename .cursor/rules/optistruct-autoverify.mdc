@@ -1,0 +1,9 @@
+---
+description: OptiStruct-AutoVerify trust rules and gate runner for ETABS Helper
+alwaysApply: true
+---
+Read and follow `AGENTS.md` and `AutoVerify/program.md`.
+- Edit ONLY paths declared in `AutoVerify/experiment.json` (`allowed_paths`) on a non-`main` branch.
+- Protected paths (`tests/`, `AutoVerify/`, `.github/`, `Directory.Build.props`, `.editorconfig`) are hash-verified by G1 and require human CODEOWNERS approval.
+- Never self-approve benchmarks (`DRAFT` => `G4 = BLOCKED`) and never mark skipped/unrun checks as `PASS`.
+- Run `powershell -ExecutionPolicy Bypass -File AutoVerify\verify.ps1 -Mode verify` before keeping any change.
