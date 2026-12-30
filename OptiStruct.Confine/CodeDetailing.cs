@@ -6,16 +6,16 @@ namespace CSiNET8PluginExample1;
 /// <summary>
 /// Reinforcement detailing of earthquake-resisting beams, columns and walls: ACI 318M-25 chapter 18 (special systems) and
 /// EN 1998-1:2004 section 5 with the minimum steel of EN 1992-1-1:2004 (read from a printed handbook, not from the standard).
-/// Checks the bars that are given. Strength and shear are not checked here.
+/// Shear, laps, joints, coupling beams and flanges are in CodeDetailingStrength.cs. Bending strength is not checked here.
 /// </summary>
-internal static class CodeDetailing
+internal static partial class CodeDetailing
 {
     internal const string Aci = "ACI 318M-25, special", Dcm = "EN 1998-1, DCM", Dch = "EN 1998-1, DCH";
     internal const string Pass = "PASS", Fail = "FAIL", NotChecked = "NOT CHECKED", NotNeeded = "NOT NEEDED";
     internal static readonly string[] Codes = [Aci, Dcm, Dch];
     internal sealed record Row(string Check, string Required, string Provided, string Clause, string Status);
 
-    internal abstract class Member
+    internal abstract partial class Member
     {
         [Category("1 Section"), DisplayName("Mark")] public string Mark { get; set; } = "";
         [Category("1 Section"), DisplayName("Cover to hoop mm")] public double Cover { get; set; }
@@ -29,7 +29,7 @@ internal static class CodeDetailing
         [Category("6 Eurocode"), DisplayName("Main bars are class B")] public bool ClassB { get; set; }
     }
 
-    internal sealed class Beam : Member
+    internal sealed partial class Beam : Member
     {
         [Category("1 Section"), DisplayName("Width mm")] public double Width { get; set; }
         [Category("1 Section"), DisplayName("Depth mm")] public double Depth { get; set; }
@@ -45,7 +45,7 @@ internal static class CodeDetailing
         [Category("4 Hoops"), DisplayName("Spacing elsewhere mm")] public double MiddleSpacing { get; set; }
     }
 
-    internal sealed class Column : Member
+    internal sealed partial class Column : Member
     {
         [Category("1 Section"), DisplayName("Round")] public bool Round { get; set; }
         [Category("1 Section"), DisplayName("Width or diameter mm")] public double Width { get; set; }
@@ -64,7 +64,7 @@ internal static class CodeDetailing
         [Category("6 Eurocode"), DisplayName("At the column base")] public bool AtBase { get; set; }
     }
 
-    internal sealed class Wall : Member
+    internal sealed partial class Wall : Member
     {
         [Category("1 Section"), DisplayName("Length mm")] public double Length { get; set; }
         [Category("1 Section"), DisplayName("Thickness mm")] public double Thickness { get; set; }
@@ -178,8 +178,7 @@ internal static class CodeDetailing
             s.AtMost("Hoop spacing in the end zone", m.EndSpacing, Min(Min(d / 4, 150), k * db), " mm", "18.6.4.4");
             s.AtMost("Distance between held bars", Gaps(Max(m.TopBars, m.BottomBars), m.HoopLegs, pitch).Max(), 350, " mm", "18.6.4.2");
             s.AtMost("Stirrup spacing elsewhere", m.MiddleSpacing, d / 2, " mm", "18.6.4.5");
-            s.Note("Laps", $"Not in joints or within {N(2 * h)} mm of the support. Hoops over the lap at {N(Min(d / 4, 100))} mm or less.", "18.6.3.3");
-            s.Note("Shear", "Work out Ve from the probable moments at both ends.", "18.6.5");
+            BeamStrength(s, m, code, d, pitch);
             return [.. s.Rows];
         }
         double fyd = m.Fy / 1.15, fcd = m.Fc / 1.5, mu = Curvature(m.Q0, m.T1, m.Tc, m.ClassB), fctm = Tension(m.Fc), rho = top / (b * d), under = bottom / (b * d); bool high = code == Dch; Materials(s, m, code);
@@ -197,7 +196,7 @@ internal static class CodeDetailing
         s.AtLeast("Hoop diameter", m.HoopDiameter, 6, " mm", "EN 1998-1 5.4.3.1.2(6)P a");
         s.AtMost("First hoop", m.FirstHoop, 50, " mm", "EN 1998-1 5.4.3.1.2(6)P c");
         s.AtMost("Hoop spacing in the end zone", m.EndSpacing, new[] { h / 4, 24 * m.HoopDiameter, high ? 175 : 225, (high ? 6 : 8) * db }.Min(), " mm", high ? "EN 1998-1 (5.29)" : "EN 1998-1 (5.13)");
-        s.Note("Stirrups elsewhere, laps and shear", "Check with the design shear and EN 1992-1-1.", "EN 1998-1 5.4.2.2, 5.6");
+        BeamStrength(s, m, code, d, pitch);
         return [.. s.Rows];
     }
 
@@ -205,16 +204,16 @@ internal static class CodeDetailing
     {
         Common(m, code); Need((m.Width, "width"), (m.Round ? 1 : m.Depth, "depth"), (m.ClearHeight, "clear height"), (m.BarDiameter, "bar diameter"), (m.EndLength, "end zone length"), (m.EndSpacing, "end zone spacing"), (m.MiddleSpacing, "spacing elsewhere"), (m.Axial, "compression"));
         var s = new Sheet(); double b = m.Width, h = m.Round ? b : m.Depth, db = m.BarDiameter, dh = m.HoopDiameter, leg = Area(dh), least = Min(b, h), most = Max(b, h);
-        double[] onWidth, onDepth; int bars, held;
+        double[] onWidth, onDepth; int bars, held; double clear;
         if (m.Round)
         {
             ModelWriteGuard.Require(m.BarsOnWidth >= 6, "A round column needs at least 6 bars."); double chord = (b - 2 * m.Cover - 2 * dh - db) * Sin(PI / m.BarsOnWidth);
-            ModelWriteGuard.Require(chord > db, "The bars do not fit in the round column."); onWidth = onDepth = [chord]; bars = held = m.BarsOnWidth;
+            ModelWriteGuard.Require(chord > db, "The bars do not fit in the round column."); onWidth = onDepth = [chord]; clear = chord - db; bars = held = m.BarsOnWidth;
         }
         else
         {
             onWidth = Gaps(m.BarsOnWidth, m.LegsOnWidth, Pitch(b, m.Cover, dh, db, m.BarsOnWidth, "width face")); onDepth = Gaps(m.BarsOnDepth, m.LegsOnDepth, Pitch(h, m.Cover, dh, db, m.BarsOnDepth, "depth face"));
-            bars = 2 * (m.BarsOnWidth + m.BarsOnDepth) - 4; held = 2 * (m.LegsOnWidth + m.LegsOnDepth) - 4;
+            clear = Min((b - 2 * (m.Cover + dh) - db) / (m.BarsOnWidth - 1), (h - 2 * (m.Cover + dh) - db) / (m.BarsOnDepth - 1)) - db; bars = 2 * (m.BarsOnWidth + m.BarsOnDepth) - 4; held = 2 * (m.LegsOnWidth + m.LegsOnDepth) - 4;
         }
         double gross = m.Round ? Area(b) : b * h, ratio = bars * Area(db) / gross, hx = Max(onWidth.Max(), onDepth.Max()), n = m.Axial * 1000 / gross;
         if (code == Aci)
@@ -240,7 +239,7 @@ internal static class CodeDetailing
                 s.AtLeast("Hoop area, legs parallel to the width", m.LegsOnDepth * leg / (m.EndSpacing * hc), need, "", from, 5, " of s bc");
             }
             s.AtMost("Hoop spacing elsewhere", m.MiddleSpacing, Min(150, k * db), " mm", "18.7.5.5");
-            s.Note("Laps and shear", "Laps only in the middle half of the height, with hoops as in the end zone. Ve from the probable moments.", "18.7.4, 18.7.6");
+            ColumnStrength(s, m, code, clear);
             return [.. s.Rows];
         }
         bool high = code == Dch; Materials(s, m, code);
@@ -265,6 +264,7 @@ internal static class CodeDetailing
         else s.Note("Confinement α ωwd", "Only at the column base for DCM", "EN 1998-1 5.4.3.2.2(6)P", NotNeeded);
         s.AtMost("Hoop spacing elsewhere", m.MiddleSpacing, new[] { 20 * db, least, 400 }.Min(), " mm", "EN 1992-1-1 9.5.3(3)", 0, " (0.6 of this at laps)");
         if (high) s.Note("Two lowest storeys", $"Carry the end zone hoops on for {N(critical / 2)} mm more.", "EN 1998-1 5.5.3.2.2(13)P");
+        ColumnStrength(s, m, code, clear);
         return [.. s.Rows];
     }
 
@@ -279,20 +279,21 @@ internal static class CodeDetailing
     {
         Common(m, code); Need((m.Length, "length"), (m.Thickness, "thickness"), (m.Height, "height above critical section"), (m.StoreyHeight, "clear storey height"), (m.Curtains, "web layers"), (m.VerticalDiameter, "web vertical bar"), (m.VerticalSpacing, "web vertical spacing"),
             (m.HorizontalDiameter, "web horizontal bar"), (m.HorizontalSpacing, "web horizontal spacing"), (m.BarDiameter, "boundary bar"), (m.BoundaryLength, "boundary length"), (m.HoopSpacing, "boundary hoop spacing"), (m.Axial, "compression"));
-        ModelWriteGuard.Require(m.BoundaryLength <= m.Length / 2, "The boundary length is more than half of the wall."); ModelWriteGuard.Require(m.BoundaryHeight >= 0, "Check the boundary height.");
+        ModelWriteGuard.Require(m.BoundaryLength <= m.Length / 2, "The boundary length is more than half of the wall."); ModelWriteGuard.Require(m.BoundaryHeight >= 0 && m.BuildingHeight >= 0 && m.FlangeWidth >= 0 && m.NextWeb >= 0, "Check the boundary height, the building height and the flange.");
+        if (m.FlangeWidth > 0) ModelWriteGuard.Require(m.FlangeWidth >= m.Thickness && m.FlangeThickness > 0 && m.FlangeThickness < m.Length, "The flange is at least as wide as the web and needs a thickness.");
         var s = new Sheet(); double l = m.Length, t = m.Thickness, db = m.BarDiameter, dh = m.HoopDiameter, leg = Area(dh), lbe = m.BoundaryLength;
         double vertical = m.Curtains * Area(m.VerticalDiameter) / (m.VerticalSpacing * t), horizontal = m.Curtains * Area(m.HorizontalDiameter) / (m.HorizontalSpacing * t);
         // One end of the boundary is the wall end; the other end is its last hoop leg.
         double[] along = Gaps(m.BarsAlong, m.LegsAcross, Pitch(lbe, m.Cover, dh, db, m.BarsAlong, "boundary length")), across = Gaps(m.BarsAcross, m.LegsAlong, Pitch(t, m.Cover, dh, db, m.BarsAcross, "thickness"));
         double hx = Max(along.Max(), across.Max()), edge = (2 * (m.BarsAlong + m.BarsAcross) - 4) * Area(db) / (lbe * t);
-        if (code == Aci) AciWall(s, m, vertical, horizontal, hx, edge, leg); else EuroWall(s, m, code == Dch, vertical, horizontal, along, across, edge, leg);
+        if (code == Aci) { AciWall(s, m, vertical, horizontal, hx, edge, leg); AciWallStrength(s, m, vertical, horizontal, Min(Pitch(lbe, m.Cover, dh, db, m.BarsAlong, "boundary length"), Pitch(t, m.Cover, dh, db, m.BarsAcross, "thickness")) - db); } else EuroWall(s, m, code == Dch, vertical, horizontal, along, across, edge, leg);
         return [.. s.Rows];
     }
 
     private static void AciWall(Sheet s, Wall m, double vertical, double horizontal, double hx, double edge, double leg)
     {
         Need((m.Shear, "shear"), (m.DesignShear, "design shear Ve"), (Abs(m.Moment), "moment"));
-        double l = m.Length, t = m.Thickness, db = m.BarDiameter, root = Sqrt(m.Fc), acv = l * t, lbe = m.BoundaryLength, c = m.NeutralAxis, slender = m.Height / l; int grade = Grade(m.Fy, 690); bool light = m.DesignShear * 1000 <= .083 * root * acv;
+        double l = m.Length, t = m.Thickness, db = m.BarDiameter, root = Sqrt(m.Fc), acv = l * t, lbe = m.BoundaryLength, c = m.NeutralAxis, slender = m.Height / l, flange = Flange(m.FlangeWidth, t, m.NextWeb, m.Height); int grade = Grade(m.Fy, 690); bool light = m.DesignShear * 1000 <= .083 * root * acv;
         ModelWriteGuard.Require(double.IsFinite(c) && c >= 0 && c < l && double.IsFinite(m.Displacement) && m.Displacement >= 0, "Check the neutral axis depth and the displacement.");
         if (light) s.Note("Web steel", "Shear below 0.083 √f'c Acv: use the smaller ratios of 11.6", "18.10.2.1");
         else { s.AtLeast("Web vertical ratio", vertical, .0025, "", "18.10.2.1", 5); s.AtLeast("Web horizontal ratio", horizontal, .0025, "", "18.10.2.1", 5); }
@@ -308,8 +309,8 @@ internal static class CodeDetailing
         }
         else
         {
-            double stress = m.Axial * 1000 / acv + 6 * Abs(m.Moment) * 1e6 / (t * l * l); needed = stress > .2 * m.Fc;
-            s.Rows.Add(new("Special boundary element", $"where the edge stress is above {N(.2 * m.Fc, 2)} MPa", $"{N(stress, 2)} MPa: " + (needed ? "needed" : "not needed"), "18.10.6.3, uncracked rectangle", needed ? "NEEDED" : NotNeeded));
+            double stress = EdgeStress(l, t, flange, m.FlangeThickness, m.Axial, m.Moment); needed = stress > .2 * m.Fc;
+            s.Rows.Add(new("Special boundary element", $"where the edge stress is above {N(.2 * m.Fc, 2)} MPa", $"{N(stress, 2)} MPa: " + (needed ? "needed" : "not needed"), flange > t ? "18.10.6.3, uncracked section with the flange" : "18.10.6.3, uncracked rectangle", needed ? "NEEDED" : NotNeeded));
         }
         double extent = Max(l, Abs(m.Moment) * 1e6 / (4 * m.Shear * 1000)), confine = Max(c - .1 * l, c / 2), k = grade == 420 ? 6 : grade == 550 ? 5 : 4;
         void Length(string clause) { if (c > 0) s.AtLeast("Boundary length", lbe, confine, " mm", clause); else s.Note("Boundary length", "Enter the neutral axis depth c", clause); }
@@ -322,13 +323,18 @@ internal static class CodeDetailing
             return;
         }
         Length("18.10.6.4(a)");
-        s.AtLeast("Boundary thickness", t, m.StoreyHeight / 16, " mm", "18.10.6.4(b)");
+        s.AtLeast("Boundary thickness", flange > t && c > 0 && confine <= m.FlangeThickness ? flange : t, m.StoreyHeight / 16, " mm", "18.10.6.4(b)");
+        if (flange > t)
+        {
+            s.AtLeast("Boundary carried into the web", lbe - m.FlangeThickness, 300, " mm", "18.10.6.4(d)");
+            s.Note("Hoops in the flange", $"Confine {N(flange)} mm of the flange. The hoop rows below are for the web part: check the flange part as a boundary of its own", "18.10.5.2, 18.10.6.4(d)");
+        }
         if (slender >= 2 && c > 0 && c / l >= .375) s.AtLeast("Thickness with a deep compression zone", t, 300, " mm", "18.10.6.4(c)");
         if (byDisplacement)
         {
             s.AtLeast("Boundary height", m.BoundaryHeight, extent, " mm", "18.10.6.2(b)(i)");
-            double simple = Sqrt(c * l) / 40, capacity = Max(.015, (4 - l / t * (c / t) / 50 - m.DesignShear * 1000 / (.66 * root * acv)) / 100), ask = 1.5 * m.Displacement / m.Height;
-            s.Add("Drift capacity", t >= simple || capacity >= ask, $"thickness {N(simple)} mm, or drift capacity {N(ask, 4)}", $"{N(t)} mm, {N(capacity, 4)}", "18.10.6.2(b)(ii), (iii)");
+            double simple = Sqrt(c * l) / 40, capacity = Max(.015, (4 - l / flange * (c / flange) / 50 - m.DesignShear * 1000 / (.66 * root * acv)) / 100), ask = 1.5 * m.Displacement / m.Height;
+            s.Add("Drift capacity", flange >= simple || capacity >= ask, $"thickness {N(simple)} mm, or drift capacity {N(ask, 4)}", $"{N(flange)} mm, {N(capacity, 4)}", "18.10.6.2(b)(ii), (iii)");
         }
         else s.Note("Boundary height", $"Carry on until the edge stress is below {N(.15 * m.Fc, 2)} MPa", "18.10.6.3");
         double limitHx = Min(350, t * 2 / 3), bc1 = lbe - 2 * m.Cover, bc2 = t - 2 * m.Cover, fyt = Min(m.HoopFy, 690), ratio = Max(.3 * (lbe * t / (bc1 * bc2) - 1), .09) * m.Fc / fyt;
@@ -358,9 +364,18 @@ internal static class CodeDetailing
         }
         else { s.AtMost("Web vertical bar spacing", m.VerticalSpacing, Min(3 * t, 400), " mm", "EN 1992-1-1 9.6.2(3)"); s.AtMost("Web horizontal bar spacing", m.HorizontalSpacing, 400, " mm", "EN 1992-1-1 9.6.3(2)"); }
 
+        EuroWallStrength(s, m, high, vertical, horizontal, nu);
+
         // (5.19): the wall length or a sixth of the height, within two wall lengths and one clear storey (two from 7 storeys).
         double zone = Min(Max(l, m.Height / 6), Min(2 * l, (m.Storeys <= 6 ? 1 : 2) * m.StoreyHeight));
         if (!high && nu <= .15) { s.Note("Confined boundary element", $"νd {N(nu, 3)} is not above 0.15: EN 1992-1-1 is enough", "EN 1998-1 5.4.3.4.2(12)", NotNeeded); return; }
+        double flange = Flange(m.FlangeWidth, t, m.NextWeb, m.Height);
+        if (flange > t)
+        {
+            if (!high && m.FlangeThickness >= m.StoreyHeight / 15 && m.FlangeWidth >= m.StoreyHeight / 5) { s.Note("Confined boundary element", "Not needed at this wide flange. The ends of the flange can still need one for bending out of plane", "EN 1998-1 5.4.3.4.2(7)", NotNeeded); return; }
+            double core = flange - 2 * m.Cover - dh, force = m.Axial * 1000 / (l * flange * fcd) + vertical * t * l * fyd / (l * flange * fcd), deepest = force * l * flange / core, curve = Max(1, Curvature(m.Q0 * m.MomentRatio, m.T1, m.Tc, m.ClassB));
+            s.Note("Confined flange", deepest <= m.FlangeThickness - m.Cover ? $"Neutral axis {N(deepest)} mm, inside the flange: α ωwd of {N(Max(high ? .12 : .08, 30 * curve * force * fyd / 2e5 * flange / core - .035), 4)} or more over {N(flange)} mm of flange" : $"Neutral axis {N(deepest)} mm, below the flange: use a curvature analysis", "EN 1998-1 5.4.3.4.2(5)"); return;
+        }
         double need = zone + (high ? m.StoreyHeight : 0);
         s.AtLeast("Boundary height", m.BoundaryHeight, need, " mm", high ? "EN 1998-1 (5.19), 5.5.3.4.5(11)" : "EN 1998-1 (5.19)", 0, high ? " (half of the hoops in the last storey)" : "");
         double bo = t - 2 * m.Cover - dh, ho = lbe - 2 * m.Cover - dh, mu = Curvature(m.Q0 * m.MomentRatio, m.T1, m.Tc, m.ClassB); mu = Max(mu, 1);
@@ -375,6 +390,5 @@ internal static class CodeDetailing
         s.AtLeast("Hoop diameter", dh, high ? Max(6, .4 * db * Sqrt(fyd / hoop)) : 6, " mm", high ? "EN 1998-1 (5.31)" : "EN 1998-1 5.4.3.2.2(10)P", 1);
         s.AtMost("Boundary hoop spacing", m.HoopSpacing, high ? new[] { (Min(bo, ho) - dh) / 3, 125, 6 * db }.Min() : new[] { Min(bo, ho) / 2, 175, 8 * db }.Min(), " mm", high ? "EN 1998-1 (5.32)" : "EN 1998-1 (5.18)");
         s.AtMost("Distance between held bars", Max(along.Max(), across.Max()), high ? 150 : 200, " mm", high ? "EN 1998-1 5.5.3.2.2(12)c" : "EN 1998-1 5.4.3.2.2(11)b");
-        s.Note("Walls with flanges", "A wide flange can replace the boundary element. This check is for a rectangular wall.", "EN 1998-1 5.4.3.4.2(7)");
     }
 }

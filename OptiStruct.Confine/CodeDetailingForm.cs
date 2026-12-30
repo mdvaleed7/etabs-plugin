@@ -7,7 +7,7 @@ namespace CSiNET8PluginExample1;
 internal sealed class CodeDetailingForm : Form
 {
     private readonly cSapModel? _model;
-    private readonly ComboBox _code = List(CodeDetailing.Codes), _kind = List("Beam", "Column", "Wall and boundary element");
+    private readonly ComboBox _code = List(CodeDetailing.Codes), _kind = List("Beam", "Column", "Wall and boundary element", "Beam-column joint", "Coupling beam");
     private readonly PropertyGrid _inputs = new() { Dock = DockStyle.Fill, ToolbarVisible = false };
     private readonly DataGridView _rows = new()
     {
@@ -16,7 +16,7 @@ internal sealed class CodeDetailingForm : Form
     };
     private readonly Label _status = new() { Dock = DockStyle.Top, Height = 44, Padding = new Padding(4), ForeColor = Color.MidnightBlue };
     private readonly Button _export = new() { Text = "Export…", AutoSize = true, MinimumSize = new Size(90, 32), Enabled = false };
-    private readonly CodeDetailing.Member[] _members = [new CodeDetailing.Beam(), new CodeDetailing.Column(), new CodeDetailing.Wall()];
+    private readonly CodeDetailing.Member[] _members = [new CodeDetailing.Beam(), new CodeDetailing.Column(), new CodeDetailing.Wall(), new CodeDetailing.Joint(), new CodeDetailing.Coupling()];
     private string _source = "Typed values";
 
     private static ComboBox List(params string[] items) { var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 }; c.Items.AddRange(items); c.SelectedIndex = 0; return c; }
@@ -43,7 +43,7 @@ internal sealed class CodeDetailingForm : Form
     private void Clear()
     {
         _rows.DataSource = null; _export.Enabled = false; if (_inputs.SelectedObject != _members[_kind.SelectedIndex]) _inputs.SelectedObject = _members[_kind.SelectedIndex]; else _inputs.Refresh();
-        _status.Text = $"{_source}. Checks the bars you enter; strength and shear are separate." + (_code.Text == CodeDetailing.Aci ? "" : " γC 1.5, γS 1.15 and αcc 1.0: your National Annex can change them.");
+        _status.Text = $"{_source}. Checks the bars, shear, laps and joints from the values you enter; bending strength is separate. A check without its input stays not checked." + (_code.Text == CodeDetailing.Aci ? "" : " γC 1.5, γS 1.15 and αcc 1.0: your National Annex can change them.");
     }
 
     private void Guard(Action run)
@@ -54,7 +54,7 @@ internal sealed class CodeDetailingForm : Form
     private void Run()
     {
         Clear(); var member = _members[_kind.SelectedIndex]; string code = _code.Text;
-        var rows = member switch { CodeDetailing.Beam b => CodeDetailing.Check(code, b), CodeDetailing.Column c => CodeDetailing.Check(code, c), CodeDetailing.Wall w => CodeDetailing.Check(code, w), _ => throw new InvalidOperationException("Choose a member.") };
+        var rows = member switch { CodeDetailing.Beam b => CodeDetailing.Check(code, b), CodeDetailing.Column c => CodeDetailing.Check(code, c), CodeDetailing.Wall w => CodeDetailing.Check(code, w), CodeDetailing.Joint j => CodeDetailing.Check(code, j), CodeDetailing.Coupling k => CodeDetailing.Check(code, k), _ => throw new InvalidOperationException("Choose a member.") };
         var table = new DataTable($"{code}, {_kind.Text.ToLowerInvariant()} {member.Mark}".Trim()); foreach (string h in new[] { "Check", "Required", "Provided", "Status", "Clause" }) table.Columns.Add(h);
         foreach (var r in rows) table.Rows.Add(r.Check, r.Required, r.Provided, r.Status, r.Clause);
         _rows.DataSource = table; _export.Enabled = true; SessionReportStore.RecordModuleRun("Confinement & wall boundary", table);
@@ -79,6 +79,7 @@ internal sealed class CodeDetailingForm : Form
                 ModelWriteGuard.Require(model.GetModelIsLocked(), "Run the analysis before reading pier forces.");
                 if (ConfinementWallStudioForm.PickPier(this, AnalysisTables.Read(model, "Pier Forces"), units) is not { } row) return;
                 FillWall(w, row, AnalysisTables.Read(model, "Pier Section Properties"), units); _source = $"{LoadStudies.PierAction(row, units).Source}. Size read from ETABS. Enter the rest"; break;
+            default: throw new InvalidOperationException("Joints and coupling beams are typed in, not read from ETABS.");
         }
         ModelWriteGuard.Require(file == model.GetModelFilename(true) && units == model.GetPresentUnits(), "The model or its units changed. Read again.");
         Clear();

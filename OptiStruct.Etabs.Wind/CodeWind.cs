@@ -3,11 +3,11 @@ using static System.Math;
 namespace CSiNET8PluginExample1;
 
 /// <summary>
-/// Along-wind storey forces on the walls of a closed building with a rectangular plan.
+/// Along-wind storey forces (across-wind, motion and cladding are in CodeWindTall.cs) on the walls of a closed building with a rectangular plan.
 /// ASCE/SEI 7-22 chapter 27 (directional procedure) with the gust factor of 26.11, and EN 1991-1-4 with cs cd of Annex B, recommended values.
 /// The Eurocode rules were read from printed handbooks, not from the standard; see docs/engineering/CODE_VERIFICATION.md.
 /// </summary>
-internal static class CodeWind
+internal static partial class CodeWind
 {
     /// <summary>Level is the height above ground. Height is the storey below that level. Widths are plan sizes along global X and Y. Metres.</summary>
     internal sealed record Storey(string Name, double Level, double Height, double WidthX, double WidthY);
@@ -146,7 +146,7 @@ internal static class CodeWind
         [
             "Strength-level loads from the basic speed of the risk category (factor 1.0 in 2.3.1, 0.6 in 2.4.1). For drift, calculate again with a service speed and another prefix.",
             "Use every case with both signs: the opposite direction is the same pattern with factor -1.",
-            "Not covered: across-wind and vortex effects, wind tunnel cases (27.1.2), roof and parapet pressures, open buildings and plans that are not rectangular. Internal pressure cancels between the two walls."
+            "ASCE 7-22 27.1.2 sends buildings with across-wind, vortex or galloping effects to recognised literature or a wind tunnel: see the motion checks. Not covered: uplift of the whole roof, open buildings and plans that are not rectangular. Internal pressure cancels between the two walls."
         ]);
     }
 
@@ -183,7 +183,7 @@ internal static class CodeWind
         [
             "Characteristic loads (factor 1.5 in EN 1990). The speed is the 10-minute mean vb, not a 3-second gust. Recommended values: your National Annex can change them.",
             "Use every case with both signs: the opposite direction is the same pattern with factor -1. The coefficients already cover wind up to 45° from each axis.",
-            "Not covered: vortex shedding and galloping (Annex E), twisting vibration, friction, roof and parapet pressures, and plans that are not rectangular."
+            "Not covered: twisting vibration, friction, uplift of the whole roof, and plans that are not rectangular."
         ]);
     }
 }

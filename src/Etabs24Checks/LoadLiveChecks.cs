@@ -18,7 +18,9 @@ internal static partial class AssignmentLiveChecks
         using var answers = new DialogAnswers();
         return Session(folder, pid, [("combinations", Combinations), ("mass source", MassSources),
             ("asce combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Asce)), ("en combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Euro)),
-            ("asce wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Asce, 0)), ("en wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Euro, 4)), ("detailing", Detailing)]);
+            ("asce wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Asce, 0)), ("en wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Euro, 4)), ("detailing", Detailing),
+            ("asce roof and earth", (m, dir, _) => RoofAndEarth(m, dir, CodeCombinations.Asce)), ("en roof and earth", (m, dir, _) => RoofAndEarth(m, dir, CodeCombinations.Euro)),
+            ("two diaphragms", (m, dir, _) => WindRefused(m, dir, 2)), ("no diaphragm", (m, dir, _) => WindRefused(m, dir, 0))]);
     }
 
     private static (string File, string Tip) LoadedColumn(cSapModel m, string folder, string name)
@@ -174,29 +176,109 @@ internal static partial class AssignmentLiveChecks
         }
     }
 
+    // ---------- the same sets with roof live load, snow, rain and earth pressure; one wind and one earthquake direction ----------
+    private static void RoofAndEarth(cSapModel m, string folder, string code)
+    {
+        const double roof = 8.3, snow = 6.1, rain = 4.7, soil = 3.3; bool us = code == CodeCombinations.Asce;
+        var (file, tip) = LoadedColumn(m, folder, us ? "asce_roof_earth" : "en_roof_earth"); var roles = new Dictionary<string, string> { ["Dead"] = "Dead", ["SDL"] = "Dead", ["Live"] = "Live", ["WLX"] = "Wind", ["EQX"] = "Static X" };
+        foreach (var (p, kind, role) in new[] { ("LR", eLoadPatternType.Rooflive, CodeCombinations.RoofLive), ("SN", eLoadPatternType.Snow, CodeCombinations.Snow), ("RN", eLoadPatternType.Other, CodeCombinations.Rain), ("SOIL", eLoadPatternType.Other, CodeCombinations.Earth) })
+        { Ok(m.LoadPatterns.Add(p, kind, 0, true), "Load pattern " + p); if (us || p != "RN") roles[p] = role; }
+        Load(m, tip, "LR", fz: -roof); Load(m, tip, "SN", fz: -snow); Load(m, tip, "RN", fz: -rain); Load(m, tip, "SOIL", fx: soil);
+        using (var form = new LoadStudiesForm(m, 13))
+        {
+            After<ComboBox>(form, "Code").SelectedItem = code; var grid = (DataGridView)typeof(LoadStudiesForm).GetField("_input", Any)!.GetValue(form)!;
+            void Roles(Dictionary<string, string> set) { foreach (DataGridViewRow r in grid.Rows) r.Cells[1].Value = set.GetValueOrDefault($"{r.Cells[0].Value}", "Ignore"); }
+            if (us) { After<NumericUpDown>(form, "SDS (g)").Value = 1; After<NumericUpDown>(form, "Redundancy factor ρ").Value = 1.3m; }
+            Tree(form).OfType<TextBox>().Single(t => t.Text == "REV_").Text = "QA_"; var confirm = Named<CheckBox>(form, "Reviewed project code edition, factors and concurrency");
+            if (!us)
+            {
+                Roles(new(roles) { ["RN"] = CodeCombinations.Rain }); DialogAnswers.Problems.Clear(); Press(form, "Calculate");
+                Expect(DialogAnswers.Problems.Any(p => p.Contains("no rain load")) && !confirm.Enabled, "rain refused for EN 1990: " + string.Join(" | ", DialogAnswers.Problems));
+            }
+            Roles(roles); DialogAnswers.Problems.Clear(); Press(form, "Calculate"); confirm.Checked = true; Press(form, "Apply combinations"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        Solve(m, file); int nc = 0; string[] combos = []; Ok(m.RespCombo.GetNameList(ref nc, ref combos), "Combination names");
+        var got = Reactions(m, [.. combos.Where(c => c.StartsWith("QA_"))], true).ToDictionary(r => r.Key, r => new Push(-r.Value.Fx, -r.Value.Fy, r.Value.Fz));
+
+        // D dead, L live, R roof live, S snow, A rain, H earth, W wind, E earthquake.
+        Push P(double D, double L = 0, double R = 0, double S = 0, double A = 0, double H = 0, double W = 0, double E = 0) => Mix(D, L, H * soil + W * Wx + E * Ex) with { Z = Mix(D, L).Z + R * roof + S * snow + A * rain };
+        var uls = new List<Push>(); var sls = new List<Push>(); int[] both = [1, -1];
+        if (us)
+        {
+            // 2.3.1 and 2.3.6: H at 1.6 where it adds, left out where it resists and is not permanent. 2.4.1 and 2.4.5: 1.0 or left out. SDS 1, ρ 1.3.
+            foreach (double h in new[] { 1.6, 0 })
+            {
+                uls.AddRange([P(1.4, H: h), P(1.2, 1.6, R: .5, H: h), P(1.2, 1.6, S: .3, H: h), P(1.2, 1.6, A: .5, H: h), P(1.2, 1, R: 1.6, H: h), P(1.2, 1, S: 1, H: h), P(1.2, 1, A: 1.6, H: h)]);
+                foreach (int w in both) uls.AddRange([P(1.2, R: 1.6, H: h, W: .5 * w), P(1.2, S: 1, H: h, W: .5 * w), P(1.2, A: 1.6, H: h, W: .5 * w), P(1.2, 1, R: .5, H: h, W: w), P(1.2, 1, S: .3, H: h, W: w), P(1.2, 1, A: .5, H: h, W: w), P(1.2, H: h, W: w), P(.9, H: h, W: w), P(1.4, 1, S: .15, H: h, E: 1.3 * w), P(1.4, H: h, E: 1.3 * w), P(.7, H: h, E: 1.3 * w)]);
+            }
+            foreach (double h in new[] { 1.0, 0 })
+            {
+                sls.AddRange([P(1, H: h), P(1, 1, H: h), P(1, R: 1, H: h), P(1, S: .7, H: h), P(1, A: 1, H: h), P(1, .75, R: .75, H: h), P(1, .75, S: .525, H: h), P(1, .75, A: .75, H: h)]);
+                foreach (int w in both) sls.AddRange([P(1, H: h, W: .6 * w), P(1, .75, R: .75, H: h, W: .45 * w), P(1, .75, S: .525, H: h, W: .45 * w), P(1, .75, A: .75, H: h, W: .45 * w), P(.6, H: h, W: .6 * w), P(1.14, H: h, E: .91 * w), P(1.105, .75, S: .1, H: h, E: .6825 * w), P(.46, H: h, E: .91 * w)]);
+            }
+        }
+        else
+        {
+            // (6.10), 6.4.3.4 and Table A1.4: live ψ 0.7, 0.5, 0.3; roof 0; snow 0.5, 0.2, 0; wind 0.6, 0.2. Earth pressure as a permanent action.
+            uls.AddRange([P(1.35, H: 1.35), P(1, H: 1.35), P(1.35, H: 1)]); sls.AddRange([P(1, H: 1), P(1, .5, H: 1), P(1, .3, H: 1), P(1, .3, S: .2, H: 1)]);
+            foreach (int w in new[] { 0, 1, -1 })
+            {
+                uls.AddRange([P(1.35, 1.5, S: .75, H: 1.35, W: .9 * w), P(1.35, 1.05, R: 1.5, S: .75, H: 1.35, W: .9 * w), P(1.35, 1.05, S: 1.5, H: 1.35, W: .9 * w)]);
+                sls.AddRange([P(1, 1, S: .5, H: 1, W: .6 * w), P(1, .7, R: 1, S: .5, H: 1, W: .6 * w), P(1, .7, S: 1, H: 1, W: .6 * w)]);
+                if (w == 0) continue;
+                uls.AddRange([P(1.35, 1.05, S: .75, H: 1.35, W: 1.5 * w), P(1.35, H: 1.35, W: 1.5 * w), P(1, H: 1, W: 1.5 * w), P(1.35, H: 1, W: 1.5 * w), P(1, H: 1.35, W: 1.5 * w), P(1, .3, H: 1, E: w), P(1, H: 1, E: w)]);
+                sls.AddRange([P(1, .7, S: .5, H: 1, W: w), P(1, .3, H: 1, W: .2 * w), P(1, H: 1, W: w)]);
+            }
+        }
+        bool Same(Push a, Push b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y) + Math.Abs(a.Z - b.Z) < .01;
+        foreach (var (what, start, want) in new[] { ("strength", "QA_2", uls), ("service", "QA_1", sls) })
+        {
+            var have = got.Where(g => g.Key.StartsWith(start)).ToArray(); Expect(have.Length == want.Count && want.All(e => have.Count(g => Same(e, g.Value)) == 1), $"{code} {what} with roof and earth loads: {want.Count(e => have.Any(g => Same(e, g.Value)))} of {want.Count} expected base reactions among {have.Length}");
+            foreach (var g in have.Where(g => !want.Any(e => Same(e, g.Value))).Take(5)) Console.WriteLine($"     not expected: {g}"); foreach (var e in want.Where(e => !have.Any(g => Same(e, g.Value))).Take(5)) Console.WriteLine($"     missing: {e}");
+        }
+    }
+
+    // ---------- the wind window needs one diaphragm on each floor ----------
+    private static void WindRefused(cSapModel m, string folder, int diaphragms)
+    {
+        Build(m, Path.Combine(folder, $"NOT_FOR_CONSTRUCTION_wind_{diaphragms}_diaphragms.EDB"), diaphragms); int n = 0; string[] before = [], after = []; Ok(m.LoadPatterns.GetNameList(ref n, ref before), "Read patterns");
+        foreach (string code in new[] { CodeWindForm.Asce, CodeWindForm.Euro })
+        {
+            using var form = new CodeWindForm(m); After<ComboBox>(form, "Code").SelectedItem = code; After<NumericUpDown>(form, code == CodeWindForm.Asce ? "Basic speed V, 3-second gust m/s" : "Speed vb, 10-minute mean m/s").Value = 40;
+            After<NumericUpDown>(form, "First frequency X Hz").Value = .8m; After<NumericUpDown>(form, "Y Hz").Value = .7m; DialogAnswers.Problems.Clear(); Press(form, "Read storeys"); Press(form, "Calculate"); Press(form, "Apply wind");
+            Expect(DialogAnswers.Problems.Any(p => p.Contains($"has {diaphragms} diaphragms. Nothing was written")), $"{code} refuses floors with {diaphragms} diaphragms: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        Ok(m.LoadPatterns.GetNameList(ref n, ref after), "Read patterns"); Expect(after.SequenceEqual(before), $"no load pattern was added: {string.Join(", ", after)}");
+    }
+
     // ---------- ASCE 7-22 and EN 1991-1-4 wind, written by the window ----------
     private static void CodeWinds(cSapModel m, string folder, string code, double ground)
     {
         string name = code == CodeWindForm.Asce ? "asce_wind" : "en_wind", file = Path.Combine(folder, $"NOT_FOR_CONSTRUCTION_{name}.EDB"); Build(m, file, 1); file = m.GetModelFilename(true);
-        CodeWind.Result result; double cx = X0 + 1.5 * Bay, cy = Y0 + Bay;
-        using (var form = new CodeWindForm(m))
+        double cx = X0 + 1.5 * Bay, cy = Y0 + Bay; const string motion = "_motion";
+        // The real 18 x 12 m plan, then the same model typed as a slender 3.2 m square for the across-wind and vortex patterns.
+        CodeWind.Result Write(string prefix, double width)
         {
-            After<ComboBox>(form, "Code").SelectedItem = code; After<NumericUpDown>(form, "Ground level in ETABS m").Value = (decimal)ground;
+            using var form = new CodeWindForm(m);
+            After<ComboBox>(form, "Code").SelectedItem = code; After<NumericUpDown>(form, "Ground level in ETABS m").Value = (decimal)ground; After<TextBox>(form, "Pattern prefix").Text = prefix;
             After<NumericUpDown>(form, code == CodeWindForm.Asce ? "Basic speed V, 3-second gust m/s" : "Speed vb, 10-minute mean m/s").Value = code == CodeWindForm.Asce ? 50 : 28;
             After<NumericUpDown>(form, "First frequency X Hz").Value = .8m; After<NumericUpDown>(form, "Y Hz").Value = .7m;
             if (code == CodeWindForm.Asce) { After<NumericUpDown>(form, "Shear centre to mass centre, wind X m").Value = 1; After<NumericUpDown>(form, "wind Y m").Value = 1.5m; }
-            DialogAnswers.Problems.Clear(); Press(form, "Read storeys"); Press(form, "Calculate");
+            After<NumericUpDown>(form, "Building density kg/m³").Value = 200; Named<CheckBox>(form, "Across-wind estimate").Checked = true; DialogAnswers.Problems.Clear(); Press(form, "Read storeys");
             var storeys = (DataGridView)typeof(CodeWindForm).GetField("_storeys", Any)!.GetValue(form)!; int above = Floors - (int)(ground / H);
             Expect(storeys.Rows.Count == above && storeys.Rows.Cast<DataGridViewRow>().All(r => $"{r.Cells[3].Value}" == "18" && $"{r.Cells[4].Value}" == "12"), $"{code} reads {storeys.Rows.Count} storeys of 18 x 12 m above ground {ground} m");
-            result = (CodeWind.Result?)typeof(CodeWindForm).GetField("_result", Any)!.GetValue(form) ?? throw new InvalidOperationException("No wind: " + string.Join(" | ", DialogAnswers.Problems));
-            Press(form, "Apply wind"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems));
+            if (width > 0) foreach (DataGridViewRow r in storeys.Rows) r.Cells[3].Value = r.Cells[4].Value = width;
+            Press(form, "Calculate"); var result = (CodeWind.Result?)typeof(CodeWindForm).GetField("_result", Any)!.GetValue(form) ?? throw new InvalidOperationException("No wind: " + string.Join(" | ", DialogAnswers.Problems));
+            if (width == 0) Expect(result.Patterns.All(p => p.Name[0] is not ('A' or 'V')) && ((DataTable)((DataGridView)typeof(CodeWindForm).GetField(motion, Any)!.GetValue(form)!).DataSource!).Select("Check = 'Across-wind force' AND Provided = 'h/b below 3' AND Status = 'NOT CHECKED'").Length == 2, $"{code} gives no across-wind estimate for a squat building, and says why");
+            Press(form, "Apply wind"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems)); return result;
         }
-        var level = result.X.Rows.ToDictionary(r => r.Storey, r => r.Level + ground); Solve(m, file);
-        var react = Reactions(m, [.. result.Patterns.Select(p => "W50_" + p.Name)], false);
-        Expect(result.Patterns.Any(p => p.Loads.Any(l => Math.Abs(l.Mz) > 1)), $"{code} has patterns with torsion");
-        foreach (var p in result.Patterns)
+        var wide = Write("W50_", 0); var slender = Write("W51_", 3.2); string[] extra = code == CodeWindForm.Asce ? ["AX", "AY"] : ["AX", "AY", "VX", "VY"];
+        Expect(extra.All(a => slender.Patterns.Any(p => p.Name == a)), $"{code} slender building has {string.Join(", ", extra)}: {string.Join(", ", slender.Patterns.Select(p => p.Name))}"); Expect(wide.Patterns.Any(p => p.Loads.Any(l => Math.Abs(l.Mz) > 1)), $"{code} has patterns with torsion");
+        var level = wide.X.Rows.ToDictionary(r => r.Storey, r => r.Level + ground); Solve(m, file);
+        var written = new[] { ("W50_", wide), ("W51_", slender) }.SelectMany(w => w.Item2.Patterns.Select(p => p with { Name = w.Item1 + p.Name })).ToArray(); var react = Reactions(m, [.. written.Select(p => p.Name)], false);
+        foreach (var p in written)
         {
-            var r = react["W50_" + p.Name]; double fx = p.Loads.Sum(l => l.Fx), fy = p.Loads.Sum(l => l.Fy), mz = p.Loads.Sum(l => l.Mz), top = Math.Abs(fx) + Math.Abs(fy);
+            var r = react[p.Name]; double fx = p.Loads.Sum(l => l.Fx), fy = p.Loads.Sum(l => l.Fy), mz = p.Loads.Sum(l => l.Mz), top = Math.Abs(fx) + Math.Abs(fy); if (p.Name[4] is 'A' or 'V') Expect(top > 1, $"{p.Name} is not empty: {top:0.#} kN");
             Compare($"{code} {p.Name} Fx (kN)", -r.Fx, fx, top); Compare($"{code} {p.Name} Fy (kN)", -r.Fy, fy, top);
             Compare($"{code} {p.Name} torsion about origin (kNm)", -r.Mz, mz + fy * cx - fx * cy, top * 10);
             Compare($"{code} {p.Name} overturning about X (kNm)", r.Mx, p.Loads.Sum(l => l.Fy * level[l.Storey]), top * 10); Compare($"{code} {p.Name} overturning about Y (kNm)", -r.My, p.Loads.Sum(l => l.Fx * level[l.Storey]), top * 10);
@@ -227,6 +309,8 @@ internal static partial class AssignmentLiveChecks
         var row = AnalysisTables.Read(m, "Pier Forces").AsEnumerable().Single(r => $"{r["Pier"]}" == "P1" && $"{r["OutputCase"]}" == "GH" && $"{r["Location"]}" == "Bottom");
         var w = new CodeDetailing.Wall(); CodeDetailingForm.FillWall(w, row, AnalysisTables.Read(m, "Pier Section Properties"), m.GetPresentUnits());
         Compare("wall length (mm)", w.Length, 4000, 1); Compare("wall thickness (mm)", w.Thickness, 300, 1); Compare("wall compression (kN)", w.Axial, 1800, 1800); Compare("wall shear (kN)", w.Shear, 300, 300); Compare("wall moment (kNm)", w.Moment, 300 * Hc, 1200);
+        using var typed = new CodeDetailingForm(m);
+        foreach (int kind in new[] { 3, 4 }) { After<ComboBox>(typed, "Member").SelectedIndex = kind; DialogAnswers.Problems.Clear(); Press(typed, "Read from ETABS"); Expect(DialogAnswers.Problems.Any(p => p.Contains("typed in")), "joints and coupling beams are typed in: " + string.Join(" | ", DialogAnswers.Problems)); }
     }
 
     // ---------- mass source ----------

@@ -447,3 +447,43 @@ Not tested live: P-Delta switched on, a taper longer than its member, material o
 | `--steel-live` | 29 of 29 |
 
 All 20 offline suite runs pass. The other live checks were not run again, because their windows did not change.
+
+## 20. American and Eurocode wind motion, cladding, shear, laps and joints (30 Dec 2026)
+
+This closes most of the limits listed in section 18. New in the wind window: an across-wind estimate, vortex shedding, accelerations and cladding pressures. New in the detailing window: shear, laps, development, beam-column joints, coupling beams and flanged walls.
+
+Printed examples used offline:
+
+| Check | Printed | Plugin |
+|---|---|---|
+| EN 1992-1-1 (6.2), 200 x 375 mm web | 57.35 kN | 57.35 kN |
+| The same rule, 159 x 245 mm rib | 29.2 kN, stress rounded to 0.75 MPa | 29.39 kN |
+| EN 1992-1-1 lap, 20 mm bar, all lapped | 1087 mm with bond 3.0 MPa | 1072 mm with 3.04 MPa |
+| ACI 318M-25 development, Grade 420, 28 MPa | 47 and 72 bar diameters | 46.7 and 72.2 |
+
+The other strength checks are held to hand sums, most of them just inside and just past the limit.
+
+Live in ETABS 24.0.0 on scratch models, with the real buttons:
+
+| Test | Result |
+|---|---|
+| ASCE 7-22 with roof live load, snow, rain and earth pressure | 58 of 58 strength and 48 of 48 service base reactions |
+| EN 1990 with roof live load, snow and earth pressure | 26 of 26 and 19 of 19; rain is refused by name |
+| Floor with two diaphragms, or with none | refused for both codes, no load pattern added |
+| Squat building (h/b 1.3) | no across-wind estimate, and the reason is shown |
+| The same frame typed as a 3.2 m square | across-wind patterns for both codes and vortex patterns for EN; shears, overturning and torsion match the base reactions |
+| Joints and coupling beams | typed in; reading from ETABS is refused |
+
+**The across-wind force is an estimate.** Against ASCE 7-22 Table C26.11-3 it gives about 2.15 times the printed moment and about 3 times the acceleration. Two printed results cannot be repeated from their own rounded inputs: the resonance factor and acceleration of Table C26.11-2, and an EN 1991-1-4 Annex B example. There the tests hold the formula and say so.
+
+The first live run failed one row because the test expected across-wind loads on a squat building. The window was right; the test now covers both shapes.
+
+Not tested live: cladding and acceleration results (they are calculated from typed values and write nothing), and joint and coupling beam checks.
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 1541 of 1541 |
+| `--steel-offline` | 69 of 69 |
+| `--loads-live`, the 7 new or changed scenarios, one at a time | 250 of 250 |
+
+All 20 offline suite runs pass. The other four `--loads-live` scenarios and the other live checks were not run again, because their windows did not change.
