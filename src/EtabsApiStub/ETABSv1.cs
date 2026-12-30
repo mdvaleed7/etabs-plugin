@@ -36,6 +36,7 @@ public interface cAnalysisResultsSetup
     int GetOptionNLStatic(ref int @Value);
     int SetCaseSelectedForOutput(string @Name, bool @Selected = true);
     int SetComboSelectedForOutput(string @Name, bool @Selected = true);
+    int SetOptionMultiStepStatic(int @Value);
     int SetOptionNLStatic(int @Value);
 }
 
@@ -68,6 +69,7 @@ public interface cAreaObj
     int GetDiaphragm(string @Name, ref string @DiaphragmName);
     int GetElm(string @Name, ref int @NElm, ref string[] @Elm);
     int GetLabelFromName(string @Name, ref string @Label, ref string @Story);
+    int GetLabelNameList(ref int @NumberNames, ref string[] @MyName, ref string[] @MyLabel, ref string[] @MyStory);
     int GetLoadUniform(string @Name, ref int @NumberItems, ref string[] @AreaName, ref string[] @LoadPat, ref string[] @CSys, ref int[] @Dir, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int GetLocalAxes(string @Name, ref double @Ang, ref bool @Advanced);
     int GetMaterialOverwrite(string @Name, ref string @PropName);
@@ -82,6 +84,7 @@ public interface cAreaObj
     int SetDiaphragm(string @Name, string @DiaphragmName);
     int SetGroupAssign(string @Name, string @GroupName, bool @Remove = false, eItemType @ItemType = (eItemType)0);
     int SetLoadUniform(string @Name, string @LoadPat, double @Value, int @Dir, bool @Replace = true, string @CSys = "Global", eItemType @ItemType = (eItemType)0);
+    int SetOpening(string @Name, bool @IsOpening, eItemType @ItemType = (eItemType)0);
     int SetMaterialOverwrite(string @Name, string @PropName, eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int SetPier(string @Name, string @PierName, eItemType @ItemType = (eItemType)0);
@@ -234,6 +237,7 @@ public interface cFrameObj
     int AddByCoord(double @XI, double @YI, double @ZI, double @XJ, double @YJ, double @ZJ, ref string @Name, string @PropName = "Default", string @UserName = "", string @CSys = "Global");
     int AddByPoint(string @Point1, string @Point2, ref string @Name, string @PropName = "Default", string @UserName = "");
     int Count(string @MyType = "All");
+    int GetAllFrames(ref int @NumberNames, ref string[] @MyName, ref string[] @PropName, ref string[] @StoryName, ref string[] @PointName1, ref string[] @PointName2, ref double[] @Point1X, ref double[] @Point1Y, ref double[] @Point1Z, ref double[] @Point2X, ref double[] @Point2Y, ref double[] @Point2Z, ref double[] @Angle, ref double[] @Offset1X, ref double[] @Offset2X, ref double[] @Offset1Y, ref double[] @Offset2Y, ref double[] @Offset1Z, ref double[] @Offset2Z, ref int[] @CardinalPoint, string @csys = "Global");
     int GetDesignOrientation(string @Name, ref eFrameDesignOrientation @DesignOrientation);
     int GetEndLengthOffset(string @Name, ref bool @AutoOffset, ref double @Length1, ref double @Length2, ref double @RZ);
     int GetGroupAssign(string @Name, ref int @NumberGroups, ref string[] @Groups);
@@ -255,6 +259,7 @@ public interface cFrameObj
     int GetTransformationMatrix(string @Name, ref double[] @Value, bool @IsGlobal = true);
     int SetGroupAssign(string @Name, string @GroupName, bool @Remove = false, eItemType @ItemType = (eItemType)0);
     int SetLoadDistributed(string @Name, string @LoadPat, int @MyType, int @Dir, double @Dist1, double @Dist2, double @Val1, double @Val2, string @CSys = "Global", bool @RelDist = true, bool @Replace = true, eItemType @ItemType = (eItemType)0);
+    int SetLoadPoint(string @Name, string @LoadPat, int @MyType, int @Dir, double @Dist, double @Val, string @CSys = "Global", bool @RelDist = true, bool @Replace = true, eItemType @ItemType = (eItemType)0);
     int SetLocalAxes(string @Name, double @Ang, eItemType @ItemType = (eItemType)0);
     int SetModifiers(string @Name, ref double[] @Value, eItemType @ItemType = (eItemType)0);
     int SetReleases(string @Name, ref bool[] @II, ref bool[] @JJ, ref double[] @StartValue, ref double[] @EndValue, eItemType @ItemType = (eItemType)0);
@@ -309,6 +314,7 @@ public interface cLoadPatterns
     int GetLoadType(string @Name, ref eLoadPatternType @MyType);
     int GetNameList(ref int @NumberNames, ref string[] @MyName);
     int GetSelfWTMultiplier(string @Name, ref double @SelfWTMultiplier);
+    int SetSelfWTMultiplier(string @Name, double @SelfWTMultiplier);
 }
 
 public interface cOAPI

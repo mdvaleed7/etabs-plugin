@@ -1,7 +1,7 @@
 namespace ETABSv1;
 
 public enum eLoadPatternType { Dead, SuperDead, Live, ReduceLive, Rooflive }
-public enum eItemType { Objects }
+public enum eItemType { Objects, Group }
 
 // One 3 x 7 m roof, a wall and an opening. Coordinates and loads in N, mm.
 public partial class cSapModel
@@ -79,7 +79,7 @@ public partial class cSapModel
         return 0;
     }
     public int GetLoadUniform(string name, ref int n, ref string[] areas, ref string[] patterns,
-        ref string[] systems, ref int[] dirs, ref double[] values)
+        ref string[] systems, ref int[] dirs, ref double[] values, eItemType itemType = eItemType.Objects)
     {
         if (MissingLive) return 1;
         if (name == "Wall") { n = 0; return 0; }

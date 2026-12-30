@@ -404,6 +404,7 @@ internal static class InputChecklist
             // GetMaterialOverwrite returns an error for every frame when no frame has an overwrite, so read the tables, which say when they are empty.
             Dictionary<string, string> Overwrites(string kind) => Table(kind + " Assignments - Material Overwrites").ToDictionary(r => Get(r, "UniqueName"), r => Get(r, "Material"));
             Dictionary<string, string> frames = Overwrites("Frame"), shells = Overwrites("Area");
+            var allFrames = BulkRead.Frames(model); var allAreas = BulkRead.Areas(model); var made = new Dictionary<string, string>(StringComparer.Ordinal); // section to material: read once
             int n = 0; string[] names = [];
             Ok(model.FrameObj.GetNameList(ref n, ref names), "List frames");
             foreach (string id in n > 0 ? names : [])
@@ -411,11 +412,12 @@ internal static class InputChecklist
                 eFrameDesignOrientation kind = default; string label = "", storey = "", section = "", auto = "", material = "";
                 Ok(model.FrameObj.GetDesignOrientation(id, ref kind), "Read direction of frame " + id);
                 if (kind is not (eFrameDesignOrientation.Column or eFrameDesignOrientation.Beam)) continue;
-                Ok(model.FrameObj.GetLabelFromName(id, ref label, ref storey), "Read storey of frame " + id);
-                Ok(model.FrameObj.GetSection(id, ref section, ref auto), "Read section of frame " + id);
+                var known = allFrames?.GetValueOrDefault(id);
+                if (known != null) (label, storey) = (known.Label, known.Story); else Ok(model.FrameObj.GetLabelFromName(id, ref label, ref storey), "Read storey of frame " + id);
+                if (known?.Section != null) section = known.Section; else Ok(model.FrameObj.GetSection(id, ref section, ref auto), "Read section of frame " + id);
                 if (section is "" or "None") continue;
                 string own = frames.GetValueOrDefault(id, "None");
-                if (own == "None" && model.PropFrame.GetMaterial(section, ref material) != 0) material = "";
+                if (own == "None" && !made.TryGetValue("F" + section, out material!)) made["F" + section] = material = model.PropFrame.GetMaterial(section, ref material) != 0 ? "" : material;
                 var (concrete, grade) = Material(own == "None" ? material : own);
                 list.Add(new($"{label} {storey}", kind == eFrameDesignOrientation.Column ? Role.Column : Role.Beam, storey, section, concrete, grade, factors.GetValueOrDefault(("Frame object", id))));
             }
@@ -424,16 +426,19 @@ internal static class InputChecklist
             foreach (string id in n > 0 ? names : [])
             {
                 eAreaDesignOrientation kind = default; string label = "", storey = "", section = "", material = "", notes = "", guid = "";
-                Ok(model.AreaObj.GetDesignOrientation(id, ref kind), "Read direction of shell " + id);
+                var known = allAreas?.GetValueOrDefault(id);
+                if (known != null) (kind, label, storey) = (known.Kind, known.Label, known.Story); else Ok(model.AreaObj.GetDesignOrientation(id, ref kind), "Read direction of shell " + id);
                 if (kind is not (eAreaDesignOrientation.Wall or eAreaDesignOrientation.Floor)) continue;
-                Ok(model.AreaObj.GetLabelFromName(id, ref label, ref storey), "Read storey of shell " + id);
+                if (known == null) Ok(model.AreaObj.GetLabelFromName(id, ref label, ref storey), "Read storey of shell " + id);
                 Ok(model.AreaObj.GetProperty(id, ref section), "Read section of shell " + id);
                 if (section is "" or "None") continue; // an opening
                 string own = shells.GetValueOrDefault(id, "None");
                 eShellType shell = default; double t = 0; int colour = 0; eWallPropType wall = default; eSlabType slab = default; eDeckType deck = default;
-                if (own == "None" && (kind == eAreaDesignOrientation.Wall ? model.PropArea.GetWall(section, ref wall, ref shell, ref material, ref t, ref colour, ref notes, ref guid) != 0 :
+                if (own == "None" && made.TryGetValue($"{kind}{section}", out string? before)) material = before;
+                else if (own == "None" && (kind == eAreaDesignOrientation.Wall ? model.PropArea.GetWall(section, ref wall, ref shell, ref material, ref t, ref colour, ref notes, ref guid) != 0 :
                     model.PropArea.GetSlab(section, ref slab, ref shell, ref material, ref t, ref colour, ref notes, ref guid) != 0 &&
                     model.PropArea.GetDeck(section, ref deck, ref shell, ref material, ref t, ref colour, ref notes, ref guid) != 0)) material = "";
+                if (own == "None") made[$"{kind}{section}"] = material ?? "";
                 var (concrete, grade) = Material(own == "None" ? material ?? "" : own);
                 list.Add(new($"{label} {storey}", kind == eAreaDesignOrientation.Wall ? Role.Wall : Role.Slab, storey, section, concrete, grade, factors.GetValueOrDefault(("Shell object", id))));
             }

@@ -166,16 +166,20 @@ internal static class ModelAssignmentReview
             };
             if (code != 0 || count < 0 || (count > 0 && names?.Length != count))
                 throw new InvalidOperationException($"Cannot list {scope} names (ETABS code {code}).");
+            var knownFrames = isFrame && !isSection ? BulkRead.Frames(model) : null; var knownAreas = !isFrame && !isSection ? BulkRead.Areas(model) : null;
             for (int i = 0; i < count; i++)
             {
                 string name = names[i], label = "", story = "", section = "", auto = "", notes = "";
                 if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException($"Missing {scope} name.");
                 if (!isSection)
                 {
-                    code = isFrame ? frames.GetLabelFromName(name, ref label, ref story)
+                    var f = knownFrames?.GetValueOrDefault(name); var a = knownAreas?.GetValueOrDefault(name);
+                    if (f != null || a != null) (code, label, story) = (0, f?.Label ?? a!.Label, f?.Story ?? a!.Story);
+                    else code = isFrame ? frames.GetLabelFromName(name, ref label, ref story)
                                    : areas.GetLabelFromName(name, ref label, ref story);
                     if (code != 0) { label = story = ""; notes += $"Label/story unavailable ({code}). "; }
-                    code = isFrame ? frames.GetSection(name, ref section, ref auto)
+                    if (f?.Section != null) (code, section) = (0, f.Section);
+                    else code = isFrame ? frames.GetSection(name, ref section, ref auto)
                                    : areas.GetProperty(name, ref section);
                     if (code != 0) { section = auto = ""; notes += $"Section unavailable ({code}). "; }
                 }

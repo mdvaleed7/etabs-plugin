@@ -351,6 +351,13 @@ internal sealed partial class SetupReviewForm
             Present(t, $"{done} of {active.Length} flagged cases finished. Review warnings and modal participation in ETABS.");
         }
         Command("Read flags and status", Status);
+        static bool NeedsSwitch(int type, int process) => type != 1 || process != 1;
+        string SolverChange()
+        {
+            int type = 0, process = 0, runs = 0, size = 0, threads = 0; string stiff = "";
+            return _model.Analyze.GetSolverOption_3(ref type, ref process, ref runs, ref size, ref threads, ref stiff) == 0 && !NeedsSwitch(type, process) ? ""
+                : $" The solver options change from solver {type}, process {process} to the Advanced solver inside ETABS (1, 1), because ETABS 24 can report success without solving otherwise.";
+        }
         Command("Preview analysis", () =>
         {
             Snapshot();
@@ -359,20 +366,22 @@ internal sealed partial class SetupReviewForm
             Require(names.Length > 0, "Set analysis run flags in ETABS.");
             var t = Table("Flagged cases", "Case");
             foreach (var c in names) t.Rows.Add(c);
-            Present(t, $"Run analysis for {names.Length} flagged case(s) and their dependencies. No run flags will be changed.",
+            Present(t, $"Run analysis for {names.Length} flagged case(s) and their dependencies. No run flags will be changed." + SolverChange(),
                 () =>
                 {
                     Require(names.SequenceEqual(Flags()), "Run flags changed.");
                     // Ensure ETABS 24 Advanced Solver (1) + GUI Process (1) so API RunAnalysis completes reliably instead of leaving cases NotRun.
                     int solverType = 0, solverProc = 0, numPar = 0, responseFileSize = 0, numThreads = 0;
                     string stiffCase = "";
-                    if (_model.Analyze.GetSolverOption_3(ref solverType, ref solverProc, ref numPar, ref responseFileSize, ref numThreads, ref stiffCase) == 0 &&
-                        (solverType != 1 || solverProc != 1))
-                    {
-                        _model.Analyze.SetSolverOption_3(1, 1, Math.Max(1, numPar), responseFileSize, numThreads, stiffCase ?? "");
-                    }
-                    Check(_model.Analyze.RunAnalysis(), "Run analysis");
+                    Check(_model.Analyze.GetSolverOption_3(ref solverType, ref solverProc, ref numPar, ref responseFileSize, ref numThreads, ref stiffCase), "Read solver options");
+                    bool switched = NeedsSwitch(solverType, solverProc);
+                    if (switched) Check(_model.Analyze.SetSolverOption_3(1, 1, Math.Max(1, numPar), responseFileSize, numThreads, stiffCase ?? ""), "Set solver options");
+                    int ran = _model.Analyze.RunAnalysis();
+                    // ETABS 24 refuses this while the model holds results, so the earlier options are named instead.
+                    bool restored = !switched || _model.Analyze.SetSolverOption_3(solverType, solverProc, numPar, responseFileSize, numThreads, stiffCase ?? "") == 0;
+                    Check(ran, "Run analysis");
                     Status();
+                    if (!restored) MessageBox.Show(this, $"The analysis ran. ETABS keeps the solver options while the model holds results. Yours were solver {solverType}, process {solverProc}: set them again under Analyze > Advanced SAPFire Options after you unlock the model.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 });
         });
     }

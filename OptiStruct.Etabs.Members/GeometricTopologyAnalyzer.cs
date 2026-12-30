@@ -11,6 +11,7 @@ internal sealed class GeometricTopologyAnalyzer(cSapModel model, GravityUnits un
     }
 
     private readonly Dictionary<string, Point> points = new();
+    private bool preloaded;
 
     // Conservative per-end topology review: each candidate end must bear on a
     // continuous primary line that itself reaches known lower-column joints.
@@ -124,6 +125,13 @@ internal sealed class GeometricTopologyAnalyzer(cSapModel model, GravityUnits un
     internal Point ReadPoint(string id)
     {
         if (points.TryGetValue(id, out var p)) return p;
+        if (!preloaded)
+        {
+            preloaded = true;
+            foreach (var (name, at) in BulkRead.Points(model) ?? [])
+                if (double.IsFinite(at.X) && double.IsFinite(at.Y) && double.IsFinite(at.Z)) points[name] = new(name, at.X * units.Metres, at.Y * units.Metres, at.Z * units.Metres);
+            if (points.TryGetValue(id, out p)) return p;
+        }
         double x = 0, y = 0, z = 0;
         if (model.PointObj.GetCoordCartesian(id, ref x, ref y, ref z) != 0 ||
             !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z))
@@ -149,10 +157,12 @@ internal sealed class GeometricTopologyAnalyzer(cSapModel model, GravityUnits un
         string[] names = [];
         if (model.FrameObj.GetNameList(ref count, ref names) != 0 || (names?.Length ?? 0) != count)
             throw new InvalidOperationException("Cannot verify frame list.");
+        var known = BulkRead.Frames(model);
         foreach (var name in names ?? [])
         {
             string i = "", j = "";
-            if (model.FrameObj.GetPoints(name, ref i, ref j) != 0)
+            if (known?.GetValueOrDefault(name) is { } all) (i, j) = (all.I, all.J);
+            else if (model.FrameObj.GetPoints(name, ref i, ref j) != 0)
                 throw new InvalidOperationException($"Cannot verify endpoints for {name}.");
             var a = ReadPoint(i);
             var b = ReadPoint(j);

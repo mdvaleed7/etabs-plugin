@@ -20,7 +20,7 @@ internal static partial class AssignmentLiveChecks
             ("asce combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Asce)), ("en combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Euro)),
             ("asce wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Asce, 0)), ("en wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Euro, 4)), ("detailing", Detailing),
             ("asce roof and earth", (m, dir, _) => RoofAndEarth(m, dir, CodeCombinations.Asce)), ("en roof and earth", (m, dir, _) => RoofAndEarth(m, dir, CodeCombinations.Euro)),
-            ("wind pairs", WindPairs), ("two diaphragms", (m, dir, _) => WindRefused(m, dir, 2)), ("no diaphragm", (m, dir, _) => WindRefused(m, dir, 0))]);
+            ("wind pairs", WindPairs), ("bulk reads", BulkReads), ("two diaphragms", (m, dir, _) => WindRefused(m, dir, 2)), ("no diaphragm", (m, dir, _) => WindRefused(m, dir, 0))]);
     }
 
     private static (string File, string Tip) LoadedColumn(cSapModel m, string folder, string name)

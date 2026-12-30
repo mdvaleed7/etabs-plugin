@@ -339,13 +339,14 @@ internal sealed class WindStudioForm : Form
         tcYPanel.Controls.AddRange([new Label { Text = "Near:", AutoSize = true, Margin = new Padding(0, 6, 2, 0) }, _cmbTcNearY,
             new Label { Text = "Far:", AutoSize = true, Margin = new Padding(6, 6, 2, 0) }, _cmbTcFarY,
             new Label { Text = "Fetch(km):", AutoSize = true, Margin = new Padding(6, 6, 2, 0) }, _numFetchY]);
-        AddPair("Terrain X (Annex B):", tcXPanel, "Terrain Y (Annex B):", tcYPanel);
+        void AddWide(string label, Control c) { grid.Controls.Add(new Label { Text = label, AutoSize = true, Margin = new Padding(4, 7, 4, 2) }, 0, r); grid.Controls.Add(c, 1, r); grid.SetColumnSpan(c, 3); r++; }
+        AddWide("Terrain X (Annex B):", tcXPanel); AddWide("Terrain Y (Annex B):", tcYPanel);
 
         var topoPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         topoPanel.Controls.AddRange([new Label { Text = "Z(m):", AutoSize = true, Margin = new Padding(0, 6, 2, 0) }, _numTopoZ,
             new Label { Text = "L(m):", AutoSize = true, Margin = new Padding(6, 6, 2, 0) }, _numTopoL,
             new Label { Text = "s0:", AutoSize = true, Margin = new Padding(6, 6, 2, 0) }, _numTopoS0]);
-        AddPair("Topography Annex C:", topoPanel, "Manual k3 Override (0=auto):", _numK3Ovr);
+        AddWide("Topography Annex C:", topoPanel); AddWide("Manual k3 Override (0=auto):", _numK3Ovr);
 
         split.Panel1.Controls.Add(grid);
 

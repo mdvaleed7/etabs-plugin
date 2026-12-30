@@ -6,10 +6,17 @@ namespace CSiNET8PluginExample1;
 internal static class LegacyDialogPresentation
 {
     private sealed class NativeOwner(IntPtr handle) : IWin32Window { public IntPtr Handle => handle; }
-    internal static DialogResult Show(Form dialog, IntPtr owner, bool dark)
+    /// <summary>One look for every tool: windows that never got the theme receive it here.</summary>
+    internal static void Prepare(Form dialog, bool dark)
     {
         if (dark && (dialog is SetupReviewForm || dialog is TallBoundStudyForm || dialog is MemberSelectionReleasesForm))
             DarkReview(dialog);
+        else if (dialog.BackColor == SystemColors.Control) UiTheme.Apply(dialog);
+        UiTheme.Polish(dialog);
+    }
+    internal static DialogResult Show(Form dialog, IntPtr owner, bool dark)
+    {
+        Prepare(dialog, dark);
         dialog.StartPosition = FormStartPosition.Manual;
         void Fit()
         {

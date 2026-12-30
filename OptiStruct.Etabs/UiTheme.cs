@@ -34,6 +34,65 @@ public static class UiTheme
         form.ForeColor = Ink;
         form.Font = new Font("Segoe UI", 9.0f);
         StyleTree(form);
+        Polish(form);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> Polished = new();
+
+    /// <summary>
+    /// Repairs what WinForms does to plain text and coloured buttons, once for each control: a single "&amp;" stays visible, a disabled coloured
+    /// button stays readable, and a fixed-height note at the top or bottom grows until its text fits.
+    /// </summary>
+    internal static void Polish(Control root)
+    {
+        foreach (Control c in root.Controls)
+        {
+            if (!Polished.TryGetValue(c, out _))
+            {
+                Polished.Add(c, Polished);
+                bool plain = c.Text.Contains("& ", StringComparison.Ordinal) && !c.Text.Contains("&&", StringComparison.Ordinal);
+                switch (c)
+                {
+                    case Label label:
+                        if (!label.Text.Contains("&&", StringComparison.Ordinal)) label.UseMnemonic = false;
+                        if (!label.AutoSize && !label.AutoEllipsis && label.Dock is DockStyle.Top or DockStyle.Bottom) GrowToFit(label);
+                        break;
+                    case ButtonBase button:
+                        if (plain) button.UseMnemonic = false;
+                        if (button is Button push) ReadableWhenDisabled(push);
+                        break;
+                    case GroupBox when plain: c.Text = c.Text.Replace("& ", "&& ", StringComparison.Ordinal); break;
+                }
+            }
+            if (c.HasChildren) Polish(c);
+        }
+    }
+
+    // Windows draws the text of a disabled flat button in a dark shade of its own colour, which cannot be read on navy, green or red.
+    private static void ReadableWhenDisabled(Button b)
+    {
+        Color on = b.BackColor, edge = b.FlatAppearance.BorderColor, off = Color.FromArgb(222, 229, 238);
+        void Paint()
+        {
+            if (b.Enabled) { if (b.BackColor == off) { b.BackColor = on; b.FlatAppearance.BorderColor = edge; } }
+            else if (b.FlatStyle == FlatStyle.Flat && b.BackColor.GetBrightness() < .6f) { on = b.BackColor; edge = b.FlatAppearance.BorderColor; b.BackColor = off; b.FlatAppearance.BorderColor = Border; }
+        }
+        // Some windows colour the button after the theme, so its colour is watched as well.
+        b.EnabledChanged += (_, _) => Paint(); b.BackColorChanged += (_, _) => Paint(); Paint();
+    }
+
+    private static void GrowToFit(Label label)
+    {
+        int least = label.Height; bool busy = false;
+        void Fit()
+        {
+            if (busy || label.IsDisposed || label.ClientSize.Width < 60 || label.AutoSize) return;
+            var room = new Size(label.ClientSize.Width - label.Padding.Horizontal - 8, int.MaxValue);
+            int need = label.Text.Length == 0 ? least : TextRenderer.MeasureText(label.Text, label.Font, room, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + label.Padding.Vertical + 4;
+            int height = Math.Clamp(need, least, Math.Max(least, 150)); if (height == label.Height) return;
+            busy = true; label.Height = height; busy = false;
+        }
+        label.SizeChanged += (_, _) => Fit(); label.TextChanged += (_, _) => Fit(); label.FontChanged += (_, _) => Fit(); Fit();
     }
 
     public static void StyleTree(Control root)
@@ -169,6 +228,7 @@ public static class UiTheme
             Font = new Font("Segoe UI", 12.5f, FontStyle.Bold),
             ForeColor = Color.White,
             Dock = DockStyle.Top,
+            AutoEllipsis = true,
             Height = 26
         };
         var lblSub = new Label
@@ -227,7 +287,7 @@ public static class UiTheme
     {
         var card = new Panel
         {
-            Size = new Size(274, 112),
+            Size = new Size(274, 134),
             BackColor = CardBg,
             Margin = new Padding(7),
             Cursor = Cursors.Hand,

@@ -204,7 +204,7 @@ internal static partial class AssignmentLiveChecks
         double Edge(string c, bool x, int storey)
         {
             double[] Moves(int k, int corner) { if (k == 0) return new double[3]; int z = 0; string[] o1 = [], e = [], lc = [], st = []; double[] sn = [], u1 = [], u2 = [], u3 = [], r1 = [], r2 = [], r3 = []; Ok(m.Results.JointDispl(ends[(k, corner)], eItemTypeElm.ObjectElm, ref z, ref o1, ref e, ref lc, ref st, ref sn, ref u1, ref u2, ref u3, ref r1, ref r2, ref r3), "Joint movement"); return (x ? u1 : u2).Take(z).ToArray(); }
-            Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Output"); Ok(m.Results.Setup.SetCaseSelectedForOutput(c), "Output"); var a = Moves(storey, 0).Zip(Moves(storey - 1, 0), (p, q) => p - q).ToArray(); var b = Moves(storey, x ? 3 : 1).Zip(Moves(storey - 1, x ? 3 : 1), (p, q) => p - q).ToArray();
+            Ok(m.Results.Setup.DeselectAllCasesAndCombosForOutput(), "Output"); Ok(m.Results.Setup.SetCaseSelectedForOutput(c), "Output"); Ok(m.Results.Setup.SetOptionMultiStepStatic(2), "Every step"); /* this ETABS may have been left on envelopes */ var a = Moves(storey, 0).Zip(Moves(storey - 1, 0), (p, q) => p - q).ToArray(); var b = Moves(storey, x ? 3 : 1).Zip(Moves(storey - 1, x ? 3 : 1), (p, q) => p - q).ToArray();
             Expect(a.Length == 3, $"{c}: three positions of the load"); return a.Zip(b, (p, q) => Math.Max(Math.Abs(p), Math.Abs(q)) / Math.Abs((p + q) / 2)).Max();
         }
         foreach (var (c, x, twist) in new[] { ("EQX", true, f.TwistX.Value), ("EQY", false, f.TwistY.Value) })

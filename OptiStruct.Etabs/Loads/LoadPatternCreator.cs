@@ -80,12 +80,17 @@ namespace CSiNET8PluginExample1
             // Check if pattern already exists
             int numPat = 0;
             string[] names = null;
-            _sapModel.LoadPatterns.GetNameList(ref numPat, ref names);
+            if (_sapModel.LoadPatterns.GetNameList(ref numPat, ref names) != 0) { log.AppendLine($"  FAIL  {name,-12} ETABS did not list its load patterns"); return; }
 
             if (names != null && Array.Exists(names, n =>
                 string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
             {
-                log.AppendLine($"  SKIP  {name,-12} (already exists)");
+                // Left as it is, but a dead load without self-weight or a pattern of another kind must not pass unseen.
+                double weight = 0; eLoadPatternType found = default;
+                bool read = _sapModel.LoadPatterns.GetSelfWTMultiplier(name, ref weight) == 0 & _sapModel.LoadPatterns.GetLoadType(name, ref found) == 0;
+                log.AppendLine(!read ? $"  WARN  {name,-12} already exists; its type and self-weight could not be read"
+                    : found != type || Math.Abs(weight - swMult) > 1e-9 ? $"  WARN  {name,-12} already exists with Type={found}, SW={weight:0.###}; expected Type={type}, SW={swMult:0.###}. Correct it in ETABS"
+                    : $"  SKIP  {name,-12} (already exists)");
                 return;
             }
 

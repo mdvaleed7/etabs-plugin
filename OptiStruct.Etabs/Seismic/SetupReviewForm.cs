@@ -117,7 +117,7 @@ internal sealed partial class SetupReviewForm : Form
                     _status.Text = "Preview changes before applying. Verify inputs on a backup. Changes are not transactional.";
                     build();
                 }
-                finally { _inputs.ResumeLayout(true); _commandBar.ResumeLayout(true); if(LegacyDialogPresentation.IsDark(this)) LegacyDialogPresentation.DarkReview(this); }
+                finally { _inputs.ResumeLayout(true); _commandBar.ResumeLayout(true); if(LegacyDialogPresentation.IsDark(this)) LegacyDialogPresentation.DarkReview(this); else UiTheme.StyleTree(this); UiTheme.Polish(this); }
             }
             button.Click += (_, _) => Run(Open);
             if (header.Controls.Count == 1) Open();

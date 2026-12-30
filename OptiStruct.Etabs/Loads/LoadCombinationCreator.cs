@@ -193,7 +193,7 @@ namespace CSiNET8PluginExample1
 
             // Pre-verify all referenced load cases actually exist to prevent silent empty-lateral combos
             int nLc = 0; string[] lcNames = null;
-            _sapModel.LoadCases.GetNameList(ref nLc, ref lcNames);
+            if (_sapModel.LoadCases.GetNameList(ref nLc, ref lcNames) != 0) { log.AppendLine($"  FAIL  {comboName}: ETABS did not list its load cases"); return; }
             var existingCases = new HashSet<string>(lcNames ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
             var missing = Array.FindAll(cases, c => !existingCases.Contains(c.name));
             if (missing.Length > 0)
@@ -213,7 +213,8 @@ namespace CSiNET8PluginExample1
                 if (r2 != 0) { allOk = false; log.AppendLine($"  WARN  {comboName}: case '{name}' (ret={r2})"); }
             }
 
-            if (allOk)
+            if (!allOk) RemovePartial(comboName, log);
+            else
                 log.AppendLine($"  OK    {comboName}  [{string.Join("  ", Array.ConvertAll(cases, c => $"{(c.sf >= 0 ? "+" : "")}{c.sf:F1}×{c.name}"))}]");
         }
 
@@ -232,15 +233,23 @@ namespace CSiNET8PluginExample1
             foreach (string sub in existingSub)
             {
                 eCNameType ct = eCNameType.LoadCombo;
-                _sapModel.RespCombo.SetCaseList(comboName, ref ct, sub, 1.0);
+                int r2 = _sapModel.RespCombo.SetCaseList(comboName, ref ct, sub, 1.0);
+                if (r2 == 0) continue;
+                log.AppendLine($"  WARN  {comboName}: '{sub}' (ret={r2})"); RemovePartial(comboName, log); return;
             }
             log.AppendLine($"  OK    {comboName} (envelope of {existingSub.Length}/{subCombos.Length} combos)");
         }
 
+        // A combination that lacks one of its loads is worse than none: it looks right and is unsafe.
+        private void RemovePartial(string name, System.Text.StringBuilder log) =>
+            log.AppendLine(_sapModel.RespCombo.Delete(name) == 0
+                ? $"  FAIL  {name}: not every load could be added, so it was removed"
+                : $"  FAIL  {name} is INCOMPLETE and could not be removed. Delete it in ETABS before design.");
+
         private bool ComboExists(string name)
         {
             int n = 0; string[] names = null;
-            _sapModel.RespCombo.GetNameList(ref n, ref names);
+            if (_sapModel.RespCombo.GetNameList(ref n, ref names) != 0) throw new InvalidOperationException("ETABS did not list its load combinations. Check the model before trying again.");
             return names != null &&
                    Array.Exists(names, c => string.Equals(c, name, StringComparison.OrdinalIgnoreCase));
         }

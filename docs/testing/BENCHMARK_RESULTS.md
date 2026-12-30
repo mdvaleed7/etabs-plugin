@@ -554,3 +554,43 @@ Not tested live: column slenderness (typed values), the wind tunnel triggers, ac
 | `--loads-live`, 11 of 12 scenarios | 350 of 350 |
 
 All 20 offline suite runs pass. The mass source scenario was not run again, because its window did not change.
+
+## 23. Review of the code and the windows (30 Dec 2026)
+
+Faults found and corrected:
+
+- The older combination tool reported an envelope as made although a member could not be added, and left incomplete combinations in the model. It now removes them and reports a failure.
+- The older load pattern tool skipped an existing pattern without looking at it. It now warns when the kind or the self-weight is wrong.
+- The analysis command changed the solver options without saying so. It now names the change before and after (KNOWN_ISSUES item 14).
+- In the windows: disabled coloured buttons could not be read, a single "&" was lost, and notes of fixed height were cut off at small sizes. 57 windows were drawn at their smallest size; 11 had cut text or controls before, 4 windows still have minor cases.
+
+Reading time for a scratch model of 20 storeys, 4500 frames and 1280 slabs, from a program outside ETABS. Times on one computer vary from run to run.
+
+| Read | Before | After |
+|---|---|---|
+| Loading diagrams | 12.5 s | 1.8 s |
+| Input checklist, members | 13.7 s | 3.7 s |
+| Members and releases | 43.9 s | 19.3 s |
+| Object modifiers | 13.6 s | 6.8 s |
+| Storeys for wind | 1.0 s | 0.1 s |
+
+Each pair was read from the same model in the same run and gave the same text, up to 1.5 million characters. The live scenario "bulk reads" repeats the comparison on a small model.
+
+The offline suites were also run with a decimal comma (German settings). Drawings and reports keep the decimal point. One suite stops at a test that expects a point in a message.
+
+| Command | Passed |
+|---|---|
+| `--loads-live` | 377 |
+| `--checklist-live` | 52 |
+| `--output-live` | 125 |
+| `--compliance-live` | 253 |
+| `--assign-live` | 106 |
+| `--setup-live` | 6 |
+| `--seismic-live` | 98 |
+| `--staged-live` | 30 |
+| `--steel-live` | 29 |
+| `--wind-live` | 216 |
+| `--apply-ui-offline` | 1720 |
+| `--steel-offline` | 69 |
+
+`--compliance-live` failed 12 checks in its first run and passed when repeated. The test compared with joint movements, and ETABS was set to show only the envelope of a load with several positions. Setting that option by hand gives the same 12 failures; the values of the plugin were right in both cases. The test now sets the option itself. What had changed the option in the first run is not known; the plugin does not touch it.

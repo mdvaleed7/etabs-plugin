@@ -119,6 +119,14 @@ internal static class ApplyUiChecks
         CodeTallChecks.Bending(Must);
         CodeTallChecks.Slender(Must);
         VerifyDialog("SteelMemberForm", () => new SteelMemberForm(null!), new Size(960, 600), "Read selected members", "Copy first row down", "Check strength", "Check deflection", "Export", "Close");
+        // Shared theme: "&" stays, a disabled coloured button is readable, a note grows until it fits.
+        using (var form = new Form { Width = 420, Height = 300 })
+        {
+            var blue = new Button { Text = "Save & close", Enabled = false }; var note = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 20, Text = string.Join(" ", Enumerable.Repeat("a long note & more", 12)) };
+            form.Controls.AddRange([blue, note]); UiTheme.Apply(form); UiTheme.StylePrimaryButton(blue); form.CreateControl(); form.PerformLayout();
+            Must(!blue.UseMnemonic && !note.UseMnemonic, "theme keeps the & sign in buttons and labels"); Must(blue.BackColor.GetBrightness() > .8f, "theme: a disabled blue button turns light even when it is coloured later");
+            blue.Enabled = true; Must(blue.BackColor == UiTheme.PrimaryBlue, "theme: the button gets its colour back"); Must(note.Height > 40 && note.Height <= 150, $"theme: the note grew to {note.Height} px"); note.Text = "short"; Must(note.Height == 20, "theme: and shrinks again");
+        }
         SteelChecks.Members(Must);
 
         // 6. Form1 Slab Screening tab at narrow 1024x680 — verify Push buttons are unclipped!

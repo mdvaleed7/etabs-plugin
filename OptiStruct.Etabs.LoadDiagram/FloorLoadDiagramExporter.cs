@@ -78,6 +78,7 @@ namespace CSiNET8PluginExample1
             }
             catch (InvalidOperationException) { sets = DiagramLoadSets.Unavailable(); }
             catch (InvalidDataException) { sets = DiagramLoadSets.Unavailable(); }
+            var shells = BulkRead.Areas(model); var areaLoads = AllAreaLoads(model);
             foreach (string name in count == 0 ? Array.Empty<string>() : names)
             {
                 bool opening = false;
@@ -86,13 +87,15 @@ namespace CSiNET8PluginExample1
 
                 int n = 0;
                 string[] ids = [];
-                if (model.AreaObj.GetPoints(name, ref n, ref ids) != 0 || n < 3 || ids?.Length != n)
+                if (shells?.GetValueOrDefault(name) is { } shell) (n, ids) = (shell.Joints.Length, shell.Joints);
+                else if (model.AreaObj.GetPoints(name, ref n, ref ids) != 0) n = 0;
+                if (n < 3 || ids?.Length != n)
                     throw new InvalidOperationException($"Cannot read corners for '{name}'.");
                 var points = Array.ConvertAll(ids, geometry.ReadPoint);
                 if (points.Max(p => p.Z) - points.Min(p => p.Z) < 0.0001)
                 {
                     var level = Level(points.Average(p => p.Z));
-                    var direct = opening ? [] : ReadLoads(model, name, units, selected);
+                    var direct = opening ? [] : ReadLoads(model, name, units, selected, areaLoads);
                     floors.Add((level, new Panel(name, points.Select(p => (p.X * 1000, p.Y * 1000)).ToArray(),
                         direct, opening, opening ? [] : sets.For(name))
                     { DownwardComparison = opening ? null : sets.CompareDownward(name, direct) }));
@@ -115,7 +118,7 @@ namespace CSiNET8PluginExample1
                 double baseZ = points.Min(p => p.Z);
                 double start = Along(left);
                 var wall = new Panel(name, points.Select(p => ((Along(p) - start) * 1000, (p.Z - baseZ) * 1000)).ToArray(),
-                    opening ? [] : ReadLoads(model, name, units, selected), opening, opening ? [] : sets.For(name));
+                    opening ? [] : ReadLoads(model, name, units, selected, areaLoads), opening, opening ? [] : sets.For(name));
                 var kind = opening ? "WALL OPENING" : "WALL";
                 sheets.Add(new Sheet($"{kind} {name} | left to right XY (m) ({N(left.X)}, {N(left.Y)}) to ({N(b.X)}, {N(b.Y)}) | base {N(baseZ)} m", [wall]));
             }
@@ -133,10 +136,19 @@ namespace CSiNET8PluginExample1
             string[] frames = [];
             int listed = model.FrameObj.GetNameList(ref total, ref frames);
             Verify(listed, total, "frame list", frames);
+            // One call for the loads of all frames; without it each frame is asked, as before.
+            var ends = BulkRead.Frames(model); int lineCount = 0, pointCount = 0;
+            string[] lineOwners = [], linePatterns = [], lineSystems = [], pointOwners = [], pointPatterns = [], pointSystems = []; int[] lineTypes = [], lineDirs = [], pointTypes = [], pointDirs = [];
+            double[] lineFrom = [], lineTo = [], lineD1 = [], lineD2 = [], lineQ1 = [], lineQ2 = [], pointAt = [], pointDistance = [], pointValue = [];
+            var lineRows = ends == null ? null : BulkRead.ByOwner(model.FrameObj.GetLoadDistributed("All", ref lineCount, ref lineOwners, ref linePatterns, ref lineTypes, ref lineSystems, ref lineDirs, ref lineFrom, ref lineTo, ref lineD1, ref lineD2, ref lineQ1, ref lineQ2, eItemType.Group),
+                lineCount, lineOwners, linePatterns, lineTypes, lineSystems, lineDirs, lineFrom, lineTo, lineQ1, lineQ2);
+            var pointRows = ends == null ? null : BulkRead.ByOwner(model.FrameObj.GetLoadPoint("All", ref pointCount, ref pointOwners, ref pointPatterns, ref pointTypes, ref pointSystems, ref pointDirs, ref pointAt, ref pointDistance, ref pointValue, eItemType.Group),
+                pointCount, pointOwners, pointPatterns, pointTypes, pointSystems, pointDirs, pointAt, pointValue);
             foreach (string frame in total == 0 ? Array.Empty<string>() : frames)
             {
                 string start = "", end = "";
-                if (model.FrameObj.GetPoints(frame, ref start, ref end) != 0)
+                if (ends?.GetValueOrDefault(frame) is { } joined) (start, end) = (joined.I, joined.J);
+                else if (model.FrameObj.GetPoints(frame, ref start, ref end) != 0)
                     throw new InvalidOperationException($"Cannot read endpoints of frame {frame}.");
                 var a = geometry.ReadPoint(start);
                 var b = geometry.ReadPoint(end);
@@ -149,7 +161,13 @@ namespace CSiNET8PluginExample1
                 string[] owners = [], patterns = [], systems = [];
                 int[] types = [], dirs = [];
                 double[] from = [], to = [], d1 = [], d2 = [], q1 = [], q2 = [];
-                int status = model.FrameObj.GetLoadDistributed(frame, ref n, ref owners, ref patterns, ref types,
+                int status = 0;
+                if (lineRows != null)
+                {
+                    var rows = lineRows.GetValueOrDefault(frame) ?? []; n = rows.Length;
+                    (owners, patterns, types, systems, dirs, from, to, q1, q2) = (lineOwners.Pick(rows), linePatterns.Pick(rows), lineTypes.Pick(rows), lineSystems.Pick(rows), lineDirs.Pick(rows), lineFrom.Pick(rows), lineTo.Pick(rows), lineQ1.Pick(rows), lineQ2.Pick(rows));
+                }
+                else status = model.FrameObj.GetLoadDistributed(frame, ref n, ref owners, ref patterns, ref types,
                     ref systems, ref dirs, ref from, ref to, ref d1, ref d2, ref q1, ref q2, eItemType.Objects);
                 Verify(status, n, $"distributed loads for {frame}", owners, patterns, types, systems, dirs, from, to, q1, q2);
                 for (int i = 0; i < n; i++)
@@ -166,7 +184,12 @@ namespace CSiNET8PluginExample1
 
                 n = 0;
                 double[] relative = [], distance = [], value = [];
-                status = model.FrameObj.GetLoadPoint(frame, ref n, ref owners, ref patterns, ref types,
+                if (pointRows != null)
+                {
+                    var rows = pointRows.GetValueOrDefault(frame) ?? []; n = rows.Length;
+                    (owners, patterns, types, systems, dirs, relative, value) = (pointOwners.Pick(rows), pointPatterns.Pick(rows), pointTypes.Pick(rows), pointSystems.Pick(rows), pointDirs.Pick(rows), pointAt.Pick(rows), pointValue.Pick(rows));
+                }
+                else status = model.FrameObj.GetLoadPoint(frame, ref n, ref owners, ref patterns, ref types,
                     ref systems, ref dirs, ref relative, ref distance, ref value, eItemType.Objects);
                 Verify(status, n, $"point loads for {frame}", owners, patterns, types, systems, dirs, relative, value);
                 for (int i = 0; i < n; i++)
@@ -197,8 +220,12 @@ namespace CSiNET8PluginExample1
             var points = model.PointObj;
             int status = points.GetAllPoints(ref count, ref ids, ref x, ref y, ref z, "Global");
             Verify(status, count, "joint coordinates", ids, x, y, z);
+            int all = 0; string[] allOwners = [], allPatterns = [], allSystems = []; int[] allSteps = []; double[] a1 = [], a2 = [], a3 = [], b1 = [], b2 = [], b3 = [];
+            // Joints without a load are then skipped without asking for each one.
+            var loaded = BulkRead.ByOwner(BulkRead.Enabled ? points.GetLoadForce("All", ref all, ref allOwners, ref allPatterns, ref allSteps, ref allSystems, ref a1, ref a2, ref a3, ref b1, ref b2, ref b3, eItemType.Group) : 1, all, allOwners);
             for (int j = 0; j < count; j++)
             {
+                if (loaded != null && !loaded.ContainsKey(ids[j])) continue;
                 int n = 0;
                 string[] owners = [], patterns = [], systems = [];
                 int[] steps = [];
@@ -1236,8 +1263,17 @@ namespace CSiNET8PluginExample1
             html.Append("</svg>");
         }
 
-        private static Assignment[] ReadLoads(cSapModel model, string name, GravityUnits units, IReadOnlySet<string>? selected)
+        /// <summary>Areas that carry a uniform load, or null when ETABS did not answer for the whole model.</summary>
+        private static HashSet<string>? AllAreaLoads(cSapModel model)
         {
+            if (!BulkRead.Enabled) return null;
+            int n = 0; string[] areas = [], patterns = [], systems = []; int[] directions = []; double[] values = [];
+            return BulkRead.ByOwner(model.AreaObj.GetLoadUniform("All", ref n, ref areas, ref patterns, ref systems, ref directions, ref values, eItemType.Group), n, areas)?.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static Assignment[] ReadLoads(cSapModel model, string name, GravityUnits units, IReadOnlySet<string>? selected, HashSet<string>? loaded)
+        {
+            if (loaded != null && !loaded.Contains(name)) return [];
             int count = 0;
             string[] areas = [], patterns = [], systems = [];
             int[] directions = [];

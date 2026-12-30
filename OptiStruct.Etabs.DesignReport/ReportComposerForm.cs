@@ -26,7 +26,7 @@ internal sealed class ReportComposerForm : Form
     private bool _updatingChecks;
 
     private readonly Label _brandingSummary = new() { AutoSize = true, MaximumSize = new Size(760, 36), ForeColor = UiTheme.Ink };
-    private readonly Label _readinessBanner = new() { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = UiTheme.NavyDark };
+    private readonly Label _readinessBanner = new() { Dock = DockStyle.Top, Height = 24, Padding = new Padding(0, 0, 0, 6), Font = new Font("Segoe UI", 9f, FontStyle.Bold), ForeColor = UiTheme.NavyDark };
 
     private readonly CheckedListBox _modulesList = new()
     {
@@ -166,7 +166,7 @@ internal sealed class ReportComposerForm : Form
             Dock = DockStyle.Top,
             Height = 32,
             ForeColor = UiTheme.Muted,
-            Text = "Auto-collected session modules (populated automatically when you calculate/read results; unrun modules cannot be ticked):"
+            Text = "Filled in when a tool calculates or reads results. Tools that have not run cannot be ticked."
         };
         _modulesList.ItemCheck += (_, e) =>
         {

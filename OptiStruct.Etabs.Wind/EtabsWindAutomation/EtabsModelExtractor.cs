@@ -40,6 +40,7 @@ public static class EtabsModelExtractor
             elevations?.Length != storyCount || heights?.Length != storyCount)
             throw new InvalidOperationException("Incomplete ETABS story data.");
 
+        var joints = CSiNET8PluginExample1.BulkRead.Points(sapModel);
         var stories = new List<StoryGeometry>();
         for (var i = 0; i < storyCount; i++)
         {
@@ -50,7 +51,7 @@ public static class EtabsModelExtractor
                 continue;
             }
 
-            var (widthX, widthY) = GetStoryPlanDimensions(sapModel, storyNames[i]);
+            var (widthX, widthY) = GetStoryPlanDimensions(sapModel, storyNames[i], joints);
 
             stories.Add(new StoryGeometry
             {
@@ -69,7 +70,7 @@ public static class EtabsModelExtractor
         return ordered;
     }
 
-    private static (double WidthX, double WidthY) GetStoryPlanDimensions(cSapModel sapModel, string storyName)
+    private static (double WidthX, double WidthY) GetStoryPlanDimensions(cSapModel sapModel, string storyName, Dictionary<string, (double X, double Y, double Z)>? all)
     {
         var pointCount = 0;
         string[] pointNames = Array.Empty<string>();
@@ -84,7 +85,8 @@ public static class EtabsModelExtractor
             var x = 0.0;
             var y = 0.0;
             var z = 0.0;
-            ret = sapModel.PointObj.GetCoordCartesian(pointNames[i], ref x, ref y, ref z, "Global");
+            if (all != null && all.TryGetValue(pointNames[i], out var at)) (x, y) = (at.X, at.Y);
+            else ret = sapModel.PointObj.GetCoordCartesian(pointNames[i], ref x, ref y, ref z, "Global");
             if (ret != 0 || !double.IsFinite(x) || !double.IsFinite(y))
                 throw new InvalidOperationException($"Invalid coordinates on story {storyName}.");
             xs.Add(x);

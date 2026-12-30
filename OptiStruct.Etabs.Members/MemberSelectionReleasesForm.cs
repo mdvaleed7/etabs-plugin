@@ -176,7 +176,7 @@ namespace CSiNET8PluginExample1
                 Padding = new Padding(6, 4, 0, 0)
             };
 
-            var pinBrace = new Button { Text = "Brace preset: release M2 + M3 both ends", AutoSize = true, MinimumSize = new Size(240, 30), Margin = new Padding(0, 0, 0, 6) };
+            var pinBrace = new Button { Text = "Pin braces: M2 + M3 both ends", AutoSize = true, MinimumSize = new Size(240, 30), Margin = new Padding(0, 0, 0, 6) };
             pinBrace.Click += (s, e) =>
             {
                 _typeFilter.SelectedItem = "Brace";
@@ -472,10 +472,13 @@ namespace CSiNET8PluginExample1
             var uncertain = new HashSet<string>(StringComparer.Ordinal);
             var directTerminal = new HashSet<string>(StringComparer.Ordinal);
             var stories = new Dictionary<string,HashSet<string>>(StringComparer.Ordinal);
+            var frames = BulkRead.Frames(_model);
             foreach (var m in members)
             {
                 string a = "", b = "";
-                if (_model.FrameObj.GetPoints(m.Name, ref a, ref b) != 0 || a!=m.IPoint || b!=m.JPoint)
+                if (frames?.GetValueOrDefault(m.Name) is { } known) (a, b) = (known.I, known.J);
+                else if (_model.FrameObj.GetPoints(m.Name, ref a, ref b) != 0) a = "";
+                if (a!=m.IPoint || b!=m.JPoint)
                     throw new InvalidOperationException($"Cannot verify current joints for {m.Name}.");
                 var pa=geometry.ReadPoint(a);var pb=geometry.ReadPoint(b);
                 if(m.Orientation==eFrameDesignOrientation.Column)
@@ -509,10 +512,12 @@ namespace CSiNET8PluginExample1
             string[] panels = [];
             if (_model.AreaObj.GetNameList(ref count, ref panels) != 0 || (panels?.Length ?? 0) != count)
                 throw new InvalidOperationException("Cannot check wall supports.");
+            var shells = BulkRead.Areas(_model);
             foreach (string panel in panels ?? [])
             {
                 var orientation = eAreaDesignOrientation.Null;
-                if (_model.AreaObj.GetDesignOrientation(panel, ref orientation) != 0)
+                if (shells?.GetValueOrDefault(panel) is { } shell) orientation = shell.Kind;
+                else if (_model.AreaObj.GetDesignOrientation(panel, ref orientation) != 0)
                     throw new InvalidOperationException($"Cannot check panel {panel}.");
                 if (orientation != eAreaDesignOrientation.Wall) continue;
                 string[] joints = [];
@@ -569,11 +574,13 @@ namespace CSiNET8PluginExample1
                 throw new InvalidOperationException($"ETABS could not return a consistent frame list (code {ret}).");
 
             var result = new List<FrameReleaseMember>(count);
-            // ponytail: one set of ETABS API reads per frame; switch to bulk GetAllFrames if large-model loading becomes slow.
+            var bulk = BulkRead.Frames(_model);
             foreach (string name in names)
             {
                 string label = "", story = "";
-                ret = _model.FrameObj.GetLabelFromName(name, ref label, ref story);
+                var known = bulk?.GetValueOrDefault(name);
+                if (known != null) (label, story) = (known.Label, known.Story);
+                else ret = _model.FrameObj.GetLabelFromName(name, ref label, ref story);
                 if (ret != 0) throw new InvalidOperationException($"Could not read the label/story for frame '{name}' (code {ret}).");
 
                 eFrameDesignOrientation orientation = eFrameDesignOrientation.Null;
@@ -581,7 +588,8 @@ namespace CSiNET8PluginExample1
                 if (ret != 0) throw new InvalidOperationException($"Could not read the design orientation for frame '{name}' (code {ret}).");
 
                 string section = "", autoSelect = "";
-                if (_model.FrameObj.GetSection(name, ref section, ref autoSelect) != 0) section = "(unavailable)";
+                if (known?.Section != null) section = known.Section;
+                else if (_model.FrameObj.GetSection(name, ref section, ref autoSelect) != 0) section = "(unavailable)";
 
                 var iEnd = new bool[DofCount];
                 var jEnd = new bool[DofCount];
@@ -592,7 +600,9 @@ namespace CSiNET8PluginExample1
                     throw new InvalidOperationException($"Could not read the current releases for frame '{name}' (code {ret}).");
 
                 string ip = "", jp = "";
-                if (_model.FrameObj.GetPoints(name,ref ip,ref jp)!=0 || string.IsNullOrWhiteSpace(ip) || string.IsNullOrWhiteSpace(jp)) throw new InvalidOperationException("Missing frame endpoints.");
+                if (known != null) (ip, jp) = (known.I, known.J);
+                else if (_model.FrameObj.GetPoints(name,ref ip,ref jp)!=0) ip = "";
+                if (string.IsNullOrWhiteSpace(ip) || string.IsNullOrWhiteSpace(jp)) throw new InvalidOperationException("Missing frame endpoints.");
                 double angle=0;bool advanced=false;
                 double? localAngle=_model.FrameObj.GetLocalAxes(name,ref angle,ref advanced)==0&&double.IsFinite(angle)?angle:null;
                 result.Add(new FrameReleaseMember

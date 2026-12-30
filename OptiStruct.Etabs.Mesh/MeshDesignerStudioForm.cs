@@ -26,7 +26,7 @@ internal sealed class MeshDesignerStudioForm : Form
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=6,Padding=new Padding(8)};
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,43));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,75));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,74));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,43));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        var banner=new Label{Dock=DockStyle.Fill,Text="MESH DESIGNER  |  Planar shell preview and existing native element audit. No model changes or analysis runs.",BackColor=UiTheme.NavyDark,ForeColor=Color.White,Padding=new Padding(10),Font=new Font("Segoe UI",11,FontStyle.Bold)};
+        var banner=new Label{Dock=DockStyle.Fill,Text="MESH DESIGNER  |  Shell mesh preview and element audit. No model changes.",BackColor=UiTheme.NavyDark,ForeColor=Color.White,Padding=new Padding(10),Font=new Font("Segoe UI",11,FontStyle.Bold)};
         layout.Controls.Add(banner,0,0);
         var top=Flow();Add(top,"Unique area ID",area);var reload=new Button{Text="Reload area IDs",AutoSize=true};top.Controls.Add(reload);
         var selected=new Button{Text="Use ETABS selection",AutoSize=true};top.Controls.Add(selected);
