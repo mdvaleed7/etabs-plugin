@@ -594,3 +594,5 @@ The offline suites were also run with a decimal comma (German settings). Drawing
 | `--steel-offline` | 69 |
 
 `--compliance-live` failed 12 checks in its first run and passed when repeated. The test compared with joint movements, and ETABS was set to show only the envelope of a load with several positions. Setting that option by hand gives the same 12 failures; the values of the plugin were right in both cases. The test now sets the option itself. What had changed the option in the first run is not known; the plugin does not touch it.
+
+AutoVerify v6 takes this code as its base. Because a new base hides the changes before it, the changed foundation rule (IS 1904:2021 17.1, sliding 1.75 and overturning 2.0) was tested separately. Before a test was added, 39 of 67 deliberate faults in the changed lines were found; with it, 54 of 67 (80.6 %, limit 65 %). The new engine test works from a 1000 kN footing calculated by hand and also checks that each code prints its own clause.
