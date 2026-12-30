@@ -5,7 +5,7 @@ namespace CSiNET8PluginExample1;
 
 /// <summary>
 /// Bending strength with axial force for <see cref="CodeDetailing"/>, by strain compatibility with a rectangular stress block:
-/// ACI 318M-25 21.2.2, 22.2 and 22.4.2; EN 1992-1-1 3.1.7, 6.1 and 5.8.9 (from printed handbooks). Moments must already hold second-order effects.
+/// ACI 318M-25 21.2.2, 22.2 and 22.4.2; EN 1992-1-1 3.1.7, 6.1 and 5.8.9 (from printed handbooks). Second-order moments of columns are in CodeDetailingSlender.cs.
 /// </summary>
 internal static partial class CodeDetailing
 {
@@ -21,7 +21,7 @@ internal static partial class CodeDetailing
     }
     internal sealed partial class Column
     {
-        [Category("5 Forces"), DisplayName("Design moment, parallel to the depth kNm"), Description("With second-order effects. Checked over the whole range from the smallest to the largest compression.")] public double DepthMoment { get; set; }
+        [Category("5 Forces"), DisplayName("Design moment, parallel to the depth kNm"), Description("First-order, or with second-order effects: see group 8. Checked over the whole range from the smallest to the largest compression.")] public double DepthMoment { get; set; }
         [Category("5 Forces"), DisplayName("Design moment, parallel to the width kNm")] public double WidthMoment { get; set; }
         [Category("5 Forces"), DisplayName("Shear from the analysis, parallel to the width kN")] public double WidthShear { get; set; }
         internal Column Turned()
@@ -144,12 +144,20 @@ internal static partial class CodeDetailing
         // EN 1992-1-1 6.1(4): eccentricity of h/30 and 20 mm at least. ACI covers it with Pn,max.
         double Demand(double moment, double size) => moment > 0 && code != Aci ? Max(moment, m.Axial * Max(size / 30, 20) / 1000) : moment;
         double x = Demand(m.DepthMoment, m.Round ? m.Width : m.Depth), y = Demand(m.WidthMoment, m.Width);
-        if (x <= 0 && y <= 0) { s.Note("Bending strength", $"Enter the design moments with second-order effects. Strength {N(depth, 1)} kNm parallel to the depth, {N(width, 1)} kNm parallel to the width{between}", BendingClause(code)); return; }
+        if (x <= 0 && y <= 0) { s.Note("Bending strength", $"Enter the design moments. Strength {N(depth, 1)} kNm parallel to the depth, {N(width, 1)} kNm parallel to the width{between}", BendingClause(code)); return; }
+        double plainX = m.DepthMoment, plainY = m.WidthMoment;
+        if (Second(s, m, code, m.DepthMoment, m.WidthMoment) is { } more)
+        {
+            if (double.IsNaN(more.X.Full) || double.IsNaN(more.Y.Full)) return; between += ", second-order moment included";
+            if (m.Round) { s.AtLeast("Bending strength", depth, more.X.Full, " kNm", BendingClause(code), 1, between); return; } (x, y, plainX, plainY) = (more.X.Full, more.Y.Full, more.X.Plain, more.Y.Plain);
+        }
         if (m.Round) { double both = Sqrt(m.DepthMoment * m.DepthMoment + m.WidthMoment * m.WidthMoment); s.AtLeast("Bending strength", depth, Demand(both, m.Width), " kNm", BendingClause(code), 1, between); return; }
         if (x > 0) s.AtLeast("Bending strength, parallel to the depth", depth, x, " kNm", BendingClause(code), 1, between); if (y > 0) s.AtLeast("Bending strength, parallel to the width", width, y, " kNm", BendingClause(code), 1, between);
         if (x <= 0 || y <= 0) return;
         double share = least * 1000 / (m.Fcd * one.Gross + law.Fy * one.Bars.Sum(b => b.Area)), power = code == Aci ? 1 : 1 + .5 * Clamp((share - .1) / .6, 0, 1) + .5 * Clamp((share - .7) / .3, 0, 1);
-        double sum = Pow(m.DepthMoment / depth, power) + Pow(m.WidthMoment / width, power); bool single = x <= depth && y <= width;
+        double Sum(double a, double b) => Pow(a / depth, power) + Pow(b / width, power);
+        // Smallest eccentricity and imperfection in one direction at a time: ACI R6.6.4.5.4, EN 1992-1-1 5.8.9(2).
+        double sum = Max(Sum(x, plainY), Sum(plainX, y)); bool single = x <= depth && y <= width;
         // The straight line used for ACI is on the safe side: it can show a pass, not a failure.
         s.Rows.Add(new("Bending both ways", "at most 1", $"{N(sum, 3)} (power {N(power, 2)})", code == Aci ? "22.4, straight line between the two strengths" : "EN 1992-1-1 (5.39)", sum <= 1 + 1e-9 ? Pass : code == Aci && single ? NotChecked : Fail));
     }

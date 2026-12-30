@@ -110,6 +110,19 @@ internal static partial class CodeWind
                 patterns.Add(Sideways("A" + d.Name, $"Across-wind estimate, wind along {d.Name}", (low, high) => 1.5 * c.Moment / Pow(h, 3) * (high * high - low * low)));
             }
 
+            // Along the wind: a test may not go below 80 % of the code.
+            if ((x ? t.Data?.AlongX : t.Data?.AlongY) is > 0 and double tested) Add("Wind tunnel moment along the wind", $"at least {.8 * moment:#,0} kNm", $"{tested:#,0} kNm", tested >= .8 * moment ? Pass : us != null ? Fail : NotChecked, us != null ? "ASCE 7-22 31.4.4. Use the storey loads of the report, raised to this where needed" : "80 % is the rule of ASCE 7-22 31.4.4; EN 1991-1-4 leaves it to the authority");
+
+            // Inner corners of an L, T, U or cross plan.
+            double cut = site?.Shape == Notched ? x ? site.NotchX : site.NotchY : 0;
+            if (cut > 0)
+            {
+                ModelWriteGuard.Require(cut < depth, $"The inner corner along {d.Name} is longer than the plan."); double qh = us != null ? .613 * Kz(us.Exposure, h) * us.Kzt * us.Ke * us.Kd * us.Speed * us.Speed / 1000 : Pressure(eu!, h); var (push, arm) = Notch(near * qh, d.Gust, us != null, cut, depth);
+                Add("Inner corner, sideways", "", $"{push * h:#,0} kN with an arm of {arm:0.##} m", Estimate, "upper bound by judgement: full windward pressure on the side face of the corner, full suction on the opposite side" + crowd);
+                // The corner can be at either end of the plan: one pattern for each sense of the twist.
+                foreach (var (letter, sense) in new[] { ("N", 1), ("K", -1) }) patterns.Add(new(letter + d.Name, $"Inner corner, wind along {d.Name}, twist {(sense > 0 ? "+" : "-")}", [.. Sideways("", "", (low, high) => push * (high - low)).Loads.Select(l => l with { Mz = sense * (l.Fx + l.Fy) * arm })]));
+            }
+
             // Twisting, straight along the height with the mode.
             if (twist is { Sigma: > 0 } or { Moment: > 0 })
             {

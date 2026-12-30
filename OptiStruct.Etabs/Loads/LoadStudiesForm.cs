@@ -275,9 +275,9 @@ internal sealed class LoadStudiesForm : Form
         {
             foreach (var (name, list) in parts) foreach (var c in list) c.Visible = name == code.Text;
             _note.Text = code.Text == CodeCombinations.Asce
-                ? "Strength combinations of ASCE 7-22 2.3.1 and 2.3.6, and allowable stress combinations of 2.4.1 and 2.4.5 as the service set. Flood, ice, tornado, overstrength and self-straining loads are not included. Every wind case is used with both signs: define the cases of Figure 27.3-8 as separate load cases. Spectrum cases must already be scaled."
+                ? "Strength combinations of ASCE 7-22 2.3.1 and 2.3.6, and allowable stress combinations of 2.4.1 and 2.4.5 as the service set. Flood, ice, tornado, overstrength and self-straining loads are not included. Every wall wind case is used with both signs: define the cases of Figure 27.3-8 as separate load cases. Roof patterns of the wind window join the wall wind that blows the same way; across-wind and twisting patterns join the full force of their direction, at full value. Spectrum cases must already be scaled."
                 : code.Text == CodeCombinations.Euro
-                ? "EN 1990 with the recommended γ and ψ values: strength (STR, Set B), seismic 6.4.3.4 and the three service sets. Your National Annex can change them: use Edit factors. The balance check (EQU, Set A: 0.9 and 1.1 on dead load) and the ground sets are not included. γI must already be in the earthquake cases."
+                ? "EN 1990 with the recommended γ and ψ values: strength (STR, Set B), seismic 6.4.3.4 and the three service sets. Roof patterns of the wind window join the wall wind that blows the same way; across-wind and twisting patterns join the full force of their direction, at full value. Your National Annex can change them: use Edit factors. The balance check (EQU, Set A: 0.9 and 1.1 on dead load) and the ground sets are not included. γI must already be in the earthquake cases."
                 : indianNote;
         };
         foreach (var (name, list) in parts) foreach (var c in list) c.Visible = name == CodeCombinations.Indian;

@@ -20,7 +20,7 @@ internal static partial class AssignmentLiveChecks
             ("asce combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Asce)), ("en combinations", (m, dir, _) => CodeSets(m, dir, CodeCombinations.Euro)),
             ("asce wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Asce, 0)), ("en wind", (m, dir, _) => CodeWinds(m, dir, CodeWindForm.Euro, 4)), ("detailing", Detailing),
             ("asce roof and earth", (m, dir, _) => RoofAndEarth(m, dir, CodeCombinations.Asce)), ("en roof and earth", (m, dir, _) => RoofAndEarth(m, dir, CodeCombinations.Euro)),
-            ("two diaphragms", (m, dir, _) => WindRefused(m, dir, 2)), ("no diaphragm", (m, dir, _) => WindRefused(m, dir, 0))]);
+            ("wind pairs", WindPairs), ("two diaphragms", (m, dir, _) => WindRefused(m, dir, 2)), ("no diaphragm", (m, dir, _) => WindRefused(m, dir, 0))]);
     }
 
     private static (string File, string Tip) LoadedColumn(cSapModel m, string folder, string name)
@@ -236,6 +236,37 @@ internal static partial class AssignmentLiveChecks
             var have = got.Where(g => g.Key.StartsWith(start)).ToArray(); Expect(have.Length == want.Count && want.All(e => have.Count(g => Same(e, g.Value)) == 1), $"{code} {what} with roof and earth loads: {want.Count(e => have.Any(g => Same(e, g.Value)))} of {want.Count} expected base reactions among {have.Length}");
             foreach (var g in have.Where(g => !want.Any(e => Same(e, g.Value))).Take(5)) Console.WriteLine($"     not expected: {g}"); foreach (var e in want.Where(e => !have.Any(g => Same(e, g.Value))).Take(5)) Console.WriteLine($"     missing: {e}");
         }
+    }
+
+    // ---------- wall, roof, across and twisting wind joined by the combination window: reactions of every set, wind only counted from the codes ----------
+    private static void WindPairs(cSapModel m, string folder, string name)
+    {
+        string file = Path.Combine(folder, "NOT_FOR_CONSTRUCTION_wind_pairs.EDB"); Build(m, file, 1); file = m.GetModelFilename(true); const string code = CodeWindForm.Asce;
+        using (var form = new CodeWindForm(m))
+        {
+            After<ComboBox>(form, "Code").SelectedItem = code; After<TextBox>(form, "Pattern prefix").Text = "W_"; After<NumericUpDown>(form, "Basic speed V, 3-second gust m/s").Value = 50; After<NumericUpDown>(form, "First frequency X Hz").Value = .8m; After<NumericUpDown>(form, "Y Hz").Value = .7m;
+            After<ComboBox>(form, "Plan shape").SelectedItem = CodeWind.Notched; After<NumericUpDown>(form, "Inner corner X m").Value = 6; After<NumericUpDown>(form, "Inner corner Y m").Value = 4; var data = (DataGridView)typeof(CodeWindForm).GetField("_data", Any)!.GetValue(form)!; data.Rows[1].Cells[4].Value = 300.0; Named<CheckBox>(form, "Roof uplift patterns").Checked = true;
+            DialogAnswers.Problems.Clear(); Press(form, "Read storeys"); Press(form, "Calculate"); var brief = (DataTable)((DataGridView)typeof(CodeWindForm).GetField("_brief", Any)!.GetValue(form)!).DataSource!; Expect(brief.Rows.Count > 10, $"wind tunnel brief has {brief.Rows.Count} lines"); Press(form, "Apply wind"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        using (var form = new LoadStudiesForm(m, 13))
+        {
+            After<ComboBox>(form, "Code").SelectedItem = CodeCombinations.Asce; var grid = (DataGridView)typeof(LoadStudiesForm).GetField("_input", Any)!.GetValue(form)!; string Role(string c) => c == "Dead" ? "Dead" : c is "W_C1X" or "W_C2YP" ? "Wind" : c is "W_NX" or "W_KX" or "W_TX" ? CodeCombinations.SideWind : c.StartsWith("W_R") ? CodeCombinations.RoofWind : "Ignore";
+            void Go(Func<string, string> role) { foreach (DataGridViewRow r in grid.Rows) r.Cells[1].Value = role($"{r.Cells[0].Value}"); DialogAnswers.Problems.Clear(); Press(form, "Calculate"); }
+            Tree(form).OfType<TextBox>().Single(t => t.Text == "REV_").Text = "QA_"; var confirm = Named<CheckBox>(form, "Reviewed project code edition, factors and concurrency");
+            Go(c => c == "W_RXP" ? "Wind" : Role(c)); Expect(DialogAnswers.Problems.Any(p => p.Contains("must not change its sign")) && !confirm.Enabled, "roof pattern refused as ordinary wind: " + string.Join(" | ", DialogAnswers.Problems));
+            Go(Role); confirm.Checked = true; Press(form, "Apply combinations"); Console.WriteLine("     window: " + string.Join(" | ", DialogAnswers.Problems));
+        }
+        Solve(m, file); int nc = 0; string[] combos = []; Ok(m.RespCombo.GetNameList(ref nc, ref combos), "Combination names"); var got = Reactions(m, [.. combos.Where(c => c.StartsWith("QA_2"))], true); var one = Reactions(m, ["Dead", "W_C1X", "W_C2YP", "W_NX", "W_KX", "W_TX", "W_RXP", "W_RXN", "W_RYP", "W_RYN"], false);
+        // Strength: 1.4 D, 1.2 D (combination 2 without live load), 1.2 D + W and 0.9 D + W for every set of winds.
+        var winds = new List<(string, double)[]>(); foreach (int w in new[] { 1, -1 })
+        {
+            string roof = w > 0 ? "W_RXP" : "W_RXN", lift = w > 0 ? "W_RYP" : "W_RYN"; winds.AddRange([[("W_C1X", w)], [("W_C1X", w), (roof, 1)], [("W_C2YP", w)], [("W_C2YP", w), (lift, .75)]]);
+            foreach (string corner in new[] { "W_NX", "W_KX" }) foreach (int a in new[] { 1, -1 }) foreach (int t in new[] { 1, -1 }) { winds.Add([("W_C1X", w), (corner, a), ("W_TX", t)]); winds.Add([("W_C1X", w), (corner, a), ("W_TX", t), (roof, 1)]); }
+        }
+        double[] Add(double dead, (string Case, double K)[] set) { double[] s = new double[6]; foreach (var (c, k) in set.Append(("Dead", dead))) { var r = one[c]; double[] v = [r.Fx, r.Fy, r.Fz, r.Mx, r.My, r.Mz]; for (int i = 0; i < 6; i++) s[i] += k * v[i]; } return s; }
+        var want = new List<double[]> { Add(1.4, []), Add(1.2, []) }; foreach (var w in winds) { want.Add(Add(1.2, w)); want.Add(Add(.9, w)); }
+        int found = want.Count(e => got.Values.Count(r => new[] { r.Fx, r.Fy, r.Fz, r.Mx, r.My, r.Mz }.Zip(e).All(q => Math.Abs(q.First - q.Second) < .02 + 1e-6 * Math.Abs(q.Second))) == 1);
+        Expect(want.Count == 82 && got.Count == want.Count && found == want.Count, $"wind pairs: {found} of {want.Count} expected strength sets among {got.Count}, all six base reactions"); Expect(one["W_RXP"].Fz < -10 && got.Values.Min(r => r.Fz) < .9 * one["Dead"].Fz - 10, "uplift reduces the smallest base force");
     }
 
     // ---------- the wind window needs one diaphragm on each floor ----------

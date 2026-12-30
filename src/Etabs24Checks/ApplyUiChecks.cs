@@ -112,10 +112,12 @@ internal static class ApplyUiChecks
         CodeActionChecks.Wind(Must);
         CodeTallChecks.Wind(Must);
         CodeTallChecks.Site(Must);
+        CodeTallChecks.Tunnel(Must);
         VerifyDialog("CodeDetailingForm", () => new CodeDetailingForm(null), new Size(900, 560), "Read from ETABS", "Check bars", "Export", "Close");
         CodeActionChecks.Detailing(Must);
         CodeTallChecks.Strength(Must);
         CodeTallChecks.Bending(Must);
+        CodeTallChecks.Slender(Must);
         VerifyDialog("SteelMemberForm", () => new SteelMemberForm(null!), new Size(960, 600), "Read selected members", "Copy first row down", "Check strength", "Check deflection", "Export", "Close");
         SteelChecks.Members(Must);
 

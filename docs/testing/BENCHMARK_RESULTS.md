@@ -522,3 +522,35 @@ Not tested live: neighbours and plan shapes (they only change the size of forces
 | `--loads-live`, the 5 changed scenarios | 303 of 303 |
 
 All 20 offline suite runs pass. The combination scenarios were not run again, because their window did not change.
+
+## 22. Column slenderness, wind that acts together, inner corners and the wind tunnel brief (30 Dec 2026)
+
+| Check | Printed | Plugin |
+|---|---|---|
+| Concrete Centre worked example 5.4, slender column: design moment | 159.5 kNm | within 0.15 |
+| Same example: e2 and M2 | 15.6 mm and 28.4 kNm | within 0.25 and 0.5 |
+| Same book, 5.2: λ limit and design moment | 40.4 and 98.5 kNm | within 0.2 and 0.1 |
+| Second handbook, weak direction: Kr and Kφ | 0.86 and 1.09 | within 0.011 |
+| Published office example, EN 1991-1-4: mean speed, turbulence, peak pressure | 20.9 m/s, 0.247, 0.746 kN/m² | the same as rounded |
+
+The second handbook divides by π² for e2 where the first divides by 10; the test allows for it. ACI moment magnification is held to a hand calculation (Pc 4346.3 kN, δ 2.070).
+
+The published example gives -1.6 and -2.2 for the roof corner with a low parapet. The handbook table used here gives up to 0.2 more suction, so it stays on the safe side.
+
+Live in ETABS 24.0.0 on scratch models, with the real buttons:
+
+| Test | Result |
+|---|---|
+| Wall, roof, inner corner and twisting wind joined by the combination window | 82 of 82 strength sets, all six base reactions |
+| Roof pattern given the role of ordinary wind | refused |
+| Older combination, wind, roof, earth and diaphragm scenarios again | all pass |
+
+Not tested live: column slenderness (typed values), the wind tunnel triggers, across-wind patterns inside combinations (tested offline; they use the same path as the inner corner patterns), and the service sets of the joined winds.
+
+| Command | Passed |
+|---|---|
+| `--apply-ui-offline` | 1715 of 1715 |
+| `--steel-offline` | 69 of 69 |
+| `--loads-live`, 11 of 12 scenarios | 350 of 350 |
+
+All 20 offline suite runs pass. The mass source scenario was not run again, because its window did not change.

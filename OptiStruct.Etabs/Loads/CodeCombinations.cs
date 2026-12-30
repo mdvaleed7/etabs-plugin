@@ -1,12 +1,12 @@
 namespace CSiNET8PluginExample1;
 
 /// <summary>Load combinations of ASCE/SEI 7-22 and EN 1990. The Indian set stays in <see cref="LoadStudies.Generate"/>.</summary>
-internal static class CodeCombinations
+internal static partial class CodeCombinations
 {
     internal const string Indian = "Indian (IS 456, IS 1893)", Asce = "American (ASCE 7-22)", Euro = "Eurocode (EN 1990)";
     internal const string FullLive = "Live, not reduced", RoofLive = "Roof live", Snow = "Snow", Rain = "Rain", Earth = "Earth pressure";
     internal static readonly string[] Codes = [Indian, Asce, Euro];
-    internal static readonly string[] MoreRoles = [FullLive, RoofLive, Snow, Rain, Earth];
+    internal static readonly string[] MoreRoles = [FullLive, RoofLive, Snow, Rain, Earth, RoofWind, SideWind];
     internal static readonly string[] LiveCategories = ["A, B or G", "C, D or F"];
 
     /// <param name="ReducedLive">ASCE 7-22 2.3.1 and 2.3.6, exception 1: 0.5 on the live load where it is 4.78 kN/m² or less.</param>
@@ -36,9 +36,9 @@ internal static class CodeCombinations
             if (rows.Count >= 5000) throw new InvalidOperationException("Over 5,000 combinations. Narrow the case selection.");
             rows.Add(new(prefix + (family == "ULS" ? uls++ : sls++), family, terms) { Basis = basis });
         }
-        var winds = For("Wind").SelectMany(w => new[] { (Case: w, Factor: 1.0, Axis: -1), (Case: w, Factor: -1.0, Axis: -1) }).ToArray();
+        var winds = WindSets(roles);
         var quakes = LoadStudies.Directional(roles, o.Orthogonal).ToArray();
-        (string, double, int) By((string Case, double Factor, int Axis) t, double k) => (t.Case, t.Factor * k, t.Axis);
+        (string, double, int)[] By((string Case, double Factor, int Axis)[] set, double k) => [.. set.Select(t => (t.Case, t.Factor * k, t.Axis))];
         bool earth = For(Earth).Length > 0;
 
         if (code == Asce)
@@ -71,7 +71,7 @@ internal static class CodeCombinations
                 }
                 foreach (var q in quakes)
                 {
-                    var e = q.Select(t => By(t, o.Rho)).ToArray();
+                    var e = By(q, o.Rho);
                     Add("6", 1.2 + ev, [.. Live(half, 1), (Snow, .15)], e);
                     Add("6", 1.2 + ev, [], e);
                     Add("7", .9 - ev, [], e);
@@ -92,9 +92,9 @@ internal static class CodeCombinations
                 }
                 foreach (var q in quakes)
                 {
-                    Add("8", 1 + .7 * ev, [], [.. q.Select(t => By(t, .7 * o.Rho))]);
-                    Add("9", 1 + .525 * ev, [.. Live(.75, .75), (Snow, .1)], [.. q.Select(t => By(t, .525 * o.Rho))]);
-                    Add("10", .6 - .7 * ev, [], [.. q.Select(t => By(t, .7 * o.Rho))]);
+                    Add("8", 1 + .7 * ev, [], By(q, .7 * o.Rho));
+                    Add("9", 1 + .525 * ev, [.. Live(.75, .75), (Snow, .1)], By(q, .525 * o.Rho));
+                    Add("10", .6 - .7 * ev, [], By(q, .7 * o.Rho));
                 }
             }
         }
@@ -110,21 +110,21 @@ internal static class CodeCombinations
             const double wind0 = .6, wind1 = .2;
             // Each variable action leads once; the others follow with their own factor.
             void Lead(string family, string basis, double dead, double lead, double others, Func<(string Role, double Psi0, double Psi1, double Psi2), double> first,
-                Func<(string Role, double Psi0, double Psi1, double Psi2), double> next, double windFirst, double windNext, (string, double, int)? w)
+                Func<(string Role, double Psi0, double Psi1, double Psi2), double> next, double windFirst, double windNext, (string, double, int)[]? w)
             {
                 foreach (var a in actions)
                     Emit(family, $"{basis}, {a.Role.ToLowerInvariant()} leading", [("Dead", dead), (Earth, dead), .. actions.Select(b => (b.Role, b.Role == a.Role ? lead * first(b) : others * next(b)))],
-                        w is { } x && windNext != 0 ? [By(x, others * windNext)] : []);
+                        w is { } x && windNext != 0 ? By(x, others * windNext) : []);
                 if (w is { } y) Emit(family, $"{basis}, wind leading", [("Dead", dead), (Earth, dead), .. actions.Select(b => (b.Role, others * next(b)))], By(y, lead * windFirst));
             }
-            (string, double, int)?[] options = [null, .. winds.Select(w => ((string, double, int)?)w)];
+            (string, double, int)[]?[] options = [null, .. winds];
             if (o.Strength)
             {
                 string all = o.Split610 ? "EN 1990 (6.10b)" : "EN 1990 (6.10)"; double heavy = o.Split610 ? .85 * 1.35 : 1.35;
                 Emit("ULS", o.Split610 ? "EN 1990 (6.10a)" : all, [("Dead", 1.35), (Earth, 1.35)]);
                 foreach (var w in options)
                 {
-                    if (o.Split610) Emit("ULS", "EN 1990 (6.10a)", [("Dead", 1.35), (Earth, 1.35), .. actions.Select(a => (a.Role, 1.5 * a.Psi0))], w is { } x ? [By(x, 1.5 * wind0)] : []);
+                    if (o.Split610) Emit("ULS", "EN 1990 (6.10a)", [("Dead", 1.35), (Earth, 1.35), .. actions.Select(a => (a.Role, 1.5 * a.Psi0))], w is { } x ? By(x, 1.5 * wind0) : []);
                     Lead("ULS", all, heavy, 1.5, 1.5, _ => 1, a => a.Psi0, 1, wind0, w);
                 }
                 foreach (var w in winds)

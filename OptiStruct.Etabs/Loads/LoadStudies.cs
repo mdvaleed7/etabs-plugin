@@ -37,6 +37,8 @@ internal static class LoadStudies
             roles.Values.Any(v=>!allowed.Contains(v)) || string.IsNullOrWhiteSpace(prefix) || prefix.Length>25 ||
             prefix.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='_'&&c!='-'))
             throw new ArgumentException("Unknown or ambiguous case roles / numbering prefix. No implicit role assignment.");
+        if (roles.FirstOrDefault(r => r.Value == "Wind" && CodeCombinations.IsRoof(r.Key)).Key is { } roof)
+            throw new ArgumentException($"{roof} is a roof pattern of the wind window and must not change its sign. Give it the role \"{CodeCombinations.RoofWind}\", or rename the case if it is something else.");
     }
 
     /// <summary>Every signed set of earthquake cases, with each direction in turn at 1.0 and the others at 0.3. Spectra stay positive.</summary>
