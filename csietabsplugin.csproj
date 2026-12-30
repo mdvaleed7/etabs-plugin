@@ -38,8 +38,6 @@
     <Compile Remove="OptiStruct.Etabs.Wind\EtabsWindAutomation\bin\**\*.cs;OptiStruct.Etabs.Wind\EtabsWindAutomation\obj\**\*.cs" />
     <InternalsVisibleTo Include="Etabs24Checks" />
     <InternalsVisibleTo Include="EtabsHelper" />
-    <InternalsVisibleTo Include="OptiStruct.AutoVerify.UiHarness" />
-    <InternalsVisibleTo Include="OptiStruct.AutoVerify.GuiTests" />
   </ItemGroup>
 
   <ItemGroup>
